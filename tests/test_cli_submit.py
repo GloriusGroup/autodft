@@ -8,7 +8,7 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft.cli.submit import app
+from autodft.cli.submit import _read_smiles, app
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.models.entrypoint import CalculationEntrypoint
@@ -189,6 +189,18 @@ def test_submit_refuses_a_smiles_the_api_refuses(db, empty_config, smiles):
     result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", smiles, "--project", "p"])
     assert result.exit_code == 1, result.output
     assert _entries() == [] and _project("admin/p") is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("smiles\nFc1ccccc1\nCCO\n", ["Fc1ccccc1", "CCO"]),
+    ("SMILES\r\nCCO\r\n", ["CCO"]),
+    ("name,Smiles\nethanol,CCO\n", ["CCO"]),
+    ("CCO\nCCN\n", ["CCO", "CCN"]),
+])
+def test_a_smiles_header_is_read_as_one(tmp_path, text, expected):
+    csv_file = tmp_path / "m.csv"
+    csv_file.write_bytes(text.encode())
+    assert _read_smiles(csv_file) == expected
 
 
 def test_submit_batch_queues_nothing_when_one_line_is_refused(db, empty_config, tmp_path):

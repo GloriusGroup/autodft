@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import functools
 import inspect
+import itertools
 import logging
 from pathlib import Path
 from typing import Optional
@@ -290,10 +291,12 @@ def _read_smiles(file: Path) -> list[str]:
         except csv.Error:
             has_header = False
         reader = csv.reader(fh)
-        column = 0
-        if has_header:
-            names = [name.strip().lower() for name in next(reader)]
-            column = names.index("smiles") if "smiles" in names else 0
+        first = next(reader, [])
+        names = [name.strip().lower() for name in first]
+        # The sniffer cannot read a one-column file; a "smiles" cell marks the header.
+        column = names.index("smiles") if "smiles" in names else 0
+        if not (has_header or "smiles" in names):
+            reader = itertools.chain([first], reader)
         for row in reader:
             if row and row[column].strip():
                 smiles_list.append(row[column].strip())
