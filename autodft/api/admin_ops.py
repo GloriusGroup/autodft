@@ -58,7 +58,7 @@ from autodft.models.geometry import MoleculeGeometry
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.result import JobResult
-from autodft.models.state import MoleculeState
+from autodft.models.state import MoleculeState, metadata_value
 from autodft.models.task import ComputationTask
 
 logger = logging.getLogger(__name__)
@@ -1309,7 +1309,7 @@ def _reopen_esd(session: Session, molecule_id: int, removed: set[int], rate_stat
     for s1 in session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule_id,
-            col(MoleculeState.metadata_json).contains('"esd_role": "S1"'),
+            metadata_value("esd_role") == "S1",
         )
     ).all():
         metadata = json.loads(s1.metadata_json)
@@ -1320,6 +1320,7 @@ def _reopen_esd(session: Session, molecule_id: int, removed: set[int], rate_stat
         if reseed:
             metadata.pop("esd_seed", None)
         metadata.pop("esd_done", None)
+        metadata.pop("esd_skipped", None)
         s1.metadata_json = json.dumps(metadata)
         session.add(s1)
 
