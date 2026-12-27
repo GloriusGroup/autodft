@@ -933,7 +933,7 @@ def submit_pending_jobs(
         return
 
     slots = max(1, settings.pipeline.queue_slots_per_priority)
-    rows = _submission_rows(session, settings, blocked_owners)
+    rows = _submission_rows(session, blocked_owners)
     deadline = monotonic() + max(1.0, settings.pipeline.max_submission_seconds_per_tick)
 
     # Between squeue polls the count grows optimistically; a re-read lets jobs SLURM
@@ -993,7 +993,7 @@ def submit_pending_jobs(
 
 
 def _submission_rows(
-    session: Session, settings: Settings, blocked_owners: Collection[str],
+    session: Session, blocked_owners: Collection[str],
 ) -> list[tuple[ComputationJob, int]]:
     """Unsent jobs with their molecule's priority, highest first; within one, follow-up-unlocking
     work (confsearch, optimisation, ESD) before singlepoints, then oldest first."""
@@ -1019,10 +1019,6 @@ def _submission_rows(
         statement = statement.where(col(Molecule.project_name).notin_(sorted(paused)))
     if blocked_owners:
         statement = statement.where(circuit_breaker.not_owned_by(session, blocked_owners))
-    # Backstop only, off by default: the priority cap is the throttle.
-    limit = settings.pipeline.max_submissions_per_tick
-    if limit and limit > 0:
-        statement = statement.limit(limit)
     return session.exec(statement).all()
 
 

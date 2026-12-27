@@ -776,19 +776,6 @@ class TestPriorityThrottle:
         # Stopped early, but made real progress rather than stalling.
         assert 0 < scheduler.submitted < 60
 
-    def test_the_count_backstop_still_applies_when_configured(
-        self, session, sample_task, tmp_path,
-    ):
-        """Off by default, but an operator can still pin it."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
-        settings = Settings()
-        settings.pipeline.max_submissions_per_tick = 7
-        scheduler = _StubScheduler(queue_length=0, queues=False)
-
-        submit_pending_jobs(session, scheduler, settings)
-
-        assert scheduler.submitted == 7
-
     def test_a_partition_that_makes_jobs_wait_still_stops_at_the_cap(
         self, session, sample_task, tmp_path,
     ):
