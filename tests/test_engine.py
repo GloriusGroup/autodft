@@ -1420,6 +1420,9 @@ class TestRequeueFreshAttemptBudget:
             def modify(self, input_content, submit_content, failure):
                 return input_content, submit_content
 
+            def describe(self):
+                return ""
+
         monkeypatch.setattr(retry_mod, "build_strategies", lambda settings=None: [_Probe()])
 
         sm._apply_retry_modifications(session, tmp_path, task, job4, 5, 0, 1, Settings())

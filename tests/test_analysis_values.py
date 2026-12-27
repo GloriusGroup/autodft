@@ -15,7 +15,7 @@ from autodft.config import Settings, set_active_settings
 from autodft.db import get_session
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import Molecule, MoleculeState
-from autodft.qm.orca.retry import IncreaseResources, RetryStrategy, build_strategies
+from autodft.qm.orca.retry import IncreaseResources, build_strategies
 from tests.test_export_tree import PROJECT, _standard, db  # noqa: F401 - db is a fixture
 
 HARTREE_EV = 27.211386245988  # CODATA 2018, written out so the module's constant is checked
@@ -121,7 +121,6 @@ def test_every_retry_strategy_describes_itself_from_its_constants():
     assert "MaxIter of at least 500" in text["RecoverSinglepointSCF"]
     assert "Sthresh 1e-6" in text["RaiseOverlapThreshold"]
     assert "25 %" in text["IncreaseResources"] and "1.5x" in text["IncreaseMP2ResponseMemory"]
-    assert all(type(s).describe is not RetryStrategy.describe for s in build_strategies())
 
 
 def test_compact_json_still_flags_an_nmr_molecule(db, monkeypatch):
