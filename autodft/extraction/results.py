@@ -226,6 +226,48 @@ def latest_successful_job(session: Session, task_id: int) -> Optional[Computatio
     ).first()
 
 
+def job_release(job: ComputationJob) -> Optional[str]:
+    """The ORCA release *job* ran on: recorded when it was judged, else read from its output.out."""
+    if job.orca_version:
+        return job.orca_version
+    return OrcaParser.read_release(Path(job.job_path)) if job.job_path else None
+
+
+def project_releases(session: Session, project: str) -> dict[str, list[Optional[str]]]:
+    """The ORCA releases each task type's successful jobs in *project* ran on; None where unknown.
+
+    Jobs judged before releases were recorded count as their type's newest such job's output.out.
+    """
+    rows = session.exec(
+        select(ComputationTask.task_type, ComputationJob.orca_version, func.max(ComputationJob.id))
+        .join(ComputationJob, ComputationJob.task_id == ComputationTask.id)
+        .join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
+        .join(Molecule, Molecule.id == MoleculeState.molecule_id)
+        .where(Molecule.project_name == project, col(ComputationJob.success).is_(True))
+        .group_by(ComputationTask.task_type, ComputationJob.orca_version)
+    ).all()
+    order = {t: i for i, t in enumerate(TaskType)}
+    found: dict[str, set] = {}
+    for task_type, release, job_id in sorted(rows, key=lambda row: order[row[0]]):
+        if release is None:
+            release = job_release(session.get(ComputationJob, job_id))
+        found.setdefault(task_type.value, set()).add(release)
+    return {t: sorted(r, key=lambda v: (v is None, v or "")) for t, r in found.items()}
+
+
+def known_releases(releases: Iterable[Optional[str]]) -> list[str]:
+    """The distinct known releases in *releases*, sorted."""
+    return sorted({r for r in releases if r})
+
+
+def releases_note(releases: list[str]) -> str:
+    """*releases* for an export's summary, flagged when there is more than one."""
+    if not releases:
+        return "unknown"
+    text = ", ".join(releases)
+    return f"{text} (MIXED: the jobs ran on more than one ORCA release)" if len(releases) > 1 else text
+
+
 def latest_successful_jobs(session: Session, task_ids: Iterable[int]) -> dict:
     """latest_successful_job() of many tasks at once, by task id.
 

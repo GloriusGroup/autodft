@@ -78,7 +78,18 @@ def test_existing_scf_block_with_a_subblock_merged():
     edited = LIB + "%scf\n  MaxIter 500\n  Shift Shift 0.2 ErrOff 0.1 end\nend\n"
     header = blocks.compose_header("singlepoint_vert_ox", edited, ON, 2)
     assert len(re.findall(r"%scf\b", header, re.IGNORECASE)) == 1
-    assert "%scf\n  STABPerform true\n  MaxIter 500\n  Shift Shift 0.2 ErrOff 0.1 end\nend\n" in header
+    assert "%scf\n  MaxIter 500\n  Shift Shift 0.2 ErrOff 0.1 end\n  STABPerform true\nend\n" in header
+
+
+def test_stabperform_follows_the_convergence():
+    # ORCA 7 aborts on "Convergence" right after "STABPerform true".
+    header = blocks.compose_header("singlepoint_vert_ox", LIB + "%scf\n  Convergence Tight\nend\n", ON, 2)
+    assert "%scf\n  Convergence Tight\n  STABPerform true\nend\n" in header
+
+
+def test_stabperform_goes_into_the_last_scf_block():
+    header = blocks.compose_header("singlepoint_vert_ox", LIB + "%scf MaxIter 500 end\n%scf\n  Convergence Tight\nend\n", ON, 2)
+    assert "%scf MaxIter 500 end\n%scf\n  Convergence Tight\n  STABPerform true\nend\n" in header
 
 
 def test_existing_stabperform_is_a_conflict():

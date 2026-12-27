@@ -16,7 +16,7 @@ from autodft.analysis import state_analysis
 from autodft.analysis.state_analysis import analyze_project
 from autodft.db import get_session
 from autodft.extraction.extractor import PipelineExtractor
-from autodft.models import MoleculeState, TaskType
+from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskType
 from tests.test_dashboard import _functions
 from tests.test_export_tree import (  # noqa: F401 - db is a fixture
     PROJECT, _conformer, _export, _molecule, _root, _standard, _task, _tree, db,
@@ -161,11 +161,12 @@ def test_an_archived_project_keeps_its_families_apart(db):
 
 # Written by the code before method families, from _standard(ox=True) with every conformer.
 _CSV_HEAD = ("molecule_id,smiles,state,conformer_index,opt_task_id,e_singlepoint,e_correction,e_combined,"
-             "e_vert_spin_change,e_vert_ox,e_vert_red,note\n")
+             "e_vert_spin_change,e_vert_ox,e_vert_red,note,orca_version\n")
+# The test outputs print no ORCA release: orca_version stays empty.
 BEFORE = {
-    "p.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,\n",
-    "p_all_conformers.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,\n"
-                            "1,c1ccccc1,S0,2,6,-1.0,0.1,-0.9,,-0.8,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,\n",
+    "p.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,\n",
+    "p_all_conformers.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,\n"
+                            "1,c1ccccc1,S0,2,6,-1.0,0.1,-0.9,,-0.8,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,\n",
 }
 BEFORE_TREE = {"molecule.json", "S0/confsearch.out", "ox/conf1/opt.inp", "ox/conf1/opt.out", "ox/conf1/opt.xyz",
                "ox/conf1/sp.inp", "ox/conf1/sp.out"} | {
@@ -203,6 +204,26 @@ def test_a_single_family_project_exports_as_before(db):
         assert [list(r) for r in wb[title].iter_rows(values_only=True)] == BEFORE_MODE_SHEET
     assert [c.value for c in wb["Conformers"][1]] == BEFORE_CONFORMERS_HEAD
     assert wb["Summary"]["B7"].value == 1
+
+
+def test_exports_carry_the_orca_releases_and_flag_a_mix(db):
+    mol_id, _, _ = _standard(db, ox=True)
+    with get_session() as session:
+        for job, state in session.exec(select(ComputationJob, MoleculeState)
+                                       .join(ComputationTask, ComputationTask.id == ComputationJob.task_id)
+                                       .join(MoleculeState, MoleculeState.id == ComputationTask.state_id)).all():
+            job.orca_version = "6.1.1" if state.description == "ox" else "7.0.0"
+            session.add(job)
+        session.commit()
+    _export(db)
+    rows = list(csv.DictReader(io.StringIO((_root(db) / "p.csv").read_text())))
+    assert {(r["state"], r["orca_version"]) for r in rows} == {("S0", "7.0.0"), ("ox", "6.1.1")}
+    manifest = json.loads((_root(db) / "molecules" / str(mol_id) / "molecule.json").read_text())
+    # Neither state stores a version: both run on 6.1, whatever these test jobs say.
+    assert [s["orca_version"] for s in manifest["states"]] == ["6.1", "6.1"]
+    assert manifest["states"][1]["conformers"][0]["tasks"]["optimization"]["orca_version"] == "6.1.1"
+    summary = dict(load_workbook(_root(db) / "p_state_analysis.xlsx")["Summary"].iter_rows(values_only=True))
+    assert summary["ORCA releases"] == "6.1.1, 7.0.0 (MIXED: the jobs ran on more than one ORCA release)"
 
 
 def _cards(payload: dict) -> list[str]:

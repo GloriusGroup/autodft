@@ -28,6 +28,8 @@ from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor
 from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
+from autodft.models.state import state_metadata
+from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
 
@@ -411,14 +413,19 @@ def _density_cube(name: str, task_id: int, kind: str):
         if not opts.wanted[kind]:
             return JSONResponse(status_code=404, content={"detail": f"density_{kind} was off at submission."})
         job = stored.latest_successful_job(session, task.id)
+        version = versions.of(state_metadata(state))
 
     job_dir = Path(job.job_path) if job is not None and job.job_path else None
     if job_dir is None or not job_dir.is_dir():
         return JSONResponse(status_code=404, content={"detail": "The job folder is no longer on disk."})
     try:
-        path = densities.ensure_cube(
-            job_dir, kind, opts, densities.orca_plot_binary(get_active_settings().orca.path),
-        )
+        # The .gbw is read by the orca_plot of the version that wrote it.
+        orca = versions.binary(get_active_settings(), version)
+    except ValueError as exc:
+        return JSONResponse(status_code=500, content={"detail": str(exc)})
+    try:
+        path = densities.ensure_cube(job_dir, kind, opts, densities.orca_plot_binary(orca),
+                                     versions.dialect(version).plot_menu)
     except densities.CubeBusy as exc:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
     except densities.CubeError as exc:

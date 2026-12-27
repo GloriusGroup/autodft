@@ -1,0 +1,1414 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 86 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+with the zero-damping scheme (D30)
+
+
+XCFun DFT library Copyright 2009-2010 Ulf Ekstrom and contributors.
+See http://admol.org/xcfun for more information.
+This is free software; see the source code for copying conditions.
+There is ABSOLUTELY NO WARRANTY; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+For details see the documentation.
+Scientific users of this library should cite U. Ekstrom, L. Visscher, R. Bast, A. J. Thorvaldsen and K. Ruud;
+J.Chem.Theor.Comp. 2010, DOI: 10.1021/ct100117s
+XCFun Version 0.99 
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: Geometry Optimization
+  ===> : Switching off AutoStart
+         For restart on a previous wavefunction, please use MOREAD
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !wB97X-D3 def2-SVP
+|  2> ! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq
+|  3> %maxcore 1500
+|  4> %pal nprocs 4 end
+|  5> %scf
+|  6>   Convergence Tight
+|  7> end
+|  8> 
+|  9> *xyzfile 0 1 input.xyz
+| 10> 
+| 11> 
+| 12>                          ****END OF INPUT****
+================================================================================
+
+                       *****************************
+                       * Geometry Optimization Run *
+                       *****************************
+
+Geometry optimization settings:
+Update method            Update   .... BFGS
+Choice of coordinates    CoordSys .... (2022) Redundant Internals
+Initial Hessian          InHess   .... Almloef's Model
+Max. no of cycles        MaxIter  .... 50
+
+Convergence Tolerances:
+Energy Change            TolE     ....  5.0000e-06 Eh
+Max. Gradient            TolMAXG  ....  3.0000e-04 Eh/bohr
+RMS Gradient             TolRMSG  ....  1.0000e-04 Eh/bohr
+Max. Displacement        TolMAXD  ....  4.0000e-03 bohr
+RMS Displacement         TolRMSD  ....  2.0000e-03 bohr
+Strict Convergence                .... False
+
+[fixture: 16 lines trimmed]
+    -----------------------------------------------------------------
+         Definition                    Initial Value    Approx d2E/dq
+    -----------------------------------------------------------------
+      1. B(C   1,C   0)                  1.5067         0.406981   
+      2. B(O   2,C   1)                  1.2300         1.007111   
+      3. B(C   3,C   1)                  1.5176         0.390981   
+      4. B(C   4,C   3)                  1.5180         0.390482   
+      5. B(H   5,C   0)                  1.0927         0.356483   
+      6. B(H   6,C   0)                  1.0927         0.356483   
+      7. B(H   7,C   0)                  1.0935         0.355437   
+      8. B(H   8,C   3)                  1.0950         0.353542   
+      9. B(H   9,C   3)                  1.0950         0.353544   
+     10. B(H  10,C   4)                  1.0943         0.354435   
+     11. B(H  11,C   4)                  1.0950         0.353493   
+     12. B(H  12,C   4)                  1.0950         0.353494   
+     13. A(H   5,C   0,H   6)          110.2260         0.289919   
+     14. A(H   6,C   0,H   7)          108.8533         0.289785   
+     15. A(C   1,C   0,H   5)          109.5810         0.328377   
+     16. A(C   1,C   0,H   7)          109.7290         0.328218   
+     17. A(H   5,C   0,H   7)          108.8533         0.289785   
+     18. A(C   1,C   0,H   6)          109.5810         0.328377   
+     19. A(O   2,C   1,C   3)          122.8494         0.433096   
+     20. A(C   0,C   1,O   2)          121.0275         0.436233   
+     21. A(C   0,C   1,C   3)          116.1231         0.371620   
+     22. A(C   4,C   3,H   9)          109.5307         0.325702   
+     23. A(C   1,C   3,H   9)          108.1748         0.325770   
+     24. A(C   4,C   3,H   8)          109.5307         0.325701   
+     25. A(C   1,C   3,H   8)          108.1748         0.325770   
+     26. A(H   8,C   3,H   9)          108.6898         0.289167   
+     27. A(C   1,C   3,C   4)          112.6522         0.368985   
+     28. A(H  11,C   4,H  12)          107.8188         0.289155   
+     29. A(H  10,C   4,H  12)          108.2130         0.289275   
+     30. A(C   3,C   4,H  12)          111.0476         0.325694   
+     31. A(H  10,C   4,H  11)          108.2129         0.289275   
+     32. A(C   3,C   4,H  11)          111.0477         0.325694   
+     33. A(C   3,C   4,H  10)          110.3880         0.325837   
+     34. D(C   3,C   1,C   0,H   5)     60.5324         0.012274   
+     35. D(O   2,C   1,C   0,H   7)      0.0003         0.012274   
+     36. D(C   3,C   1,C   0,H   6)    -60.5317         0.012274   
+     37. D(O   2,C   1,C   0,H   5)   -119.4676         0.012274   
+     38. D(O   2,C   1,C   0,H   6)    119.4682         0.012274   
+     39. D(C   4,C   3,C   1,O   2)      0.0004         0.011370   
+     40. D(C   4,C   3,C   1,C   0)   -179.9997         0.011370   
+     41. D(H   9,C   3,C   1,C   0)    -58.7823         0.011370   
+     42. D(H   8,C   3,C   1,O   2)   -121.2169         0.011370   
+     43. D(H   8,C   3,C   1,C   0)     58.7830         0.011370   
+     44. D(H  11,C   4,C   3,C   1)    -59.9802         0.012121   
+     45. D(H  10,C   4,C   3,H   9)     59.5587         0.012121   
+     46. D(H  10,C   4,C   3,H   8)    -59.5582         0.012121   
+     47. D(H  11,C   4,C   3,H   8)     60.4614         0.012121   
+     48. D(H  10,C   4,C   3,C   1)   -179.9997         0.012121   
+     49. D(H  11,C   4,C   3,H   9)    179.5782         0.012121   
+    -----------------------------------------------------------------
+
+Number of atoms                         .... 13
+Number of degrees of freedom            .... 49
+
+
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   1            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.957572   -0.124978    0.383269
+  C      0.633278   -0.373663   -0.290899
+  O      0.545735   -1.130152   -1.256852
+  C     -0.561260    0.358690    0.292074
+  C     -1.852055    0.051766   -0.445368
+  H      1.901486   -0.440018    1.428115
+  H      2.206023    0.937375    0.321815
+  H      2.740762   -0.700615   -0.117833
+  H     -0.359238    1.433844    0.244504
+  H     -0.661521    0.066646    1.342639
+  H     -2.687107    0.597623    0.004362
+  H     -1.781518    0.341613   -1.498994
+  H     -2.082156   -1.018132   -0.406834
+
+[fixture: 131 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.1 MB
+[fixture: 104 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.1 sec)
+Making the grid                                    ... done (   0.3 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     39.995914930
+     EX              =    -30.930227124
+     EC              =     -1.295439016
+     EX+EC           =    -32.225666140
+Transforming the Hamiltonian                       ... done (   0.0 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.0 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   0.7 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   1.4 sec
+Maximum memory used throughout the entire GUESS-calculation: 7.6 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 52 lines trimmed]
+               *           SCF CONVERGED AFTER  12 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -232.24151633221467 Eh           -6319.61294 eV
+
+Components:
+Nuclear Repulsion  :        176.07287026450402 Eh            4791.18638 eV
+Electronic Energy  :       -408.30458605124954 Eh          -11110.53264 eV
+One Electron Energy:       -662.36153689733612 Eh          -18023.77373 eV
+Two Electron Energy:        254.05695084608658 Eh            6913.24109 eV
+CPCM Dielectric    :         -0.00980462297464 Eh              -0.26680 eV
+
+Virial components:
+Potential Energy   :       -461.96112144410972 Eh          -12570.60119 eV
+Kinetic Energy     :        229.71960511189502 Eh            6250.98825 eV
+Virial Ratio       :          2.01097821502475
+
+DFT components:
+N(Alpha)           :       20.000000655740 electrons
+N(Beta)            :       20.000000655740 electrons
+N(Total)           :       40.000001311480 electrons
+E(XC)              :      -22.677593992483 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.01641322855871
+Corrected charge        :         -0.00000000000000
+Outlying charge corr.   :          0.00002236039382 Eh               0.00061 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    6.5146e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    4.0286e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    3.1815e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    6.4405e-04  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    7.9694e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    1.7368e-05  Tolerance :   1.0000e-05
+
+
+[fixture: 335 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.1 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 35 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.244312518410
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.6 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 213 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+[fixture: 55 lines trimmed]
+               *           SCF CONVERGED AFTER   9 CYCLES          *
+[fixture: 30 lines trimmed]
+N(Total)           :       40.000001511068 electrons
+[fixture: 23 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.1 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.245553052537
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.5 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 218 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+[fixture: 52 lines trimmed]
+               *           SCF CONVERGED AFTER   7 CYCLES          *
+[fixture: 30 lines trimmed]
+N(Total)           :       40.000001364392 electrons
+[fixture: 23 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.2 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.245771314045
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.5 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 218 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+[fixture: 55 lines trimmed]
+               *           SCF CONVERGED AFTER   9 CYCLES          *
+[fixture: 30 lines trimmed]
+N(Total)           :       40.000001001771 electrons
+[fixture: 23 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.2 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.245772526587
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.5 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 218 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+[fixture: 55 lines trimmed]
+               *           SCF CONVERGED AFTER   9 CYCLES          *
+[fixture: 30 lines trimmed]
+N(Total)           :       40.000001065302 electrons
+[fixture: 23 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.3 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.245829314764
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.5 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 115 lines trimmed]
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   6            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.961744   -0.131328    0.379375
+  C      0.637700   -0.378960   -0.300730
+  O      0.540468   -1.120584   -1.257039
+  C     -0.563106    0.345158    0.271141
+  C     -1.866898    0.048705   -0.450504
+  H      1.900074   -0.423152    1.439033
+  H      2.202861    0.942470    0.352961
+  H      2.755448   -0.702794   -0.118118
+  H     -0.329549    1.424298    0.256695
+  H     -0.624251    0.082273    1.341739
+  H     -2.699719    0.602034    0.006994
+  H     -1.807495    0.335972   -1.510748
+  H     -2.107276   -1.024093   -0.410802
+
+[fixture: 83 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+[fixture: 49 lines trimmed]
+               *           SCF CONVERGED AFTER   4 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -232.24301570621483 Eh           -6319.65374 eV
+
+Components:
+Nuclear Repulsion  :        176.09847783882051 Eh            4791.88320 eV
+Electronic Energy  :       -408.33200071544707 Eh          -11111.27863 eV
+One Electron Energy:       -662.41737295810447 Eh          -18025.29311 eV
+Two Electron Energy:        254.08537224265743 Eh            6914.01448 eV
+CPCM Dielectric    :         -0.00950229506913 Eh              -0.25857 eV
+
+Virial components:
+Potential Energy   :       -461.94604275313475 Eh          -12570.19088 eV
+Kinetic Energy     :        229.70302704691989 Eh            6250.53714 eV
+Virial Ratio       :          2.01105770651763
+
+DFT components:
+N(Alpha)           :       20.000000538868 electrons
+N(Beta)            :       20.000000538868 electrons
+N(Total)           :       40.000001077736 electrons
+E(XC)              :      -22.672313882456 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.01666437240769
+Corrected charge        :          0.00000000000000
+Outlying charge corr.   :          0.00002302837328 Eh               0.00063 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    8.5034e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    8.2420e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    6.6268e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    5.2776e-04  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    3.6111e-05  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    3.0281e-05  Tolerance :   1.0000e-05
+
+
+Total SCF time: 0 days 0 hours 0 min 24 sec 
+Finished LeanSCF after  24.9 sec
+
+Maximum memory used throughout the entire LEANSCF-calculation: 11.3 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+[fixture: 5 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 7.8 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY      -232.245822095892
+[fixture: 91 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 27.5 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 125 lines trimmed]
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.961680   -0.131342    0.379109
+  C      0.637472   -0.379133   -0.300362
+  O      0.540232   -1.121013   -1.256578
+  C     -0.563206    0.345150    0.271356
+  C     -1.866786    0.048809   -0.450578
+  H      1.900535   -0.423213    1.438788
+  H      2.202526    0.942523    0.353064
+  H      2.755391   -0.702455   -0.118715
+  H     -0.329420    1.424230    0.257268
+  H     -0.624434    0.082408    1.341976
+  H     -2.699890    0.602105    0.006411
+  H     -1.806938    0.335913   -1.510832
+  H     -2.107159   -1.023982   -0.410909
+
+[fixture: 131 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.2 MB
+[fixture: 104 lines trimmed]
+---------------------
+INITIAL GUESS: MOREAD
+---------------------
+Guess MOs are being read from file: input.gbw
+Input Geometry matches current geometry (good)
+Input basis set matches current basis set (good)
+Occupation numbers will be reassigned to an Aufbau configuration
+MOs were renormalized
+MOs were reorthogonalized (Cholesky)
+                      ------------------
+                      INITIAL GUESS DONE (   0.1 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   0.8 sec
+Maximum memory used throughout the entire GUESS-calculation: 7.7 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 43 lines trimmed]
+               *           SCF CONVERGED AFTER   4 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -232.24302064275878 Eh           -6319.65388 eV
+
+Components:
+Nuclear Repulsion  :        176.10322782265911 Eh            4792.01245 eV
+Electronic Energy  :       -408.33674825962862 Eh          -11111.40781 eV
+One Electron Energy:       -662.42695184874492 Eh          -18025.55376 eV
+Two Electron Energy:        254.09020358911627 Eh            6914.14595 eV
+CPCM Dielectric    :         -0.00950495750820 Eh              -0.25864 eV
+
+Virial components:
+Potential Energy   :       -461.94624967623974 Eh          -12570.19651 eV
+Kinetic Energy     :        229.70322903348097 Eh            6250.54263 eV
+Virial Ratio       :          2.01105683894808
+
+DFT components:
+N(Alpha)           :       20.000000534827 electrons
+N(Beta)            :       20.000000534827 electrons
+N(Total)           :       40.000001069654 electrons
+E(XC)              :      -22.672367115986 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.01666380551375
+Corrected charge        :         -0.00000000000000
+Outlying charge corr.   :          0.00002302713686 Eh               0.00063 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    1.7153e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    2.7521e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    2.5466e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    1.5833e-04  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    1.3804e-05  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    1.0916e-05  Tolerance :   1.0000e-05
+
+
+[fixture: 335 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 11.3 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 7 lines trimmed]
+-----------------------
+GEOMETRIC PERTURBATIONS (13 nuclei)
+-----------------------
+
+MaxCore                            ...   1500 MB
+Number of batches                  ...      1
+
+BATCH   0: Atoms    0 -   12 ( 39 perturbations)
+   => H(core) and overlap derivative integrals     ... done (     0.0 sec)
+   => Making and storing internal U-coefficients   ... done (     1.7 sec)
+   => RI-J derivative integrals                    ... done (     0.5 sec)
+   => RI-J response operators                      ... done (     0.1 sec)
+   => Chain of spheres derivative integrals        ... done (     7.8 sec)
+   => Chain of spheres response operator           ... done (     5.5 sec)
+   => XC derivative integrals                      ... done (    12.6 sec)
+   => XC response operators                        ... done (     3.7 sec)
+   => CPCM derivative integrals                    ... done (     1.5 sec)
+   => CPCM response operators                      ... done (     2.2 sec)
+   => Completing and storing right hand sides      ... done (     0.5 sec)
+   => Total time for right hand sides =  40.3 sec
+
+  geometrical perturbations done ( 40.4 sec)
+
+Property integrals calculated in  40.7 sec
+
+Maximum memory used throughout the entire PROPINT-calculation: 61.4 MB
+
+
+-------------------------------------------------------------------------------
+                          DFT DISPERSION CORRECTION                            
+                                                                               
+                              DFTD3 V3.1  Rev 1                                
+                              USING zero damping                               
+-------------------------------------------------------------------------------
+The omegaB97X-D3 functional is recognized. Fit by Chai et al.
+Active option DFTDOPT                   ...         3   
+
+molecular C6(AA) [au] = 1254.511547 
+
+
+            DFT-D V3
+ parameters
+ s6 scaling factor         :     1.0000 
+ rs6 scaling factor        :     1.2810 
+ s8 scaling factor         :     1.0000 
+ rs8 scaling factor        :     1.0940 
+ Damping factor alpha6     :    14.0000 
+ Damping factor alpha8     :    16.0000 
+ ad hoc parameters k1-k3   :    16.0000     1.3333    -4.0000 
+
+ Edisp/kcal,au: -1.761015597589  -0.002806356689 
+ E6   /kcal   :  -0.651161455 
+ E8   /kcal   :  -1.109854142 
+ % E8         :  63.023527084 
+
+-------------------------   ----------------
+Dispersion correction           -0.002806357
+-------------------------   ----------------
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -232.245826999447
+-------------------------   --------------------
+
+                                *** OPTIMIZATION RUN DONE ***
+
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...     13
+Number of basis functions               ...    110
+Max core memory                         ...   1500 MB
+
+Electric field perturbation             ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ...  NO
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.261021    -0.474014    -0.522648
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ... YES (  39 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations      ...     39
+Total number of imaginary perturbations ...      0
+Total number of triplet perturbations   ...      0
+Total number of SOC perturbations       ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                                **********************
+                                * REAL PERTURBATIONS *
+                                **********************
+
+
+
+-------------------
+SHARK CP-SCF DRIVER
+-------------------
+
+Dimension of the orbital basis          ...    110
+Dimension of the CPSCF-problem          ...   1800
+Number of operators                     ...      1
+Max. number of iterations               ...    128
+Convergence Tolerance                   ... 1.0e-04
+Number of perturbations                 ...     39
+Perturbation type                       ... REAL
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   2.6665e-01 (  10.6 sec   0/ 39 done)
+  ITERATION   1:   ||err||_max =   4.7106e-02 (  12.1 sec   0/ 39 done)
+  ITERATION   2:   ||err||_max =   1.7278e-02 (   9.3 sec   0/ 39 done)
+  ITERATION   3:   ||err||_max =   6.8030e-03 (  12.2 sec   0/ 39 done)
+  ITERATION   4:   ||err||_max =   2.4877e-03 (  12.5 sec   2/ 39 done)
+  ITERATION   5:   ||err||_max =   6.2614e-04 (  25.3 sec  10/ 39 done)
+  ITERATION   6:   ||err||_max =   1.8342e-04 (  18.1 sec  29/ 39 done)
+  ITERATION   7:   ||err||_max =   5.2859e-05 (   7.3 sec  39/ 39 done)
+
+CP-SCF equations solved in 125.7 sec
+Response densities calculated in   0.9 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 58.8 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...     13
+Number of basis functions               ...    110
+Max core memory                         ...   1500 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.261021    -0.474014    -0.522648
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ... YES
+IR spectrum                             ... YES
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :  -232.2430206427587791 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:      1.809586837      -2.127694297      -2.172964589
+Nuclear contribution   :     -1.696280103       3.030790097       3.334458514
+                        -----------------------------------------
+Total Dipole Moment    :      0.113306734       0.903095800       1.161493925
+                        -----------------------------------------
+Magnitude (a.u.)       :      1.475631586
+Magnitude (Debye)      :      3.750757415
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             0.319307             0.120101             0.091751 
+Rotational constants in MHz :          9572.570634          3600.543275          2750.626414 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.093527     1.472665    -0.000273 
+x,y,z [Debye]:     0.237726     3.743216    -0.000693 
+
+ 
+
+Dipole moment calculation done in   0.1 sec 
+
+-----------
+SCF HESSIAN
+-----------
+
+Occupied/Occupied contributions to the Hessian:
+   => Occupied/Occupied contributions              ... done (  0.0 sec)
+Perturbed density contributions to the Hessian:
+   => Perturbed density contributions              ... done (  0.0 sec)
+Explicit contributions to the Hessian:
+   => Nuclear repulsion Hessian                    ... done (  0.0 sec)
+   => HCore and overlap Hessian                    ... done (  0.6 sec)
+   => RI-J Hessian                                 ... done (  1.4 sec)
+   => COSX Hessian                                 ... done ( 59.7 sec)
+   => XC-Hessian                                   ... done ( 11.0 sec)
+   => CPCM-Hessian                                 ... done (  1.1 sec)
+   => Van der Waals-Hessian                        ... done (  0.8 sec)
+   => Explicit contributions done
+Dipole derivatives                                 ... done (  0.0 sec)
+Mass weighting the Hessian           ... done
+Calculating normal modes             ... done
+Scaling frequencies                  ... done
+
+-----------------------
+VIBRATIONAL FREQUENCIES
+-----------------------
+
+Scaling factor for frequencies =  1.000000000  (already applied!)
+
+     0:       0.00 cm**-1
+     1:       0.00 cm**-1
+     2:       0.00 cm**-1
+     3:       0.00 cm**-1
+     4:       0.00 cm**-1
+     5:       0.00 cm**-1
+     6:     -32.55 cm**-1  ***imaginary mode***
+     7:     104.31 cm**-1
+     8:     216.40 cm**-1
+     9:     257.16 cm**-1
+    10:     412.37 cm**-1
+    11:     477.17 cm**-1
+    12:     605.01 cm**-1
+    13:     749.77 cm**-1
+    14:     790.83 cm**-1
+    15:     941.82 cm**-1
+    16:     951.33 cm**-1
+    17:    1014.76 cm**-1
+    18:    1113.33 cm**-1
+    19:    1123.17 cm**-1
+    20:    1197.12 cm**-1
+    21:    1274.44 cm**-1
+    22:    1356.97 cm**-1
+    23:    1390.03 cm**-1
+    24:    1402.17 cm**-1
+    25:    1422.31 cm**-1
+    26:    1429.28 cm**-1
+    27:    1437.84 cm**-1
+    28:    1458.12 cm**-1
+    29:    1466.82 cm**-1
+    30:    1840.19 cm**-1
+    31:    3063.48 cm**-1
+    32:    3067.56 cm**-1
+    33:    3069.99 cm**-1
+    34:    3113.84 cm**-1
+    35:    3165.11 cm**-1
+    36:    3165.97 cm**-1
+    37:    3168.12 cm**-1
+    38:    3199.86 cm**-1
+
+
+------------
+NORMAL MODES
+------------
+
+These modes are the Cartesian displacements weighted by the diagonal matrix
+M(i,i)=1/sqrt(m[i]) where m[i] is the mass of the displaced atom
+Thus, these vectors are normalized but *not* orthogonal
+
+                  0          1          2          3          4          5    
+      0       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      1       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      2       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      3       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      4       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      5       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      6       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      7       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      8       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      9       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     10       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     11       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     12       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     13       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     14       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     15       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     16       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     17       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     18       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     19       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     20       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     21       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     22       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     23       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     24       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     25       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     26       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     27       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     28       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     29       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     30       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     31       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     32       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     33       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     34       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     35       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     36       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     37       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+     38       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+                  6          7          8          9         10         11    
+      0       0.011401  -0.017495  -0.006844   0.084266  -0.163167  -0.003028
+      1       0.050921  -0.078511  -0.023795  -0.079814   0.095644  -0.016217
+      2      -0.040592   0.062498   0.021255  -0.074668   0.074722   0.011099
+      3      -0.005025   0.002281   0.004449  -0.024348  -0.019111   0.041160
+      4      -0.023056   0.010442   0.017024   0.080274  -0.057902   0.188078
+      5       0.018307  -0.008232  -0.015884   0.091977  -0.081905  -0.149448
+      6      -0.003164   0.018880  -0.001576  -0.188136  -0.148217  -0.013024
+      7      -0.014520   0.086845  -0.022115   0.108422  -0.039094  -0.069069
+      8       0.011495  -0.069211   0.015092   0.087196  -0.088047   0.055565
+      9      -0.018559   0.012004   0.013231  -0.023501   0.138999   0.003958
+     10      -0.084822   0.054858   0.057439   0.077411   0.003483   0.024361
+     11       0.068011  -0.043795  -0.048496   0.084248   0.042592  -0.018706
+     12       0.012527  -0.016929  -0.006291   0.150083   0.207648  -0.005876
+     13       0.058303  -0.079605  -0.016696  -0.148499  -0.020126  -0.020755
+     14      -0.046874   0.063615   0.017264  -0.143405   0.032168   0.016684
+     15      -0.027739  -0.178303  -0.060484   0.209237  -0.406254  -0.346328
+     16       0.530037   0.354758  -0.005004  -0.110851   0.164612  -0.134970
+     17       0.086670   0.169704   0.023421  -0.075810   0.079560  -0.038221
+     18       0.147066   0.223904   0.043947   0.214454  -0.403927   0.301398
+     19       0.011382  -0.139549  -0.035440  -0.108902   0.149880  -0.082844
+     20      -0.517027  -0.340019   0.014304  -0.078270   0.095509   0.207205
+     21      -0.054117  -0.094067  -0.014962  -0.066878   0.107609  -0.048503
+     22      -0.245810  -0.426183  -0.069939  -0.164626   0.244189  -0.214625
+     23       0.195364   0.339290   0.061264  -0.218851   0.339104   0.166232
+     24      -0.000320  -0.001827  -0.005159  -0.115180   0.193555  -0.185510
+     25      -0.086887   0.057578   0.060465   0.096460  -0.010329   0.066549
+     26       0.278945  -0.233706  -0.111574   0.064433   0.033454   0.477473
+     27      -0.080219   0.065124   0.046833  -0.118002   0.195407   0.088694
+     28      -0.280856   0.231946   0.113195   0.082507  -0.029198  -0.488116
+     29       0.017188   0.000427  -0.032746   0.079602   0.036014  -0.134455
+     30      -0.002124   0.001166  -0.101709  -0.056610   0.137335   0.001971
+     31      -0.009955   0.005261  -0.462733  -0.296976  -0.066637   0.016464
+     32       0.009079  -0.006160   0.383480  -0.342860  -0.044690  -0.014054
+     33       0.065964  -0.060783  -0.266993   0.335467   0.284306  -0.041988
+     34       0.241690  -0.283406   0.452233  -0.181331  -0.046262  -0.139033
+     35       0.005343   0.006722   0.128879  -0.140541   0.030263  -0.018038
+     36      -0.002404  -0.014903   0.329376   0.361324   0.285895   0.005474
+     37       0.054817  -0.072854  -0.106568  -0.195567  -0.037151  -0.017973
+     38      -0.244318   0.279490  -0.398409  -0.173038   0.023025   0.144549
+                 12         13         14         15         16         17    
+      0      -0.237640   0.006959   0.151273   0.016478  -0.027949  -0.048530
+      1      -0.067358   0.034290  -0.005576   0.074638  -0.101216  -0.022052
+      2      -0.150303  -0.028104   0.034915  -0.066927  -0.127385  -0.040380
+      3      -0.145151   0.013654   0.044433  -0.008196   0.107721   0.060545
+      4       0.023200   0.062013  -0.078700  -0.053868   0.005970   0.013037
+      5      -0.007469  -0.048679  -0.086546   0.044273   0.033154   0.032578
+      6       0.253128  -0.003364   0.005772   0.003213   0.017995  -0.007587
+      7      -0.051856  -0.015484  -0.088930   0.012493   0.037186   0.047550
+      8       0.004531   0.013250  -0.109453  -0.007308   0.052579   0.057567
+      9      -0.048546  -0.019638  -0.109001  -0.006830   0.004085   0.143415
+     10       0.124323  -0.092387   0.153389  -0.029949   0.030904  -0.028277
+     11       0.141803   0.073329   0.161873   0.026603   0.036290   0.003344
+     12       0.098133  -0.003929  -0.102697   0.010041   0.002362  -0.170629
+     13       0.022354  -0.018429   0.030226   0.045826  -0.032228   0.017173
+     14       0.054490   0.014749   0.010217  -0.038758  -0.035197  -0.025143
+     15      -0.105587  -0.285643  -0.036968  -0.386494  -0.458178  -0.149776
+     16      -0.110372  -0.101117   0.080134  -0.154584   0.104979   0.005361
+     17      -0.157248  -0.078654   0.051966  -0.146085  -0.096722  -0.042157
+     18      -0.110171   0.255885  -0.044066   0.316753  -0.510476  -0.154331
+     19      -0.099060  -0.020232   0.043605   0.008049   0.008308  -0.001708
+     20      -0.170371   0.173722   0.081526   0.260839  -0.044660  -0.039455
+     21      -0.428338  -0.030891   0.419939  -0.025775   0.348724  -0.011266
+     22      -0.166774  -0.135935   0.137470  -0.170352   0.122994   0.004551
+     23      -0.332232   0.106921   0.289579   0.147352   0.231914  -0.000369
+     24       0.033499  -0.082406  -0.104255   0.355325  -0.251980   0.468118
+     25       0.104882  -0.079190   0.154860  -0.105051   0.085505  -0.094299
+     26       0.112690  -0.453037   0.131633  -0.012276   0.031207   0.041387
+     27       0.027506   0.152909  -0.106122  -0.373293  -0.222879   0.476725
+     28       0.084556   0.393814   0.130725   0.089546   0.070934  -0.066720
+     29       0.135126   0.196025   0.159324   0.031132   0.032758   0.016712
+     30      -0.134987   0.029231  -0.447660  -0.026394   0.173466  -0.470898
+     31      -0.130073   0.126304  -0.186935  -0.133549   0.087497  -0.172292
+     32      -0.196111  -0.100025  -0.355259   0.112352   0.142603  -0.340295
+     33       0.334029   0.304663   0.207937  -0.292242  -0.180505   0.061670
+     34      -0.049823   0.206888  -0.087258  -0.169724   0.063239  -0.140745
+     35       0.048434   0.091895  -0.006872  -0.110867  -0.019743  -0.060671
+     36       0.336747  -0.255149   0.210136   0.244177  -0.211156   0.081287
+     37      -0.031852   0.028165  -0.044795   0.000691   0.017025  -0.049143
+     38       0.028809  -0.281743  -0.049996   0.248337  -0.002103  -0.136126
+                 18         19         20         21         22         23    
+      0      -0.048563   0.017728  -0.083358   0.004877  -0.101884   0.066368
+      1       0.049749   0.082941   0.053400   0.021199  -0.026033   0.006115
+      2       0.050304  -0.065085   0.044061  -0.016964  -0.061716   0.026715
+      3       0.018470  -0.033550   0.251737  -0.010901  -0.011780  -0.070660
+      4      -0.019579  -0.154352  -0.049537  -0.048043   0.003626   0.009299
+      5      -0.022516   0.122898   0.007226   0.038370   0.000925  -0.007708
+      6      -0.002461   0.006311  -0.042011   0.001621   0.002537   0.008405
+      7      -0.042040   0.028861  -0.008109   0.007190  -0.000349   0.001952
+      8      -0.052806  -0.023495  -0.021651  -0.005553   0.000275   0.004720
+      9       0.125546   0.028325   0.017007  -0.007000   0.096196   0.038976
+     10       0.109494   0.123151  -0.016552  -0.034082  -0.028122  -0.006741
+     11       0.173493  -0.096943  -0.015542   0.027365  -0.008666   0.002426
+     12      -0.047028  -0.018538  -0.018115   0.016358   0.000158   0.106661
+     13      -0.105376  -0.082928   0.044876   0.075074   0.023754   0.029872
+     14      -0.145321   0.064694   0.050431  -0.060533   0.029779   0.066635
+     15       0.160718  -0.261823  -0.048757  -0.023013   0.445552  -0.191408
+     16      -0.081101  -0.154730  -0.194634  -0.048195   0.302338  -0.088367
+     17       0.025057  -0.139842  -0.032332  -0.035783   0.067329  -0.014494
+     18       0.173741   0.237369  -0.002154   0.016174   0.349356  -0.155448
+     19      -0.003476   0.034191   0.019265   0.018722  -0.109264   0.051863
+     20      -0.040457   0.234848  -0.202365   0.060100   0.397848  -0.128927
+     21      -0.261001  -0.046999  -0.479323  -0.018964   0.206722  -0.047853
+     22      -0.066798  -0.197395  -0.159372  -0.086342   0.137582  -0.053392
+     23      -0.158714   0.153362  -0.332803   0.068419   0.238767  -0.087722
+     24       0.094200  -0.183970  -0.428973  -0.615153  -0.280654  -0.101295
+     25       0.123584   0.167164   0.081205   0.089825   0.051999   0.012692
+     26       0.172104   0.267326   0.021815  -0.109374   0.062088  -0.172641
+     27       0.088231   0.162382  -0.422678   0.623234  -0.268351  -0.133856
+     28       0.124445  -0.269015   0.117981  -0.037210   0.122895  -0.140097
+     29       0.182449  -0.178946  -0.006735   0.068434   0.005430  -0.048973
+     30       0.222998   0.039618  -0.177570  -0.029445  -0.144579  -0.323355
+     31       0.076166   0.169703  -0.054999  -0.131293  -0.065957  -0.230183
+     32       0.156778  -0.134859  -0.115118   0.105802  -0.121925  -0.382124
+     33      -0.502496   0.297309   0.108083  -0.185918  -0.088867  -0.467265
+     34       0.086617   0.197586  -0.070455  -0.138126  -0.138193  -0.163773
+     35      -0.122746   0.153182   0.022968  -0.128832  -0.024801  -0.028040
+     36      -0.514342  -0.272134   0.125020   0.167617  -0.053192  -0.397144
+     37      -0.000742  -0.033963   0.006186   0.049931   0.023184   0.121004
+     38      -0.043129  -0.286767  -0.038625   0.199531  -0.156318  -0.261382
+                 24         25         26         27         28         29    
+      0      -0.065575  -0.070571  -0.017867   0.011840  -0.000707  -0.013791
+      1      -0.005743   0.021895  -0.014763   0.038155   0.000465  -0.000858
+      2      -0.026188   0.005045  -0.022344  -0.030846  -0.000768  -0.004844
+      3       0.099113   0.025161   0.085090   0.004323   0.002511   0.040610
+      4      -0.022291  -0.009061  -0.012980   0.022994  -0.000224  -0.007055
+      5      -0.000689  -0.005784   0.007927  -0.017901  -0.000016   0.002519
+      6      -0.012778   0.000902  -0.012944  -0.000510  -0.000286  -0.004074
+      7       0.009547   0.013871  -0.002417  -0.002457  -0.000104  -0.001271
+      8       0.008449   0.017720  -0.006653   0.001042  -0.000053  -0.002717
+      9      -0.083172  -0.043708  -0.135352  -0.000933  -0.001091  -0.071005
+     10       0.057840  -0.004443  -0.013329  -0.004751   0.016237   0.025910
+     11       0.049233  -0.016945  -0.052834   0.003348  -0.011937   0.014231
+     12       0.036203   0.032066   0.090510  -0.000568   0.009741   0.004384
+     13      -0.009567   0.000047  -0.007827  -0.003357   0.036396   0.026030
+     14      -0.001898   0.009226   0.015699   0.002796  -0.026490   0.036655
+     15       0.178422   0.172079   0.032316   0.427939   0.007512   0.022494
+     16       0.108954  -0.542121   0.277197  -0.196480  -0.000876   0.024220
+     17       0.019668  -0.142423   0.061883  -0.063348  -0.000590   0.003544
+     18       0.137292   0.245386  -0.016641  -0.466199  -0.005298   0.016662
+     19      -0.047008  -0.067783  -0.006560   0.141793   0.001460  -0.007478
+     20       0.147498  -0.503330   0.280643   0.142968   0.003722   0.028281
+     21       0.008069   0.293616  -0.105009  -0.132150  -0.002432  -0.014478
+     22       0.031820   0.195807  -0.049917  -0.556356  -0.007138   0.000215
+     23       0.051172   0.367622  -0.108626   0.422302   0.005362  -0.004918
+     24       0.205163   0.068816   0.244434   0.057798   0.058844   0.152061
+     25      -0.021970  -0.024232  -0.078681  -0.016138   0.007052  -0.020067
+     26      -0.592455   0.129730   0.465987  -0.003291   0.022547  -0.020278
+     27       0.078227   0.096050   0.352837  -0.055601  -0.039693   0.149857
+     28      -0.612310   0.110759   0.392885   0.020600  -0.006765  -0.054623
+     29      -0.115177   0.022031   0.085110   0.005311  -0.022838   0.010125
+     30      -0.054499  -0.041603  -0.106616   0.002450  -0.112139   0.226043
+     31      -0.058083  -0.043496  -0.122958   0.011595  -0.534629   0.177627
+     32      -0.091160  -0.069851  -0.196086  -0.009861   0.441838   0.229574
+     33      -0.081226  -0.086358  -0.230096  -0.001824   0.444292  -0.093995
+     34       0.174836   0.024743   0.139746   0.006171  -0.223228  -0.601832
+     35       0.043593   0.009163   0.039272   0.005400  -0.060708  -0.146821
+     36      -0.108595  -0.082490  -0.232451   0.000968  -0.471118   0.080283
+     37       0.031062   0.025618   0.069314  -0.004210   0.135746  -0.022492
+     38       0.158982   0.006583   0.091687  -0.008375   0.078725  -0.635021
+                 30         31         32         33         34         35    
+      0      -0.022006  -0.018932  -0.025818  -0.024093  -0.001016   0.011550
+      1      -0.026841  -0.007284  -0.009163  -0.008795  -0.004547   0.052549
+      2      -0.039824  -0.014414  -0.018697  -0.017765   0.003628  -0.041656
+      3       0.061157   0.002079   0.001938   0.000429   0.000094   0.000047
+      4       0.465710   0.000468  -0.000311   0.000628   0.000577   0.000282
+      5       0.600685   0.001129   0.000148   0.000936  -0.000431  -0.000236
+      6      -0.039653  -0.000159   0.000032  -0.000026   0.000048   0.000047
+      7      -0.301757  -0.000419   0.000280   0.000140   0.000221   0.000196
+      8      -0.389043  -0.000571   0.000359   0.000173  -0.000176  -0.000152
+      9       0.008278   0.006208   0.001028  -0.006113   0.015249  -0.000721
+     10      -0.027017   0.035431  -0.001750  -0.026559   0.069432  -0.003289
+     11      -0.031790   0.044267  -0.001857  -0.033422  -0.057224   0.002561
+     12      -0.001557   0.016010  -0.033832   0.023490  -0.002083  -0.009777
+     13       0.008140   0.001489  -0.008092   0.007727  -0.009537  -0.049831
+     14       0.009701   0.006251  -0.019146   0.015814   0.007844   0.038198
+     15      -0.075392  -0.018278  -0.025044  -0.024194   0.001914  -0.027669
+     16      -0.111328  -0.081470  -0.107212  -0.100484   0.011330  -0.131313
+     17      -0.065575   0.284558   0.376656   0.353911  -0.042737   0.499207
+     18      -0.056848   0.063528   0.083372   0.077720   0.010014  -0.112968
+     19      -0.020849   0.289552   0.383305   0.360188   0.043605  -0.505053
+     20      -0.137557  -0.010297  -0.013214  -0.012321  -0.000570   0.006180
+     21       0.158486   0.166186   0.228865   0.217746   0.000144   0.001926
+     22       0.097524  -0.122709  -0.168396  -0.158760  -0.001751   0.005020
+     23       0.166953  -0.108115  -0.148212  -0.139200   0.000851  -0.004826
+     24       0.091152  -0.115962   0.005920   0.087515  -0.138011   0.007562
+     25      -0.041246  -0.558534   0.031141   0.408602  -0.674131   0.030631
+     26      -0.120709   0.018081  -0.001645  -0.012140   0.002255  -0.000548
+     27       0.074380   0.037663  -0.002804  -0.024706  -0.045251   0.000820
+     28      -0.132620   0.142399  -0.008495  -0.103427  -0.160329   0.007614
+     29      -0.049426  -0.538915   0.030161   0.393360   0.684679  -0.029318
+     30      -0.070702  -0.169694   0.324341  -0.214152  -0.000722  -0.014229
+     31      -0.036062   0.117462  -0.221316   0.144025  -0.003070   0.002208
+     32      -0.064687   0.098998  -0.185149   0.119600   0.002450   0.012213
+     33      -0.021125   0.014128  -0.031002   0.022367   0.008466   0.028612
+     34       0.007310   0.050909  -0.118826   0.087274   0.023475   0.118266
+     35       0.019301  -0.186897   0.427339  -0.311140  -0.090917  -0.452517
+     36      -0.017175  -0.038980   0.091269  -0.066964   0.016794   0.102103
+     37       0.022290  -0.189667   0.435511  -0.317939   0.090977   0.472953
+     38       0.006763   0.007984  -0.020357   0.015526  -0.002916  -0.014474
+                 36         37         38    
+      0       0.010667  -0.000206   0.047811
+      1       0.048453   0.000908  -0.057406
+      2      -0.038432  -0.000002  -0.059136
+      3       0.000053  -0.000597  -0.000350
+      4       0.000184  -0.000238  -0.001206
+      5      -0.000123  -0.000462  -0.001613
+      6       0.000017   0.000210   0.000007
+      7       0.000103   0.000154   0.000581
+      8      -0.000090   0.000250   0.000730
+      9       0.002214  -0.000292  -0.000207
+     10       0.010117  -0.001793  -0.000211
+     11      -0.008128  -0.003157  -0.000371
+     12       0.009916   0.046757   0.000147
+     13       0.053749  -0.054570  -0.000364
+     14      -0.040070  -0.060376  -0.000421
+     15      -0.025844  -0.000113  -0.016622
+     16      -0.120937  -0.000694  -0.099600
+     17       0.459400   0.003137   0.331501
+     18      -0.103646  -0.001434   0.079392
+     19      -0.464816  -0.006686   0.334980
+     20       0.005832   0.000233  -0.015433
+     21       0.001639   0.004244  -0.625949
+     22       0.004571  -0.003028   0.452066
+     23      -0.004279  -0.002740   0.394708
+     24      -0.022071   0.005840   0.000702
+     25      -0.096609   0.026350   0.005247
+     26       0.000713   0.000552   0.000069
+     27      -0.004253  -0.001497  -0.000750
+     28      -0.023248  -0.007513  -0.001142
+     29       0.095636   0.034108   0.005668
+     30       0.021972  -0.619821  -0.002822
+     31      -0.007009   0.413814   0.002042
+     32      -0.016709   0.341947   0.001755
+     33      -0.029816  -0.020484   0.000077
+     34      -0.124921  -0.121056  -0.000988
+     35       0.479064   0.405202   0.003557
+     36      -0.110523   0.085850   0.001047
+     37      -0.509206   0.359978   0.003440
+     38       0.015509  -0.023842  -0.000098
+
+
+-----------
+IR SPECTRUM
+-----------
+
+ Mode   freq       eps      Int      T**2         TX        TY        TZ
+       cm**-1   L/(mol*cm) km/mol    a.u.
+----------------------------------------------------------------------------
+  7:    104.31   0.000000    0.00  0.000001  ( 0.000251  0.000744 -0.000215)
+  8:    216.40   0.000087    0.44  0.000125  ( 0.000466  0.009102 -0.006505)
+  9:    257.16   0.001627    8.22  0.001975  ( 0.040165 -0.016262 -0.009846)
+ 10:    412.37   0.001265    6.39  0.000957  ( 0.028358  0.003146  0.011967)
+ 11:    477.17   0.000022    0.11  0.000014  (-0.001109 -0.002761  0.002346)
+ 12:    605.01   0.003291   16.63  0.001698  (-0.040403  0.007932 -0.001549)
+ 13:    749.77   0.001466    7.41  0.000610  ( 0.004042  0.019198 -0.015008)
+ 14:    790.83   0.001071    5.41  0.000423  ( 0.014085 -0.011100 -0.010047)
+ 15:    941.82   0.002339   11.82  0.000775  (-0.004002 -0.021141  0.017669)
+ 16:    951.33   0.001298    6.56  0.000426  ( 0.018050  0.004302  0.009027)
+ 17:   1014.76   0.001800    9.09  0.000553  ( 0.020022 -0.010060 -0.007165)
+ 18:   1113.33   0.000337    1.70  0.000095  (-0.000224  0.006224  0.007466)
+ 19:   1123.17   0.000584    2.95  0.000162  (-0.001940 -0.009888  0.007799)
+ 20:   1197.12   0.014388   72.71  0.003751  ( 0.059876 -0.012841  0.000696)
+ 21:   1274.44   0.000038    0.19  0.000009  (-0.000641 -0.002373  0.001792)
+ 22:   1356.97   0.004996   25.25  0.001149  ( 0.015504  0.016571  0.025179)
+ 23:   1390.03   0.008686   43.89  0.001950  (-0.038479 -0.007425 -0.020350)
+ 24:   1402.17   0.012040   60.84  0.002680  ( 0.044034 -0.022341 -0.015536)
+ 25:   1422.31   0.005127   25.91  0.001125  ( 0.020274 -0.019706 -0.018040)
+ 26:   1429.28   0.005046   25.50  0.001102  ( 0.018079  0.015288  0.023264)
+ 27:   1437.84   0.002947   14.89  0.000640  (-0.005367 -0.018740  0.016109)
+ 28:   1458.12   0.002340   11.83  0.000501  (-0.002298 -0.017662  0.013548)
+ 29:   1466.82   0.005086   25.70  0.001082  ( 0.028022 -0.013538 -0.010657)
+ 30:   1840.19   0.065399  330.50  0.011090  ( 0.010137  0.064085  0.082950)
+ 31:   3063.48   0.004153   20.99  0.000423  ( 0.015732  0.006090  0.011765)
+ 32:   3067.56   0.004871   24.62  0.000496  (-0.020212 -0.002793 -0.008903)
+ 33:   3069.99   0.000102    0.51  0.000010  ( 0.001564 -0.001975 -0.001997)
+ 34:   3113.84   0.000926    4.68  0.000093  ( 0.001524  0.007239 -0.006171)
+ 35:   3165.11   0.001252    6.33  0.000123  (-0.001645 -0.008745  0.006652)
+ 36:   3165.97   0.005156   26.06  0.000508  ( 0.003478  0.017752 -0.013455)
+ 37:   3168.12   0.004822   24.37  0.000475  ( 0.010036 -0.012758 -0.014541)
+ 38:   3199.86   0.001724    8.71  0.000168  ( 0.010195 -0.006260 -0.004998)
+
+* The epsilon (eps) is given for a Dirac delta lineshape.
+** The dipole moment derivative (T) already includes vibrational overlap.
+
+The first frequency considered to be a vibration is 7
+The total number of vibrations considered is 32
+
+
+--------------------------
+THERMOCHEMISTRY AT 298.15K
+--------------------------
+
+Temperature         ...   298.15 K
+Pressure            ...     1.00 atm
+Total Mass          ...    72.11 AMU
+Quasi RRHO          ...     True
+Cut-Off Frequency   ...     1.00 cm^-1
+
+Throughout the following assumptions are being made:
+  (1) The electronic state is orbitally nondegenerate
+  (2) There are no thermally accessible electronically excited states
+  (3) Hindered rotations indicated by low frequency modes are not
+      treated as such but are treated as vibrations and this may
+      cause some error
+  (4) All equations used are the standard statistical mechanics
+      equations for an ideal gas
+  (5) All vibrations are strictly harmonic
+
+freq.     104.31  E(vib)   ...       0.46 
+freq.     216.40  E(vib)   ...       0.34 
+freq.     257.16  E(vib)   ...       0.30 
+freq.     412.37  E(vib)   ...       0.19 
+freq.     477.17  E(vib)   ...       0.15 
+freq.     605.01  E(vib)   ...       0.10 
+freq.     749.77  E(vib)   ...       0.06 
+freq.     790.83  E(vib)   ...       0.05 
+freq.     941.82  E(vib)   ...       0.03 
+freq.     951.33  E(vib)   ...       0.03 
+freq.    1014.76  E(vib)   ...       0.02 
+freq.    1113.33  E(vib)   ...       0.01 
+freq.    1123.17  E(vib)   ...       0.01 
+freq.    1197.12  E(vib)   ...       0.01 
+freq.    1274.44  E(vib)   ...       0.01 
+freq.    1356.97  E(vib)   ...       0.01 
+freq.    1390.03  E(vib)   ...       0.00 
+freq.    1402.17  E(vib)   ...       0.00 
+freq.    1422.31  E(vib)   ...       0.00 
+freq.    1429.28  E(vib)   ...       0.00 
+freq.    1437.84  E(vib)   ...       0.00 
+freq.    1458.12  E(vib)   ...       0.00 
+freq.    1466.82  E(vib)   ...       0.00 
+freq.    1840.19  E(vib)   ...       0.00 
+freq.    3063.48  E(vib)   ...       0.00 
+freq.    3067.56  E(vib)   ...       0.00 
+freq.    3069.99  E(vib)   ...       0.00 
+freq.    3113.84  E(vib)   ...       0.00 
+freq.    3165.11  E(vib)   ...       0.00 
+freq.    3165.97  E(vib)   ...       0.00 
+freq.    3168.12  E(vib)   ...       0.00 
+freq.    3199.86  E(vib)   ...       0.00 
+
+------------
+INNER ENERGY
+------------
+
+The inner energy is: U= E(el) + E(ZPE) + E(vib) + E(rot) + E(trans)
+    E(el)   - is the total energy from the electronic structure calculation
+              = E(kin-el) + E(nuc-el) + E(el-el) + E(nuc-nuc)
+    E(ZPE)  - the the zero temperature vibrational energy from the frequency calculation
+    E(vib)  - the the finite temperature correction to E(ZPE) due to population
+              of excited vibrational states
+    E(rot)  - is the rotational thermal energy
+    E(trans)- is the translational thermal energy
+
+Summary of contributions to the inner energy U:
+Electronic energy                ...   -232.24582700 Eh
+Zero point energy                ...      0.11264782 Eh      70.69 kcal/mol
+Thermal vibrational correction   ...      0.00286755 Eh       1.80 kcal/mol
+Thermal rotational correction    ...      0.00141627 Eh       0.89 kcal/mol
+Thermal translational correction ...      0.00141627 Eh       0.89 kcal/mol
+-----------------------------------------------------------------------
+Total thermal energy                   -232.12747908 Eh
+
+
+Summary of corrections to the electronic energy:
+(perhaps to be used in another calculation)
+Total thermal correction                  0.00570010 Eh       3.58 kcal/mol
+Non-thermal (ZPE) correction              0.11264782 Eh      70.69 kcal/mol
+-----------------------------------------------------------------------
+Total correction                          0.11834792 Eh      74.26 kcal/mol
+
+
+--------
+ENTHALPY
+--------
+
+The enthalpy is H = U + kB*T
+                kB is Boltzmann's constant
+Total thermal energy              ...   -232.12747908 Eh 
+Thermal Enthalpy correction       ...      0.00094421 Eh       0.59 kcal/mol
+-----------------------------------------------------------------------
+Total Enthalpy                    ...   -232.12653487 Eh
+
+
+Note: Only C1 symmetry has been detected, increase convergence thresholds 
+      if your molecule has a higher symmetry. Symmetry factor of 1.0 is   
+      used for the rotational entropy correction. 
+ 
+
+Note: Rotational entropy computed according to Herzberg 
+Infrared and Raman Spectra, Chapter V,1, Van Nostrand Reinhold, 1945 
+Point Group:  C1, Symmetry Number:   1  
+Rotational constants in cm-1:     0.319307     0.120101     0.091751 
+
+Vibrational entropy computed according to the QRRHO of S. Grimme
+Chem.Eur.J. 2012 18 9955 using a reference frequency of 100.0 cm-1
+
+
+-------
+ENTROPY
+-------
+
+The entropy contributions are T*S = T*(S(el)+S(vib)+S(rot)+S(trans))
+     S(el)   - electronic entropy
+     S(vib)  - vibrational entropy
+     S(rot)  - rotational entropy
+     S(trans)- translational entropy
+The entropies will be listed as multiplied by the temperature to get
+units of energy
+
+Electronic entropy                ...      0.00000000 Eh      0.00 kcal/mol
+Vibrational entropy               ...      0.00474551 Eh      2.98 kcal/mol
+Rotational entropy                ...      0.01217798 Eh      7.64 kcal/mol
+Translational entropy             ...      0.01840809 Eh     11.55 kcal/mol
+-----------------------------------------------------------------------
+Final entropy term                ...      0.03533158 Eh     22.17 kcal/mol
+
+In case the symmetry of your molecule has not been determined correctly
+or in case you have a reason to use a different symmetry number we print 
+out the resulting rotational entropy values for sn=1,12:
+
+ non-linear molecules -----------------------------------
+|  sn= 1 | S(rot)=       0.01217798 Eh      7.64 kcal/mol|
+|  sn= 2 | S(rot)=       0.01152352 Eh      7.23 kcal/mol|
+|  sn= 3 | S(rot)=       0.01114069 Eh      6.99 kcal/mol|
+|  sn= 4 | S(rot)=       0.01086907 Eh      6.82 kcal/mol|
+|  sn= 5 | S(rot)=       0.01065838 Eh      6.69 kcal/mol|
+|  sn= 6 | S(rot)=       0.01048623 Eh      6.58 kcal/mol|
+|  sn= 7 | S(rot)=       0.01034069 Eh      6.49 kcal/mol|
+|  sn= 8 | S(rot)=       0.01021461 Eh      6.41 kcal/mol|
+|  sn= 9 | S(rot)=       0.01010340 Eh      6.34 kcal/mol|
+|  sn=10 | S(rot)=       0.01000392 Eh      6.28 kcal/mol|
+|  sn=11 | S(rot)=       0.00991393 Eh      6.22 kcal/mol|
+|  sn=12 | S(rot)=       0.00983178 Eh      6.17 kcal/mol|
+ linear molecules ---------------------------------------
+|  Dinfh | S(rot)=       0.00758115 Eh      4.76 kcal/mol|
+|  Cinfv | S(rot)=       0.00823560 Eh      5.17 kcal/mol|
+ --------------------------------------------------------
+
+
+-------------------
+GIBBS FREE ENERGY
+-------------------
+
+The Gibbs free energy is G = H - T*S
+
+Total enthalpy                    ...   -232.12653487 Eh 
+Total entropy correction          ...     -0.03533158 Eh    -22.17 kcal/mol
+-----------------------------------------------------------------------
+Final Gibbs free energy         ...   -232.16186645 Eh
+
+For completeness - the Gibbs free energy minus the electronic energy
+G-E(el)                           ...      0.08396055 Eh     52.69 kcal/mol
+
+
+Maximum memory used throughout the entire PROP-calculation: 29.8 MB
+
+[fixture: 122 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

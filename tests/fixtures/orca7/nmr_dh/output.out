@@ -1,0 +1,1166 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 7.0.0  -  RELEASE   -
+[fixture: 92 lines trimmed]
+  Tobias Risthaus               : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 30 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+based on EEQ partial charges (D4)
+
+
+
+Information: The global flag for NMR shieldings has been found
+             ==>> will calculate the shieldings for all atoms in the system
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: pcSseg-3
+   F. Jensen, J. Chem. Theory Comput. 11, 132 (2015).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxC basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxJK basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxX basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: Since ORCA 7.0, the P86 correlation functional uses the underlying PZ81 LDA correlation functional
+         in accord with the original publication.
+
+
+WARNING: MP2 level second derivatives have been requested.
+    ===> Will calculate the relaxed density
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF CPCM(MeCN)
+|  2> %maxcore 3000
+|  3> %pal nprocs 8 end
+|  4> 
+|  5> *xyzfile 0 1 input.xyz
+|  6>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.000000    0.000000    0.000000
+  F      0.000000    0.000000    1.383000
+  H      1.027000    0.000000   -0.363000
+  H     -0.513500    0.889400   -0.363000
+  H     -0.513500   -0.889400   -0.363000
+
+[fixture: 133 lines trimmed]
+Number of atoms                             ...      5
+[fixture: 159 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 32.5 MB
+[fixture: 110 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.2 sec)
+Making the grid                                    ... done (   0.7 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     17.997699988
+     EX              =    -15.968410202
+     EC              =     -0.647433525
+     EX+EC           =    -16.615843727
+Transforming the Hamiltonian                       ... done (   0.1 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.1 sec)
+Now organizing SCF variables                       ... done (   0.1 sec)
+                      ------------------
+                      INITIAL GUESS DONE (   1.3 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   2.8 sec
+Maximum memory used throughout the entire GUESS-calculation: 11.8 MB
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 51 lines trimmed]
+               *           SCF CONVERGED AFTER  11 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -139.36913168966504 Eh           -3792.42688 eV
+
+Components:
+Nuclear Repulsion  :         37.35257653583200 Eh            1016.41528 eV
+Electronic Energy  :       -176.71644434894841 Eh           -4808.69892 eV
+One Electron Energy:       -266.49216510328773 Eh           -7251.62048 eV
+Two Electron Energy:         89.77572075433933 Eh            2442.92156 eV
+CPCM Dielectric    :         -0.00524890608219 Eh              -0.14283 eV
+
+Virial components:
+Potential Energy   :       -278.46384812008057 Eh           -7577.38653 eV
+Kinetic Energy     :        139.09471643041550 Eh            3784.95966 eV
+Virial Ratio       :          2.00197286616122
+
+DFT components:
+N(Alpha)           :        9.000026368426 electrons
+N(Beta)            :        9.000026368426 electrons
+N(Total)           :       18.000052736852 electrons
+E(X)               :       -5.042117011182 Eh       
+E(C)               :       -0.274048532880 Eh       
+E(XC)              :       -5.316165544063 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.01093812228814
+Corrected charge        :         -0.00000000000000
+Outlying charge corr.   :          0.00001345893160 Eh               0.00037 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    3.1663e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    2.4291e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    1.7720e-07  Tolerance :   5.0000e-09
+  Last Orbital Gradient      ...    2.3268e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    2.7230e-06  Tolerance :   1.0000e-05
+  Last DIIS Error            ...    1.7194e-03  Tolerance :   5.0000e-07
+
+[fixture: 323 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 18.9 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      5
+[fixture: 1 lines trimmed]
+Max core memory                           ...   3000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 24 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 34.0 MB
+[fixture: 7 lines trimmed]
+------------------------------------------------------------------------------
+                                ORCA  MP2 
+------------------------------------------------------------------------------
+
+
+---------------------
+RI-MP2 ENERGY+DENSITY
+---------------------
+Dimension of the orbital basis            ...  243
+Dimension of the AuxC basis               ... 1083
+Memory devoted to MP2                     ... 3000 MB   
+Data format for matrix containers         ... DOUBLE
+Compression type for matrix containers    ... UNCOMPRESSED
+Scaling for aa/bb pairs                   ...   5.660e-02
+Scaling for ab pairs                      ...   5.935e-01
+Overall scaling of the MP2 energy         ...   1.000e+00
+
+-----------------------
+SHARK RI TRANSFORMATION
+-----------------------
+
+Number of basis functions                ...    243
+Number of aux functions                  ...   1083
+Number of operators                      ...      1
+Generation of IJK                        ... YES
+Generation of IAK                        ... YES
+Generation of ABK                        ... NO
+Orbital Range Operator  0:    0-   8 to    9- 242
+
+Aux basis identifier                     ...   AUXC
+Contraction scheme used                  ... SEGMENTED
+Do orthogonalization                     ... YES
+All operator combinations                ... NO
+Transpose (ia|K)                         ... NO
+Integral generator used                  ... LIBINT
+Starting integral generation + trafo... 
+Half trafo (segmented) done. Total time = 14.5 sec. integrals=  0.1 sec trafo= 11.5 sec
+Integral generation and half transformation done ( 14.5 sec)
+
+Reading or making V^(-1/2)          ... done (  0.0 sec)
+Sorting IJK integrals               ... done (  1.3 sec)
+Sorting IAK integrals               ... done (  2.4 sec)
+
+SHARK RI integral transformation done. Total time = 16.9 sec.
+
+Opening buffers                              ... done
+
+Starting loop over batches of integrals:
+
+Operator 0  - window                       ... (  0-  8)x(  9-242)
+Operator 0  - Memory available             ...  3000 MB
+Operator 0  - Memory needed per MO         ...   1.9 MB
+Operator 0  - Number of orbitals per batch ... 2
+Operator 0  - Number of batches            ... 1
+
+OPERATOR  0   PASS   0:  MOs     0 ...    1 +    2 ...    3 +    4 ...    5 +    6 ...    7
+                            +    8 ...    8
+  Reading integrals       ... ok
+Closing buffer GIPV ( 0.02 GB; CompressionRatio= 1.00)
+Time spent in pair loops =     2.157 sec
+
+-----------------------------------------------
+ RI-MP2 CORRELATION ENERGY:     -0.299615451 Eh
+-----------------------------------------------
+
+
+---------------------
+MP2 DENSITY FORMATION
+---------------------
+
+Completing the external part of the density      ... done
+Storing the unrelaxed density                    ... done
+
+Re-sorting 3-index density container for op 0    ... done
+Computing external part of the Lagrangian        ... done
+Calculating the xc-kernel                        ... done
+Calculating G(D)                                 ... done
+Completing the Lagrangian                        ... done
+Solving the Z-vector equations                   ... Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   3.3553e-02 (   1.1 sec)
+  ITERATION   1:   ||err||_max =   4.8749e-03 (   1.3 sec)
+  ITERATION   2:   ||err||_max =   1.9026e-03 (   1.8 sec)
+  ITERATION   3:   ||err||_max =   3.1568e-04 (   1.1 sec)
+  ITERATION   4:   ||err||_max =   6.8998e-05 (   0.9 sec)
+done
+Finalizing the relaxed density                   ... done
+Transforming P to the AO basis                   ... done
+Storing the relaxed density                      ... done
+
+                *********************************************
+                * UNRELAXED MP2 DENSITY POPULATION ANALYSIS *
+                *********************************************
+
+------------------------------------------------------------------------------
+                           ORCA POPULATION ANALYSIS
+------------------------------------------------------------------------------
+Input electron density              ... input.pmp2ur
+BaseName (.gbw .S,...)              ... input
+
+[fixture: 256 lines trimmed]
+                *******************************************
+                * RELAXED MP2 DENSITY POPULATION ANALYSIS *
+                *******************************************
+
+------------------------------------------------------------------------------
+                           ORCA POPULATION ANALYSIS
+------------------------------------------------------------------------------
+Input electron density              ... input.pmp2re
+BaseName (.gbw .S,...)              ... input
+
+[fixture: 277 lines trimmed]
+---------------------------------------
+MP2 TOTAL ENERGY:     -139.668747141 Eh
+---------------------------------------
+
+Maximum memory used throughout the entire MP2-calculation: 44.5 MB
+
+
+-------------------------------------------------------------------------------
+                          DFT DISPERSION CORRECTION                            
+                                                                               
+                                DFTD4 V3.4.0                                   
+-------------------------------------------------------------------------------
+The REV-DSD-PBEP86-2021 functional is recognized
+A user input s6-coefficient scaling factor has been recognized
+A user input a1-coefficient scaling factor has been recognized
+A user input s8-coefficient scaling factor has been recognized
+A user input a2-coefficient scaling factor has been recognized
+A user input s9-coefficient scaling factor has been recognized
+Active option DFTDOPT                   ...         5   
+
+-------------------------   ----------------
+Dispersion correction           -0.000836793
+-------------------------   ----------------
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -139.669583934234
+-------------------------   --------------------
+
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+The Current contraction state of SHARK is SEGMENTED contraction
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      5
+Number of basis functions               ...    243
+Max core memory                         ...   3000 MB
+Use RI transformed integrals            ... NO
+
+Electric field perturbation             ...  NO
+Second-order E-field perturbation       ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ... YES
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Spin-orbit coupling s0 perturbation     ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     1.397959
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ...  NO (  15 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations          ...      0
+Total number of imaginary perturbations     ...      3
+Total number of triplet perturbations       ...      0
+Total number of SOC perturbations           ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                              ***************************
+                              * IMAGINARY PERTURBATIONS *
+                              ***************************
+
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   4.0824e-01 (   1.2 sec   0/  3 done)
+  ITERATION   1:   ||err||_max =   1.5046e-02 (   0.9 sec   0/  3 done)
+  ITERATION   2:   ||err||_max =   2.5724e-03 (   1.0 sec   0/  3 done)
+  ITERATION   3:   ||err||_max =   4.4052e-04 (   3.9 sec   1/  3 done)
+  ITERATION   4:   ||err||_max =   4.7165e-05 (   1.9 sec   3/  3 done)
+
+CP-SCF equations solved in  11.9 sec
+Response densities calculated in   0.6 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 23.9 MB
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+------------------------------------------------------------------------------
+                            ORCA MP2 RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      5
+Number of basis functions               ...    243
+Max core memory                         ...   3000 MB
+
+Electric field perturbation             ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ... YES
+Linear momentum (velocity) perturbation ...  NO
+SOMF integrals with MP2 density         ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     1.397959
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ...  NO (  15 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+
+Total number of real perturbations      ...      0
+Total number of imaginary perturbations ...      3
+
+
+Note: The output of the MP2 response module for each set of
+      perturbations will be redirected to a separate file.
+
+  Magnetic field (GIAO)    > "input.mp2resp_bfieldgiao" ... done ( 264.7 sec)
+
+Total time for MP2 response:    264.7 sec
+
+Maximum memory used throughout the entire MP2 RESPONSE-calculation: 85.8 MB
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      5
+Number of basis functions               ...    243
+Max core memory                         ...   3000 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+General moments                         ...  NO (MaxL=10)
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     1.397959
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ... YES (   5 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ...  NO
+IR spectrum                             ...  NO
+Raman spectrum                          ...  NO
+Raman option                            ... 0
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :  -139.3691316896650392 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:     -0.000089914       0.000000102       2.777880193
+Nuclear contribution   :      0.000000000       0.000000000      -3.699748836
+                        -----------------------------------------
+Total Dipole Moment    :     -0.000089914       0.000000102      -0.921868643
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.921868647
+Magnitude (Debye)      :      2.343203884
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             5.285399             0.855471             0.855470 
+Rotational constants in MHz :        158452.283474         25646.373362         25646.335606 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :    -0.921869    -0.000090     0.000000 
+x,y,z [Debye]:    -2.343204    -0.000229     0.000000 
+
+ 
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : MP2
+Type of density    : Electron Density
+Multiplicity       :   1
+Level              : Unrelaxed density
+Irrep              :   0
+Energy             :     0.0000000000000000 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:     -0.000090123       0.000000101       2.791785725
+Nuclear contribution   :      0.000000000       0.000000000      -3.699748836
+                        -----------------------------------------
+Total Dipole Moment    :     -0.000090123       0.000000101      -0.907963110
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.907963115
+Magnitude (Debye)      :      2.307858830
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             5.285399             0.855471             0.855470 
+Rotational constants in MHz :        158452.283474         25646.373362         25646.335606 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :    -0.907963    -0.000090     0.000000 
+x,y,z [Debye]:    -2.307859    -0.000229     0.000000 
+
+ 
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : MP2
+Type of density    : Electron Density
+Multiplicity       :   1
+Level              : Relaxed density
+Irrep              :   0
+Energy             :     0.0000000000000000 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:     -0.000080602       0.000000082       2.819373547
+Nuclear contribution   :      0.000000000       0.000000000      -3.699748836
+                        -----------------------------------------
+Total Dipole Moment    :     -0.000080602       0.000000082      -0.880375289
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.880375293
+Magnitude (Debye)      :      2.237736158
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             5.285399             0.855471             0.855470 
+Rotational constants in MHz :        158452.283474         25646.373362         25646.335606 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :    -0.880375    -0.000081     0.000000 
+x,y,z [Debye]:    -2.237736    -0.000205     0.000000 
+
+ 
+
+Dipole moment calculation done in   0.1 sec 
+GIAO: Analytic para- and diamagnetic shielding integrals (SHARK)       ... done (  0.1 sec)
+-------------------
+CHEMICAL SHIELDINGS (ppm)
+-------------------
+
+Method             : SCF
+Type of density    : Electron Density
+Type of derivative : Magnetic Field (with GIAOs) (Direction=X)
+Multiplicity       :   1
+Irrep              :   0
+Basis              : AO
+ --------------
+ Nucleus   0C :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           234.195         -0.000        -0.014
+             0.002        234.198         0.000
+            -0.013         -0.001       249.760
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+          -152.851          0.000         0.016
+            -0.002       -152.861         0.000
+             0.012          0.001       -62.336
+
+Total shielding tensor (ppm): 
+            81.343         -0.000         0.002
+            -0.000         81.337         0.000
+            -0.001         -0.000       187.424
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           234.198          234.195          249.760  iso=     239.384
+ sPSO          -152.861         -152.851          -62.336  iso=    -122.683
+        ---------------  ---------------  ---------------
+ Total           81.337           81.343          187.424  iso=     116.701
+
+ Orientation: 
+  X           0.0054251   -0.9999853   -0.0000026
+  Y           0.9999853    0.0054251    0.0000004
+  Z          -0.0000003   -0.0000026    1.0000000
+
+ --------------
+ Nucleus   1F :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           455.019          0.000        -0.028
+             0.000        455.024        -0.000
+            -0.002          0.000       491.021
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            54.577          0.000         0.044
+            -0.000         54.576         0.000
+             0.001         -0.000       -52.877
+
+Total shielding tensor (ppm): 
+           509.596          0.000         0.016
+            -0.000        509.600        -0.000
+            -0.001          0.000       438.144
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           491.021          455.019          455.024  iso=     467.022
+ sPSO           -52.877           54.577           54.576  iso=      18.759
+        ---------------  ---------------  ---------------
+ Total          438.144          509.596          509.600  iso=     485.780
+
+ Orientation: 
+  X          -0.0001133    0.9999480    0.0102005
+  Y          -0.0000004   -0.0102005    0.9999480
+  Z           1.0000000    0.0001133    0.0000016
+
+ --------------
+ Nucleus   2H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            34.267         -0.000        -4.866
+             0.001         22.829        -0.000
+            -5.569         -0.000        28.259
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -7.163          0.000         3.646
+            -0.001          1.747         0.000
+             0.774         -0.000         2.019
+
+Total shielding tensor (ppm): 
+            27.104         -0.000        -1.220
+            -0.000         24.576        -0.000
+            -4.795         -0.000        30.278
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.829           27.740           34.786  iso=      28.452
+ sPSO             1.747           -2.443           -2.701  iso=      -1.132
+        ---------------  ---------------  ---------------
+ Total           24.576           25.297           32.085  iso=      27.319
+
+ Orientation: 
+  X          -0.0000160    0.8398722   -0.5427843
+  Y          -1.0000000   -0.0000211   -0.0000032
+  Z          -0.0000142    0.5427843    0.8398722
+
+ --------------
+ Nucleus   3H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.680         -4.955         2.432
+            -4.960         31.401        -4.219
+             2.782         -4.821        28.253
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.472          3.859        -1.822
+             3.865         -4.929         3.163
+            -0.384          0.668         2.024
+
+Total shielding tensor (ppm): 
+            25.208         -1.096         0.610
+            -1.095         26.472        -1.056
+             2.398         -4.153        30.277
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.817           27.734           34.782  iso=      28.445
+ sPSO             1.758           -2.437           -2.698  iso=      -1.126
+        ---------------  ---------------  ---------------
+ Total           24.575           25.297           32.084  iso=      27.319
+
+ Orientation: 
+  X           0.8658162   -0.4203179    0.2714685
+  Y           0.5003621    0.7270587   -0.4701312
+  Z           0.0002310    0.5428798    0.8398104
+
+ --------------
+ Nucleus   4H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.680          4.955         2.432
+             4.960         31.401         4.219
+             2.782          4.821        28.253
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.472         -3.859        -1.822
+            -3.865         -4.929        -3.164
+            -0.384         -0.668         2.024
+
+Total shielding tensor (ppm): 
+            25.208          1.095         0.610
+             1.095         26.472         1.056
+             2.398          4.153        30.276
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.817           27.735           34.782  iso=      28.444
+ sPSO             1.759           -2.438           -2.698  iso=      -1.126
+        ---------------  ---------------  ---------------
+ Total           24.575           25.297           32.084  iso=      27.319
+
+ Orientation: 
+  X           0.8658295    0.4202894    0.2714704
+  Y          -0.5003392    0.7270756    0.4701295
+  Z           0.0002109   -0.5428793    0.8398107
+
+
+
+--------------------------------
+CHEMICAL SHIELDING SUMMARY (ppm)
+--------------------------------
+
+
+  Nucleus  Element    Isotropic     Anisotropy
+  -------  -------  ------------   ------------
+      0       C          116.701        106.084 
+      1       F          485.780         35.730 
+      2       H           27.319          7.148 
+      3       H           27.319          7.148 
+      4       H           27.319          7.148 
+
+GIAO: Analytic para- and diamagnetic shielding integrals (SHARK)       ... done (  0.1 sec)
+-------------------
+CHEMICAL SHIELDINGS (ppm)
+-------------------
+
+Method             : MP2
+Type of density    : Electron Density
+Type of derivative : Magnetic Field (with GIAOs) (Direction=X)
+Multiplicity       :   1
+Level              : Unrelaxed density
+Irrep              :   0
+Basis              : AO
+ --------------
+ Nucleus   0C :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           234.771         -0.000        -0.014
+             0.002        234.774         0.000
+            -0.013         -0.001       250.484
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+          -153.685          0.000         0.016
+            -0.002       -153.695         0.000
+             0.011          0.001       -62.639
+
+Total shielding tensor (ppm): 
+            81.086         -0.000         0.002
+            -0.000         81.079         0.000
+            -0.001         -0.000       187.845
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           234.774          234.771          250.484  iso=     240.010
+ sPSO          -153.695         -153.685          -62.639  iso=    -123.340
+        ---------------  ---------------  ---------------
+ Total           81.079           81.086          187.845  iso=     116.670
+
+ Orientation: 
+  X           0.0054425   -0.9999852   -0.0000026
+  Y           0.9999852    0.0054425    0.0000004
+  Z          -0.0000003   -0.0000026    1.0000000
+
+ --------------
+ Nucleus   1F :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           455.307          0.000        -0.028
+             0.000        455.312        -0.000
+            -0.002          0.000       490.804
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            53.110          0.000         0.043
+            -0.000         53.109         0.000
+             0.001         -0.000       -52.666
+
+Total shielding tensor (ppm): 
+           508.418          0.000         0.016
+            -0.000        508.421        -0.000
+            -0.001          0.000       438.139
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           490.804          455.307          455.312  iso=     467.141
+ sPSO           -52.666           53.110           53.109  iso=      17.851
+        ---------------  ---------------  ---------------
+ Total          438.139          508.418          508.421  iso=     484.992
+
+ Orientation: 
+  X          -0.0001157    0.9999437    0.0106068
+  Y          -0.0000004   -0.0106068    0.9999437
+  Z           1.0000000    0.0001157    0.0000017
+
+ --------------
+ Nucleus   2H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            34.228         -0.000        -4.944
+             0.001         22.628        -0.000
+            -5.641         -0.000        28.099
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -7.200          0.000         3.690
+            -0.001          1.855         0.000
+             0.827         -0.000         2.146
+
+Total shielding tensor (ppm): 
+            27.028         -0.000        -1.254
+            -0.000         24.484        -0.000
+            -4.815         -0.000        30.244
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.628           27.607           34.720  iso=      28.318
+ sPSO             1.855           -2.398           -2.656  iso=      -1.066
+        ---------------  ---------------  ---------------
+ Total           24.484           25.208           32.064  iso=      27.252
+
+ Orientation: 
+  X          -0.0000157    0.8404230   -0.5419309
+  Y          -1.0000000   -0.0000207   -0.0000032
+  Z          -0.0000139    0.5419309    0.8404230
+
+ --------------
+ Nucleus   3H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.520         -5.024         2.471
+            -5.030         31.321        -4.286
+             2.818         -4.884        28.093
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.400          3.922        -1.844
+             3.928         -4.929         3.201
+            -0.410          0.714         2.150
+
+Total shielding tensor (ppm): 
+            25.120         -1.102         0.627
+            -1.102         26.391        -1.085
+             2.408         -4.170        30.243
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.617           27.601           34.716  iso=      28.311
+ sPSO             1.866           -2.392           -2.653  iso=      -1.060
+        ---------------  ---------------  ---------------
+ Total           24.483           25.208           32.063  iso=      27.251
+
+ Orientation: 
+  X           0.8658171   -0.4205918    0.2710411
+  Y           0.5003605    0.7275373   -0.4693920
+  Z           0.0002299    0.5420259    0.8403618
+
+ --------------
+ Nucleus   4H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.520          5.024         2.471
+             5.030         31.321         4.287
+             2.818          4.884        28.092
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.400         -3.922        -1.844
+            -3.928         -4.930        -3.202
+            -0.410         -0.714         2.151
+
+Total shielding tensor (ppm): 
+            25.120          1.102         0.627
+             1.102         26.391         1.085
+             2.408          4.170        30.243
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.616           27.601           34.716  iso=      28.311
+ sPSO             1.867           -2.392           -2.653  iso=      -1.060
+        ---------------  ---------------  ---------------
+ Total           24.483           25.208           32.063  iso=      27.251
+
+ Orientation: 
+  X           0.8658302    0.4205636    0.2710429
+  Y          -0.5003378    0.7275540    0.4693903
+  Z           0.0002101   -0.5420254    0.8403621
+
+
+
+--------------------------------
+CHEMICAL SHIELDING SUMMARY (ppm)
+--------------------------------
+
+
+  Nucleus  Element    Isotropic     Anisotropy
+  -------  -------  ------------   ------------
+      0       C          116.670        106.762 
+      1       F          484.992         35.143 
+      2       H           27.252          7.218 
+      3       H           27.251          7.217 
+      4       H           27.251          7.217 
+
+GIAO: Analytic para- and diamagnetic shielding integrals (SHARK)       ... done (  0.1 sec)
+-------------------
+CHEMICAL SHIELDINGS (ppm)
+-------------------
+
+Method             : MP2
+Type of density    : Electron Density
+Type of derivative : Magnetic Field (with GIAOs) (Direction=X)
+Multiplicity       :   1
+Level              : Relaxed density
+Irrep              :   0
+Basis              : AO
+ --------------
+ Nucleus   0C :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           236.131         -0.000        -0.008
+             0.002        236.134         0.000
+            -0.008         -0.001       251.636
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+          -156.958          0.000         0.017
+            -0.002       -156.964         0.000
+             0.005          0.001       -62.079
+
+Total shielding tensor (ppm): 
+            79.173          0.000         0.009
+             0.000         79.170         0.000
+            -0.004         -0.000       189.557
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           236.134          236.131          251.636  iso=     241.300
+ sPSO          -156.964         -156.958          -62.079  iso=    -125.333
+        ---------------  ---------------  ---------------
+ Total           79.170           79.173          189.557  iso=     115.967
+
+ Orientation: 
+  X           0.0493405    0.9987820    0.0000003
+  Y          -0.9987820    0.0493405    0.0000002
+  Z           0.0000002   -0.0000003    1.0000000
+
+ --------------
+ Nucleus   1F :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+           455.110          0.000        -0.029
+             0.000        455.114        -0.000
+             0.000          0.000       491.159
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            49.503          0.005         0.130
+            -0.002         49.560         0.002
+            -0.118         -0.000       -55.361
+
+Total shielding tensor (ppm): 
+           504.613          0.005         0.101
+            -0.002        504.674         0.002
+            -0.118         -0.000       435.798
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO           491.159          455.110          455.114  iso=     467.128
+ sPSO           -55.361           49.503           49.560  iso=      14.567
+        ---------------  ---------------  ---------------
+ Total          435.798          504.613          504.674  iso=     481.695
+
+ Orientation: 
+  X           0.0000011   -0.9996834   -0.0251597
+  Y          -0.0000145    0.0251597   -0.9996834
+  Z           1.0000000    0.0000014   -0.0000145
+
+ --------------
+ Nucleus   2H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            34.323         -0.000        -4.948
+             0.001         22.612        -0.000
+            -5.707         -0.000        28.074
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -7.523          0.000         3.757
+            -0.001          1.747         0.000
+             0.856         -0.000         2.130
+
+Total shielding tensor (ppm): 
+            26.800         -0.000        -1.191
+             0.000         24.359        -0.000
+            -4.851         -0.000        30.204
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.612           27.755           34.642  iso=      28.336
+ sPSO             1.747           -2.713           -2.679  iso=      -1.215
+        ---------------  ---------------  ---------------
+ Total           24.359           25.042           31.963  iso=      27.121
+
+ Orientation: 
+  X          -0.0000361    0.8467701   -0.5319591
+  Y          -1.0000000   -0.0000456   -0.0000047
+  Z          -0.0000282    0.5319591    0.8467701
+
+ --------------
+ Nucleus   3H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.537         -5.070         2.473
+            -5.072         31.392        -4.287
+             2.850         -4.940        28.075
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.563          4.014        -1.878
+             4.019         -5.199         3.261
+            -0.425          0.740         2.135
+
+Total shielding tensor (ppm): 
+            24.975         -1.056         0.595
+            -1.054         26.193        -1.026
+             2.426         -4.200        30.210
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.609           27.758           34.637  iso=      28.335
+ sPSO             1.757           -2.711           -2.672  iso=      -1.209
+        ---------------  ---------------  ---------------
+ Total           24.366           25.047           31.965  iso=      27.126
+
+ Orientation: 
+  X           0.8664527   -0.4225476    0.2659196
+  Y           0.4992587    0.7340452   -0.4603459
+  Z          -0.0006790    0.5316307    0.8469760
+
+ --------------
+ Nucleus   4H :
+ --------------
+
+Diamagnetic contribution to the shielding tensor (ppm) : 
+            25.537          5.070         2.473
+             5.073         31.392         4.288
+             2.850          4.940        28.075
+
+Paramagnetic contribution to the shielding tensor (ppm): 
+            -0.562         -4.014        -1.879
+            -4.019         -5.199        -3.262
+            -0.425         -0.739         2.135
+
+Total shielding tensor (ppm): 
+            24.975          1.056         0.595
+             1.054         26.193         1.026
+             2.426          4.200        30.210
+
+
+ Diagonalized sT*s matrix:
+ 
+ sDSO            22.609           27.759           34.637  iso=      28.335
+ sPSO             1.757           -2.711           -2.672  iso=      -1.209
+        ---------------  ---------------  ---------------
+ Total           24.366           25.047           31.965  iso=      27.126
+
+ Orientation: 
+  X           0.8664570    0.4225369    0.2659227
+  Y          -0.4992513    0.7340542    0.4603396
+  Z          -0.0006912   -0.5316267    0.8469785
+
+
+
+--------------------------------
+CHEMICAL SHIELDING SUMMARY (ppm)
+--------------------------------
+
+
+  Nucleus  Element    Isotropic     Anisotropy
+  -------  -------  ------------   ------------
+      0       C          115.967        110.385 
+      1       F          481.695         34.468 
+      2       H           27.121          7.262 
+      3       H           27.126          7.258 
+      4       H           27.126          7.258 
+
+
+NMR shielding tensor and spin rotation calculation done in   0.3 sec 
+
+Maximum memory used throughout the entire PROP-calculation: 18.3 MB
+
+[fixture: 144 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

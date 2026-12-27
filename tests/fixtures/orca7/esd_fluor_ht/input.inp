@@ -1,0 +1,18 @@
+!wB97X-D3 def2-SVP TightSCF ESD(FLUOR)
+%maxcore 1500
+%pal nprocs 8 end
+%tddft
+  nroots 5
+  iroot 1
+  tda true
+end
+%esd
+  GSHESSIAN "gs.hess"
+  ESHESSIAN "es.hess"
+  DELE 22170.4
+  USEJ TRUE
+  DOHT TRUE
+  TEMP 298.15
+end
+
+*xyzfile 0 1 input.xyz

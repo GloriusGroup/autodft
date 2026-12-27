@@ -1,0 +1,12 @@
+!B3LYP def2-SVP TightSCF TightOpt Freq
+%maxcore 1500
+%pal nprocs 8 end
+
+%tddft
+  nroots 5
+  iroot 1
+  tda true
+end
+
+*xyzfile 0 1 input.xyz
+

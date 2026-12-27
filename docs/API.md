@@ -280,6 +280,7 @@ project a wipe has just emptied.
 | `request_esd_ht` | bool | `false` | Herzberg–Teller where it matters: fluorescence, phosphorescence, and ISC channels whose SOCME is below 5 cm⁻¹ (RISC more than 10 kT uphill stays FC); only with `request_esd`. |
 | `esd_ht_scope` | string | `"all"` | With `request_esd_ht`: `"all"` rates, or `"s1"` — fluorescence and S1→Tn ISC only (phosphorescence, T1→S0 ISC and RISC stay FC). Stored only with ESD. |
 | `esd_ht_method` | string | `"sp"` | With `request_esd_ht`: HT jobs at the singlepoint header's level (`"sp"`) or the optimisation header's (`"opt"`, e.g. def2-SVP; several times cheaper). Energies and FC couplings stay at the singlepoint level. Stored only with ESD. |
+| `orca_version` | string? | `null` | The ORCA version every state of the molecule runs on, a key of `[orca.versions]` (`"6.1"`, `"7.0"`); `null` takes `[orca] default_version` (`7.0`). Another value answers 400. Stored on every state, also when the submission stays legacy for Advanced. Resubmitting a molecule that exists in the project on another version answers 400, at any headers; states stored before the option run on 6.1, and Extend keeps each molecule's own version (a body with `orca_version` answers 400). NMR references are computed per version. CLI `--orca-version`; dashboard: "ORCA version" in the "Advanced" section. See README "ORCA versions". |
 | `imag_freq_tolerance` | float | `0.0` | cm⁻¹, −300 to 0 (else 400). Every optimisation, ESD's S1 included, fails on any imaginary mode below it and is retried as usual; exports, analysis and ESD seeding leave out conformers below it. `0` accepts no imaginary mode; `-10` accepts noise modes down to −10 cm⁻¹. A body still sending `strict_convergence` answers 400. Stored on every state; Extend ignores it and gives the states it adds S0's value. States (and queued submissions) from before the option keep −50 cm⁻¹ (ESD's S1 −100 cm⁻¹ if submitted without the former strict convergence), and so do the states Extend adds to them. CLI `--imag-freq-tolerance`; dashboard: in the "Advanced" section below the headers. |
 | `esd_tn_window_ev` | float | `0.3` | S1→Tn ISC is summed over triplets up to this many eV above S1 (0–1). Stored only with ESD. |
 | `esd_temperature_k` | float | `298.15` | Temperature of the rates (0 < T ≤ 1000). Stored only with ESD. |
@@ -402,7 +403,8 @@ a field is refused as for `POST /api/submit` (`advanced`, a header,
 The config defaults and choices of the Advanced settings, for the submit
 form: `{"advanced": {confsearch, optimization, singlepoint}, "choices":
 {grid, scf_convergence, geom_convergence, ri, aux_basis, solvation},
-"imag_freq_tolerance": 0.0}`. Any signed-in account.
+"imag_freq_tolerance": 0.0, "orca_versions": ["6.1", "7.0"], "orca_version": "7.0"}`
+(the configured versions and the default). Any signed-in account.
 
 ---
 
@@ -882,8 +884,10 @@ flags and category options, and the imaginary-frequency tolerance:
                   "stages": {"optimization": {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                               "default_mem_per_core": 1000}, ...},
                   "slurm": {"partition": "CPU", "nice": 1000},
-                  "orca": {"path": "orca", "mpi_env": ""},
-                  "orca_versions": {"optimization": "6.1.0"}}}
+                  "orca": {"versions": {"6.1": "/opt/orca-6.1.1/orca", "7.0": "/opt/orca-7.0.0/orca"},
+                           "default_version": "7.0", "mpi_env": ""},
+                  "orca_versions": {"optimization": ["6.1.1", "7.0.0"]},
+                  "orca_mixed": ["6.1.1", "7.0.0"]}}
 
 * `settings` has one row per Advanced key of each stage. `source` is
   `setting` (the state's Advanced settings), `header` (a legacy state,
@@ -892,7 +896,9 @@ flags and category options, and the imaginary-frequency tolerance:
   optimisations (S0 with ESD, S1, T1) run at least Tight: the geometry
   convergence then shows that level with source `ESD floor`, or
   `ESD floor (S0, S1, T1)` naming them when the group holds other states.
-  `advanced` is `null` for a legacy group.
+  `advanced` is `null` for a legacy group. Groups are split by ORCA
+  version too: `orca_version` is the states' (`6.1` for states stored
+  before the option).
 * `imag_cutoff` is per state description; `rule` is `imag_freq_tolerance`,
   `legacy: -50`, or `legacy: -100 (ESD S1 with strict_convergence off)`.
 * `inputs` holds the full `input.inp` a fresh job gets, per task type, job
@@ -902,8 +908,12 @@ flags and category options, and the imaginary-frequency tolerance:
   group's jobs of that type that ran as retries. An input that cannot be
   built shows `Cannot render: <reason>`.
 * `pipeline` is the controller's current config, not what earlier jobs
-  ran with; `orca_versions` is read from the newest successful output of
-  each task type (`null` when that file is gone).
+  ran with. `orca_versions` lists, per task type, the ORCA releases its
+  successful jobs ran on, as recorded when each job was judged
+  (`computation_jobs.orca_version`, from `Program Version` in
+  `output.out`); jobs judged before that count as the newest such job's
+  `output.out` (`null` when that file is gone). `orca_mixed` lists the
+  releases when the project's jobs ran on more than one, else `[]`.
 
 ### `GET /api/projects/{name}/extend-info`
 
@@ -913,6 +923,8 @@ fully archived project, or molecules on more than one header set or set of
 Advanced method settings),
 `headers` (`confsearch` / `optimization` / `singlepoint`: `{id, text}`),
 `advanced` (the first S0 state's; `null` for a legacy project),
+`orca_versions` (the ORCA versions the molecules run on; each extension keeps
+its own molecule's),
 `categories` and `states` (`T1`, `ox`, `red`) as `"all"` / `"some"` /
 `"none"` of the molecules, the `options` of each present category (ESD
 also carries `request_esd_ht`), `max_conformers` per existing state,
@@ -926,9 +938,9 @@ Adds calculations to the project's molecules — all unarchived ones, or
 those in `smiles_list` — without recomputing anything. The body is a
 [`submit-batch`](#post-apisubmit-batch) body: tick the categories and states
 to have (present ones may stay ticked); headers in the body are ignored and
-the project's own are used, and a body with `advanced` answers 400: each
-extension takes its S0 state's Advanced settings, and a legacy project stays
-legacy. Each molecule gains only what it lacks:
+the project's own are used, and a body with `advanced` or `orca_version`
+answers 400: each extension takes its S0 state's Advanced settings and ORCA
+version, and a legacy project stays legacy (on ORCA 6.1). Each molecule gains only what it lacks:
 T1/ox/red states (with their conformer search), UV/Vis and NMR singlepoints
 for its finished S0 conformers (running ones get them when they finish),
 IR, and ESD (S1 plus a triplet seeded from the lowest S0 conformer —
@@ -1041,6 +1053,13 @@ only for a Densities state. Conformers are numbered as in the CSV;
 a conformer with an imaginary mode below its state's cutoff gets no folder
 and is named, with its note, in `<project>_all_conformers.csv` and
 `molecule.json`.
+
+ORCA releases: the CSVs' `orca_version` column holds the release(s) of each
+conformer's optimisation and singlepoints (`6.1.1/7.0.0` when they differ),
+`molecule.json` the version of each state (`orca_version`) and the release
+of each task's job, and the state-analysis and photophysics workbooks'
+Summary sheets an "ORCA releases" row, marked `MIXED` when the project's
+jobs ran on more than one.
 
 ### `POST /api/projects/{name}/archive`
 

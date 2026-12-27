@@ -48,7 +48,17 @@ MP2_RESPONSE_MEMORY = "MP2 Response Memory"
 # fail_reason of a job whose grid-integrated electron count is off by more than its
 # state's opt-in electron_count_tolerance.
 ELECTRON_COUNT = "Electron Count"
-_MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need ([\d.]+) MB more\)")
+# fail_reason of a confsearch that asked for g-xTB and ran GFN2-xTB: ORCA 7's own xtb lacks --gxtb.
+GXTB_FALLBACK = "g-xTB Unavailable (ran GFN2-xTB)"
+# What that fallback prints: xtb's refusal of the option, then the GFN2-xTB banner.
+_GXTB_FALLBACK_MARKERS = ("Unknown option '--gxtb'", "G F N 2 - x T B")
+_GXTB_REQUESTED_RE = re.compile(r"--gxtb\b|^\s*![^#\n]*\bGXTB\b", re.IGNORECASE | re.MULTILINE)
+# "                         Program Version 7.0.0  -  RELEASE   -"
+_PROGRAM_VERSION_RE = re.compile(r"Program Version\s+(\d+(?:\.\d+)+)")
+# The banner's share of output.out, enough to find the version line in.
+_BANNER_BYTES = 8192
+# ORCA pads the figure: "(need   9.6 MB more)".
+_MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need\s+([\d.]+) MB more\)")
 # The grid-integrated electron count each SCF prints.
 _N_TOTAL_RE = re.compile(r"N\(Total\)\s*:\s*(\d+\.\d+)")
 _FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)")
@@ -269,12 +279,16 @@ class OrcaParser:
         """
         job_path = Path(job_path)
         content = self._load_output(job_path)
+        version = self.extract_orca_version(content)
         if STALL_MARKER in content:
             # Killed by the submit script's watchdog: a hang, not a result.
-            return QMResult(success=False, checks={"Stalled": False})
+            return QMResult(success=False, checks={"Stalled": False}, orca_version=version)
         if self._copy_back_failed(job_path, content):
             # ORCA's files stayed in node scratch; output.out is at best a partial sync.
-            return QMResult(success=False, checks={COPY_BACK: False})
+            return QMResult(success=False, checks={COPY_BACK: False}, orca_version=version)
+        if task_type == "confsearch" and self._gxtb_fell_back(job_path, content):
+            # Its ensemble is GFN2-xTB's, whatever else passed; a rerun falls back again.
+            return QMResult(success=False, checks={GXTB_FALLBACK: False}, orca_version=version)
         lowered = content.lower()
         if _PLOT_ERROR in lowered:
             logger.warning("orca_plot failed in %s; cube files missing or empty", job_path)
@@ -302,10 +316,10 @@ class OrcaParser:
         success = all(checks.values())
         if not success and task_type == "singlepoint_nmr" and mp2_response_memory_short(job_path) is not None:
             # More memory per rank fixes it, not more ranks: see IncreaseMP2ResponseMemory.
-            return QMResult(success=False, checks={MP2_RESPONSE_MEMORY: False})
+            return QMResult(success=False, checks={MP2_RESPONSE_MEMORY: False}, orca_version=version)
         if not success and not checks["Termination"] and self._crashed(job_path):
             # A segfault without normal termination says nothing about the input: resubmit unchanged.
-            return QMResult(success=False, checks={"Crashed": False})
+            return QMResult(success=False, checks={"Crashed": False}, orca_version=version)
 
         energy = self.extract_electronic_energy(content)
         free_energy_correction = self.extract_free_energy_correction(content)
@@ -332,6 +346,7 @@ class OrcaParser:
             conformer_energies=conformer_energies,
             conformer_degeneracies=conformer_degeneracies,
             electron_count=self.extract_electron_count(content),
+            orca_version=version,
         )
 
     @staticmethod
@@ -364,6 +379,12 @@ class OrcaParser:
     def _copy_back_failed(cls, job_path: Path, content: str) -> bool:
         """Whether submit.cmd reported that copying the results out of scratch failed."""
         return COPY_BACK_MARKER in content or any(COPY_BACK_MARKER in err for err in cls._slurm_errors(job_path))
+
+    @staticmethod
+    def _gxtb_fell_back(job_path: Path, content: str) -> bool:
+        """Whether the input asked for g-xTB and the output shows xtb running GFN2-xTB instead."""
+        text = _input_text(job_path) or ""
+        return bool(_GXTB_REQUESTED_RE.search(text)) and any(m in content for m in _GXTB_FALLBACK_MARKERS)
 
     @staticmethod
     def _load_output(job_path: Path) -> str:
@@ -595,6 +616,21 @@ class OrcaParser:
                 logger.warning("SCF convergence failure detected: %r", marker)
                 return False
         return True
+
+    @staticmethod
+    def extract_orca_version(content: str) -> Optional[str]:
+        """The ORCA release in the output's banner, e.g. ``"7.0.0"``; None without one."""
+        match = _PROGRAM_VERSION_RE.search(content)
+        return match.group(1) if match else None
+
+    @classmethod
+    def read_release(cls, job_path: Path) -> Optional[str]:
+        """The ORCA release in *job_path*'s output.out banner; None without one."""
+        try:
+            with open(Path(job_path) / "output.out", encoding="utf-8", errors="replace") as fh:
+                return cls.extract_orca_version(fh.read(_BANNER_BYTES))
+        except OSError:
+            return None
 
     @staticmethod
     def extract_electron_count(content: str) -> Optional[float]:

@@ -9,6 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
 from autodft.analysis.esd import NOT_REQUESTED
+from autodft.extraction.results import releases_note
 
 HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="2F3340")
@@ -53,6 +54,7 @@ def build_xlsx(payload: dict) -> bytes:
         ("Project", payload.get("project")),
         ("Molecules", len(payload.get("molecules", []))),
         ("Boltzmann temperature (K)", payload.get("temperature_k")),
+        ("ORCA releases", releases_note(payload.get("orca_releases") or [])),
         ("Generated (UTC)", datetime.now(timezone.utc).isoformat(timespec="seconds")),
     ):
         summary.append(row)

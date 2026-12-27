@@ -16,6 +16,7 @@ from autodft.engine import entrypoint_processor, nmr_references
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
+from autodft.qm.orca import versions
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -101,6 +102,8 @@ class SubmitRequest(BaseModel):
     imag_freq_tolerance: float = 0.0
     # {confsearch|optimization|singlepoint: {setting: value}}; checked by advanced.resolve (400).
     advanced: Any = None
+    # A key of [orca.versions] ("6.1", "7.0"); None: [orca] default_version.
+    orca_version: Optional[str] = None
     density_eldens: bool = _category_default("density_eldens")
     density_spindens: bool = _category_default("density_spindens")
     density_grid: int = _category_default("density_grid")
@@ -248,6 +251,16 @@ def submission_advanced(session, body: SubmitRequest, project: str, headers) -> 
     return resolved
 
 
+def submission_orca_version(body: SubmitRequest) -> str:
+    """*body*'s ORCA version, the config default when it asks for none."""
+    settings = get_active_settings()
+    version = body.orca_version or settings.orca.default_version
+    error = versions.requested_error(version, settings)
+    if error is not None:
+        raise SubmissionRefused(error)
+    return version
+
+
 def target_project(username: str, body: SubmitRequest) -> str:
     """*body*'s bare project qualified with *username*, without creating it."""
     reserved = nmr_references.reserved_name_error(body.project)
@@ -296,20 +309,20 @@ def reject_reason(body: SubmitRequest, smiles: str, headers,
 
 
 def conflict_reason(session, body: SubmitRequest, project: str, canonical: str, headers,
-                    advanced: Optional[dict]) -> Optional[str]:
+                    advanced: Optional[dict], orca_version: str) -> Optional[str]:
     """Why *canonical* already in *project* conflicts with *body*'s categories or settings, or None."""
     return categories.existing_conflict(
         session, project, canonical, categories.requested(category_flags(body)),
-        requested_options(body), advanced, headers,
+        requested_options(body), advanced, headers, orca_version,
     )
 
 
 def check_molecule(session, body: SubmitRequest, smiles: str, project: str, headers,
-                   advanced: Optional[dict]) -> dict:
+                   advanced: Optional[dict], orca_version: str) -> dict:
     """The SMILES check of *smiles*, or SubmissionRefused when it cannot join *project* under *body*."""
     detail, check = reject_reason(body, smiles, headers, advanced)
     if detail is None:
-        detail = conflict_reason(session, body, project, check["canonical"], headers, advanced)
+        detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
     if detail is not None:
         raise SubmissionRefused(detail, validation=check)
     return check
@@ -321,7 +334,7 @@ def plan_batch(
     """``(project, accepted, rejected)`` for *smiles_list* under *body*, nothing added to *session*.
 
     *accepted* holds ``(smiles, entrypoint, SMILES check)``, *rejected* ``(smiles, reason)``;
-    a refusal of the whole batch (options, headers, project, NBO, Advanced) raises SubmissionRefused.
+    a refusal of the whole batch (options, headers, project, NBO, Advanced, ORCA version) raises SubmissionRefused.
     """
     check_options(body, admin)
     check_header_access(session, admin, body)
@@ -329,14 +342,16 @@ def plan_batch(
     project = target_project(username, body)
     check_nbo(body)
     advanced = submission_advanced(session, body, project, headers)
+    orca_version = submission_orca_version(body)
     accepted, rejected = [], []
     for smiles in smiles_list:
         try:
-            check = check_molecule(session, body, smiles, project, headers, advanced)
+            check = check_molecule(session, body, smiles, project, headers, advanced, orca_version)
         except SubmissionRefused as exc:
             rejected.append((smiles, exc.detail))
             continue
-        accepted.append((smiles, new_entrypoint(body, smiles, project, username, headers, advanced), check))
+        entry = new_entrypoint(body, smiles, project, username, headers, advanced, orca_version)
+        accepted.append((smiles, entry, check))
     return project, accepted, rejected
 
 
@@ -359,9 +374,10 @@ def queue_entries(session, project: str, entries: list[CalculationEntrypoint], o
 
 def new_entrypoint(
     body: SubmitRequest, smiles: str, project_name: str, author: str, headers: tuple,
-    advanced: Optional[dict] = None,
+    advanced: Optional[dict] = None, orca_version: Optional[str] = None,
 ) -> CalculationEntrypoint:
-    """Build (but do not add) the entrypoint row for one SMILES; ``advanced`` None is legacy."""
+    """Build (but do not add) the entrypoint row for one SMILES; ``advanced`` None is legacy,
+    ``orca_version`` None takes the molecule's own (Extend)."""
     legacy = body.max_conformers
     n_s0 = legacy if legacy is not None else body.max_conformers_S0
     n_t1 = legacy if legacy is not None else body.max_conformers_T1
@@ -396,6 +412,8 @@ def new_entrypoint(
     request_metadata.update(categories.snapshot(category_flags(body)))
     if advanced is not None:
         request_metadata["advanced"] = advanced
+    if orca_version is not None:
+        request_metadata[versions.METADATA_KEY] = orca_version
 
     h_cs, h_opt, h_sp = headers
     return CalculationEntrypoint(

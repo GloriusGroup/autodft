@@ -323,8 +323,12 @@ def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[boo
 
 
 def full_payload(project_name: str, settings=None) -> dict:
-    """Every flagged molecule with its detail, as the photophysics export writes it."""
-    return _analyze(project_name, None, detail=True, settings=settings)
+    """Every flagged molecule with its detail, as the photophysics export writes it, and the project's ORCA releases."""
+    payload = _analyze(project_name, None, detail=True, settings=settings)
+    with get_session() as session:
+        releases = results.project_releases(session, project_name)
+    payload["orca_releases"] = results.known_releases(r for found in releases.values() for r in found)
+    return payload
 
 
 def frozen_dir(project_name: str, settings) -> Path:

@@ -141,6 +141,9 @@ def _shared_options(
     cs_maxcore: Optional[int] = typer.Option(None, "--cs-maxcore", help=f"Conformer search MB per core (250-16000) {_CONFIG_DEFAULT}"),
     opt_maxcore: Optional[int] = typer.Option(None, "--opt-maxcore", help=f"Optimisation MB per core (250-16000) {_CONFIG_DEFAULT}"),
     sp_maxcore: Optional[int] = typer.Option(None, "--sp-maxcore", help=f"Singlepoint MB per core (250-16000) {_CONFIG_DEFAULT}"),
+    orca_version: Optional[str] = typer.Option(
+        None, "--orca-version", help="ORCA version, a key of [orca.versions] (default: [orca] default_version)",
+    ),
 ) -> None:
     """The options submit and submit-batch share; a template for :func:`_with_shared_options`, never called."""
 
@@ -220,6 +223,7 @@ def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
             esd_tn_window_ev=opts["esd_tn_window_ev"], esd_temperature_k=opts["esd_temperature_k"],
             esd_ic=opts["esd_ic"], esd_ht_scope=opts["esd_ht_scope"], esd_ht_method=opts["esd_ht_method"],
             imag_freq_tolerance=opts["imag_freq_tolerance"], advanced=_advanced_from_options(opts),
+            orca_version=opts["orca_version"],
             density_eldens=not opts["no_eldens"], density_spindens=not opts["no_spindens"],
             density_grid=opts["density_grid"], density_eldens_file=opts["eldens_file"],
             density_spindens_file=opts["spindens_file"], nbo_keywords=opts["nbo_keywords"],

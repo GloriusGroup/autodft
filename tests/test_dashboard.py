@@ -345,11 +345,12 @@ def test_the_submit_form_has_an_advanced_section(client):
     assert "/api/advanced-defaults" in html
 
 
-def test_the_payload_carries_advanced_except_on_extend():
+def test_the_payload_carries_advanced_and_the_orca_version_except_on_extend():
     html = dashboard_source()
-    # Extend inherits the S0's settings server-side.
-    assert "if (!extendMode) commonBody.advanced = advancedSettings();" in html
-    assert html.count("commonBody.advanced =") == 1
+    # Extend inherits the S0's settings and ORCA version server-side.
+    assert ("if (!extendMode) {\n        commonBody.advanced = advancedSettings();\n"
+            "        commonBody.orca_version = document.getElementById('orcaVersion').value;\n    }") in html
+    assert html.count("commonBody.advanced =") == 1 and html.count("commonBody.orca_version =") == 1
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -429,6 +430,29 @@ def _functions(*names: str) -> str:
     return "\n".join(
         re.search(rf"\n( *)(?:async )?function {n}\(.*?\n\1\}}\n", html, re.S).group(0) for n in names
     )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("versions, value, label", [
+    (["7.0"], "7.0", None),
+    (["6.1", "7.0"], "", "each molecule's own (6.1, 7.0)"),
+    (["5.2"], "5.2", "5.2"),
+])
+def test_extend_shows_the_molecules_orca_version_not_the_default(versions, value, label):
+    # The select starts on the submit default 7.0; a mixed project must not show it.
+    script = ("var sel = {value: '7.0', options: [{value: '6.1'}, {value: '7.0'}],"
+              + " appendChild: function (o) { o.parentNode = this; this.options.push(o); },"
+              + " removeChild: function (o) { this.options.splice(this.options.indexOf(o), 1); }};\n"
+              + "var document = {getElementById: function () { return sel; },"
+              + " createElement: function () { return {}; }};\n"
+              + "var extendVersionOption = null;\n"
+              + _functions("selectExtendVersion", "dropExtendVersionOption")
+              + f"\nselectExtendVersion({json.dumps(versions)});\n"
+              + "var shown = sel.value, added = extendVersionOption && extendVersionOption.textContent;\n"
+              + "dropExtendVersionOption();\n"
+              + "process.stdout.write(JSON.stringify([shown, added || null, sel.options.length]));\n")
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [value, label, 2]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -2213,7 +2237,8 @@ def _extend_info(tolerance) -> dict:
             # Header 9 (UV/Vis would be refused) is in no dropdown: legacy, deleted or another user's.
             "headers": {"confsearch": None, "optimization": {"id": 7, "text": "!wB97X-D3 def2-SVP"},
                         "singlepoint": {"id": 9, "text": "!wB97X-D3 def2-TZVP\n%tddft nroots 5 end\n"}},
-            "advanced": None, "imag_freq_tolerance": tolerance, "categories": none, "options": {},
+            "advanced": None, "orca_versions": ["6.1"], "imag_freq_tolerance": tolerance, "categories": none,
+            "options": {},
             "states": {"T1": "none", "ox": "none", "red": "none"}, "max_conformers": {"S0": 1},
             "settings": {"request_singlepoint_vertical_excitations": True, "request_confsearch": False},
             "submit_only": [], "smiles": ["CCO", "CC=O"]}
@@ -2224,7 +2249,7 @@ _EXTEND_FORM = """
         field('smiles', 'textarea', ''), field('project', 'text', 'mine'), field('skipConfsearch', 'checkbox', 'on'),
         select('headerConfsearch', ['id:5'], 'id:5'), select('headerOptimization', ['id:7', 'id:8'], 'id:8'),
         select('headerSinglepoint', ['id:3'], 'id:3'), field('imagFreqTolerance', 'number', '0'),
-        field('requestUvvis', 'checkbox', 'on')];
+        field('requestUvvis', 'checkbox', 'on'), select('orcaVersion', ['6.1', '7.0'], '7.0')];
 """
 
 
@@ -2275,6 +2300,7 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
         replies['/api/projects/nho%3Ap/extend-info'] = { status: 200, body: INFO };
         await enterExtendMode('nho/p');
         out.extending = snap();
+        out.orca = [$('orcaVersion').value, !!$('orcaVersion').disabled];
         out.labels = slots.map(function (id) { return $(id).options.map(function (o) { return o.textContent; }); });
         out.note = $('extendHeaders').textContent;
         // A header reload while extending keeps the project's headers.
@@ -2287,7 +2313,9 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
         out.body = sent['/api/projects/nho%3Ap/extend'];
         exitExtendMode();
         out.after = snap();
+        out.orcaAfter = [$('orcaVersion').value, !!$('orcaVersion').disabled, $('orcaVersion').options.length];
     """.replace("FORM", _EXTEND_FORM).replace("INFO", json.dumps(info)), _extend_code())
+    assert out["orca"] == ["6.1", True] and out["orcaAfter"] == ["7.0", False, 2]
     assert out["before"] == {"values": ["id:5", "id:8", "id:3"], "options": [1, 2, 1],
                              "locked": [False] * 4, "tolerance": "0", "uvvisNote": ""}
     shown = {"values": ["", "id:7", "id:9"], "options": [2, 2, 2], "locked": [True] * 4,
@@ -2298,7 +2326,7 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
     assert out["reloaded"] == out["extending"]
     assert ("-10 cm" in out["note"]) is (tolerance is not None)
     assert ("differs between molecules" in out["note"]) is (tolerance is None)
-    assert "imag_freq_tolerance" not in out["body"]
+    assert "imag_freq_tolerance" not in out["body"] and "orca_version" not in out["body"]
     assert [out["body"][f"header_{k}_id"] for k in ("confsearch", "optimization", "singlepoint")] == [None, 7, 9]
     assert out["after"] == out["before"]
 

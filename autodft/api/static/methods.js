@@ -56,6 +56,7 @@ function methodsGroupCard(g, index) {
            '<div class="sa-card-head"><span class="sa-mol-id">Group ' + (index + 1) + '</span>' +
            '<span>' + escHtml(g.molecules) + ' molecule' + (g.molecules === 1 ? '' : 's') + ' · ' + states +
            '</span></div>' +
+           '<div class="sa-picks"><div>ORCA ' + escHtml(g.orca_version) + '</div></div>' +
            '<div class="sa-col-title">Headers</div>' + headers +
            '<div class="sa-col-title" style="margin-top: 14px;">Settings</div>' +
            '<div class="table-scroll">' + table + '</div>' +
@@ -80,23 +81,32 @@ function methodsPipelineCard(p) {
         return '<div><code>' + escHtml(name) + '</code> ' + escHtml(p.retry[name]) + '</div>';
     }).join('');
     var versions = Object.keys(p.orca_versions).map(function (t) {
-        return '<div><code>' + escHtml(t) + '</code> ' +
-               (p.orca_versions[t] == null ? 'unknown' : escHtml(p.orca_versions[t])) + '</div>';
+        return '<div><code>' + escHtml(t) + '</code> ' + p.orca_versions[t].map(function (v) {
+            return v == null ? 'unknown' : escHtml(v);
+        }).join(', ') + '</div>';
     }).join('');
+    var mixed = p.orca_mixed.length
+        ? '<div class="sa-card-note" style="color: var(--yellow);">Mixed ORCA releases in this project: ' +
+          escHtml(p.orca_mixed.join(', ')) + '</div>'
+        : '';
+    var installs = Object.keys(p.orca.versions).sort().map(function (v) {
+        return escHtml(v) + (v === p.orca.default_version ? ' (default)' : '') + ' <code>' +
+               escHtml(p.orca.versions[v]) + '</code>';
+    }).join(', ');
     return '<div class="sa-card">' +
            '<div class="sa-card-head"><span class="sa-mol-id">Pipeline (current config)</span></div>' +
            '<div class="sa-picks"><div>Max attempts: ' + escHtml(p.max_attempts) + '</div>' +
            '<div>SLURM partition <code>' + escHtml(p.slurm.partition) + '</code>, nice ' +
            escHtml(p.slurm.nice) + '</div>' +
-           '<div>ORCA <code>' + escHtml(p.orca.path) + '</code>, mpi_env <code>' +
+           '<div>ORCA ' + installs + ', mpi_env <code>' +
            escHtml(p.orca.mpi_env || '–') + '</code></div></div>' +
            '<div class="sa-col-title" style="margin-top: 14px;">Retry strategies</div>' +
            '<div class="sa-picks">' + retry + '</div>' +
            '<div class="sa-col-title" style="margin-top: 14px;">Stages</div>' +
            '<div class="table-scroll"><table><thead><tr><th>Stage</th><th>Time limit</th>' +
            '<th>Default cores</th><th>Default MB/core</th></tr></thead><tbody>' + stages + '</tbody></table></div>' +
-           '<div class="sa-col-title" style="margin-top: 14px;">ORCA version (newest output per job type)</div>' +
-           '<div class="sa-picks">' + (versions || '–') + '</div>' +
+           '<div class="sa-col-title" style="margin-top: 14px;">ORCA releases of the successful jobs, per job type</div>' +
+           mixed + '<div class="sa-picks">' + (versions || '–') + '</div>' +
            '</div>';
 }
 

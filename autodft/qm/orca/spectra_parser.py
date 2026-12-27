@@ -16,7 +16,7 @@ from typing import Optional
 EV_TO_CM = 8065.543937
 
 _ABS_TITLE = "ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"
-# ORCA 6: "  0-1A  ->  3-1A    6.022348   48573.5   205.9   0.240844161 ..."
+# ORCA 6 and 7: "  0-1A  ->  3-1A    6.022348   48573.5   205.9   0.240844161 ..."
 # Groups: initial multiplicity, final root, final multiplicity, eV, cm-1, nm, fosc.
 _ABS_ROW_6 = re.compile(
     r"^\s*\d+-(\d+)\w*\s+->\s+(\d+)-(\d+)\w*\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([-\d.eE+]+)"
@@ -224,8 +224,9 @@ _HIRSHFELD_TITLE = "HIRSHFELD ANALYSIS"
 _HIRSHFELD_ROW = re.compile(r"^\s*(\d+)\s+([A-Z][a-z]?)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*$")
 _POLAR_ISO_RE = re.compile(r"^Isotropic polarizability\s*:\s*(-?[\d.]+)", re.MULTILINE)
 _POLAR_TITLE = "STATIC POLARIZABILITY TENSOR"
+# 6.x "cartesian", 7.x "Cartesian".
 _POLAR_TENSOR_RE = re.compile(
-    r"The raw cartesian tensor \(atomic units\):[ \t]*\n"
+    r"The raw (?:cartesian|Cartesian) tensor \(atomic units\):[ \t]*\n"
     + r"[ \t]*(-?[\d.]+)[ \t]+(-?[\d.]+)[ \t]+(-?[\d.]+)[ \t]*\n" * 3
 )
 _QUAD_TITLE = "QUADRUPOLE MOMENT"
@@ -238,12 +239,16 @@ WIBERG_MIN = 0.05
 # "     Atom    1       2       3 ..." and "   1. Br  0.0000  1.0417  0.0585 ..."
 _WIBERG_COLS = re.compile(r"^\s*Atom((?:\s+\d+)+)\s*$")
 _WIBERG_ROW = re.compile(r"^\s*(\d+)\.\s*[A-Z][a-z]?((?:\s+\d+\.\d+)+)\s*$")
-_STABLE_RE = re.compile(
-    r"^(The stability analysis shows that the wavefunction is stable"
-    r"|The stability analysis indicates that the wavefunction is unstable"
-    r"|.*The wavefunction is trivially stable)",
+# A stability analysis's verdict; the 7.x lines carry the lowest eigenvalue themselves.
+_STABILITY_VERDICT_RE = re.compile(
+    r"^(?:The stability analysis shows that the wavefunction is stable"  # 6.x
+    r"|The stability analysis indicates that the wavefunction is (?P<unstable>unstable)"  # 6.x
+    r"|.*The wavefunction is trivially stable"  # 6.x
+    r"|The lowest eigenvalue of the stability matrix of (?P<stable_7>\S+) indicates that the wavefunction is stable"  # 7.x
+    r"|Lowest Eigenvalue of the stability matrix:\s*(?P<unstable_7>\S+))",  # 7.x: then follows the instability
     re.MULTILINE,
 )
+# 6.x only: the eigenvalue table before the verdict.
 _STAB_EIGEN_TITLE = "The eigenvalues of the stability matrix:"
 _STAB_EIGEN_ROW = re.compile(r"^\s*E\(\s*\d+\)\s*=\s*(-?[\d.]+)\s*Eh")
 _S2_RE = re.compile(r"^Expectation value of <S\*\*2>\s*:\s*(-?[\d.]+)", re.MULTILINE)
@@ -337,9 +342,13 @@ def parse_wiberg(content: str) -> Optional[list[tuple[int, int, float]]]:
 
 def parse_stability(content: str) -> Optional[dict]:
     """The last stability analysis: ``stable`` and its ``lowest_eigenvalue`` (Eh), if printed."""
-    verdicts = _STABLE_RE.findall(content)
+    verdicts = list(_STABILITY_VERDICT_RE.finditer(content))
     if not verdicts:
         return None
+    last = verdicts[-1]
+    printed = last.group("stable_7") or last.group("unstable_7")
+    if printed is not None:
+        return {"stable": last.group("unstable_7") is None, "lowest_eigenvalue": float(printed)}
     eigenvalues: list[float] = []
     for line in _after_title(content, _STAB_EIGEN_TITLE) or []:
         match = _STAB_EIGEN_ROW.match(line)
@@ -347,7 +356,7 @@ def parse_stability(content: str) -> Optional[dict]:
             break
         eigenvalues.append(float(match.group(1)))
     return {
-        "stable": "unstable" not in verdicts[-1],
+        "stable": last.group("unstable") is None,
         "lowest_eigenvalue": min(eigenvalues) if eigenvalues else None,
     }
 

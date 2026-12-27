@@ -11,6 +11,7 @@ var EXTEND_BOXES = {
 var EXTEND_STATES = { T1: ['requestT1', 'maxConfT1'], ox: ['requestOx', 'maxConfOx'], red: ['requestRed', 'maxConfRed'] };
 var EXTEND_HEADERS = { confsearch: 'headerConfsearch', optimization: 'headerOptimization', singlepoint: 'headerSinglepoint' };
 var extendHeaderOptions = [];   // added for project headers the dropdowns lack
+var extendVersionOption = null; // added when the select lacks the molecules' version(s)
 
 // Each dropdown shows the project's header, added when it lacks it (legacy, deleted or another user's).
 function selectExtendHeaders(headers) {
@@ -33,6 +34,25 @@ function selectExtendHeaders(headers) {
 function dropExtendHeaderOptions() {
     extendHeaderOptions.forEach(function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
     extendHeaderOptions = [];
+}
+
+// Shows the one version the molecules share, or that each keeps its own.
+function selectExtendVersion(versions) {
+    dropExtendVersionOption();
+    var sel = document.getElementById('orcaVersion');
+    var value = versions.length === 1 ? versions[0] : '';
+    if (![].some.call(sel.options, function (o) { return o.value === value; })) {
+        extendVersionOption = document.createElement('option');
+        extendVersionOption.value = value;
+        extendVersionOption.textContent = value || "each molecule's own (" + versions.join(', ') + ')';
+        sel.appendChild(extendVersionOption);
+    }
+    sel.value = value;
+}
+
+function dropExtendVersionOption() {
+    if (extendVersionOption && extendVersionOption.parentNode) extendVersionOption.parentNode.removeChild(extendVersionOption);
+    extendVersionOption = null;
 }
 
 function setField(id, value, locked) {
@@ -118,6 +138,8 @@ async function enterExtendMode(project) {
         var parts = el.id.split('-');
         setField(el.id, info.advanced ? info.advanced[parts[1]][parts[2]] : null, true);
     });
+    selectExtendVersion(info.orca_versions);
+    setField('orcaVersion', null, true);
     if (!info.advanced) document.getElementById('advSummary').textContent = 'Advanced: none, the legacy headers set everything';
     Object.keys(EXTEND_STATES).forEach(function (state) {
         var ids = EXTEND_STATES[state];
@@ -163,6 +185,7 @@ function exitExtendMode() {
     if (!extendSnapshot) return;
     extendMode = null;
     dropExtendHeaderOptions();
+    dropExtendVersionOption();
     extendSnapshot.forEach(function (s) {
         s.el.checked = s.checked;
         s.el.value = s.value;
@@ -337,7 +360,10 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     }
 
     // Extend inherits the S0's settings server-side.
-    if (!extendMode) commonBody.advanced = advancedSettings();
+    if (!extendMode) {
+        commonBody.advanced = advancedSettings();
+        commonBody.orca_version = document.getElementById('orcaVersion').value;
+    }
     if (extendMode) {
         delete commonBody.imag_freq_tolerance;  // S0's applies; the field only shows it
         await submitExtend(commonBody, btn, feedback);

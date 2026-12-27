@@ -93,10 +93,9 @@ pip install -e .             # uses pyproject.toml
 
 **Required on the compute nodes:**
 
-* **ORCA** — quantum-chemistry engine. The cluster's binary lives at
-  `/mnt/share/public/software/orca-6.1.1-gxtb/orca` (this is the build
-  that includes g-xTB; the seeded GOAT g-xTB header relies on it).
-  Point `[orca].path` at the absolute path — no `module load` happens.
+* **ORCA** 6.1 and 7.0 — quantum-chemistry engine, one install per version
+  in `[orca.versions]` (absolute paths; no `module load` happens). See
+  [ORCA versions](#orca-versions).
 * **SLURM** — `sbatch`, `squeue`, `sacct`.
 * **NBO 7** (optional) — set `[orca].nbo_exe` and the per-job submit
   script will export `NBOEXE` so `%nbo` blocks work.
@@ -127,7 +126,7 @@ defaults. An integer is accepted where a float is expected.
 
 Every key is commented where it is set: `config/default.toml` lists them all
 with their defaults, and `config/reaction.toml` is the production config
-(`data_path`, `[orca].path`, the stage resources). The reference:
+(`data_path`, `[orca.versions]`, the stage resources). The reference:
 
 | Key | Default | What it sets |
 | --- | --- | --- |
@@ -151,7 +150,8 @@ with their defaults, and `config/reaction.toml` is the production config
 | `[api] enabled`, `host`, `port` | true, `0.0.0.0`, 8080 | the dashboard / REST server |
 | `[security] session_secret` | unset | signs the session cookie; unset generates `<data_path>/.session_secret` |
 | `[security] session_lifetime_seconds` | 604800 | session cookie lifetime (7 days) |
-| `[orca] path` | `orca` | ORCA binary on the compute nodes (no `module load` happens) |
+| `[orca.versions]` | `"6.1"`, `"7.0"` = `orca` | ORCA binary per version on the compute nodes (no `module load` happens); see [ORCA versions](#orca-versions) |
+| `[orca] default_version` | `7.0` | the version a submission runs on unless it sets `orca_version` |
 | `[orca] extra_args` | `""` | ORCA's second argument, e.g. `--bind-to none` |
 | `[orca] nbo_exe` | unset | NBO 7 binary, exported as `NBOEXE`; needed for NBO and Reactivity |
 | `[orca] mpi_env` | `""` | script sourced before ORCA (e.g. another Open MPI) |
@@ -190,11 +190,75 @@ Override individual values without editing the file:
 | `AUTODFT_PARTITION`     | `slurm.partition`                         |
 | `AUTODFT_API_PORT`      | `api.port`                                |
 | `AUTODFT_LOOP_INTERVAL` | `pipeline.loop_interval_seconds`          |
-| `AUTODFT_ORCA_PATH`     | `orca.path`                               |
+| `AUTODFT_ORCA_VERSION`  | `orca.default_version`                    |
 | `AUTODFT_ORCA_EXTRA`    | `orca.extra_args`                         |
 | `AUTODFT_NBO_EXE`       | `orca.nbo_exe`                            |
 | `AUTODFT_TMP_DIR`       | `orca.tmp_dir`                            |
 | `AUTODFT_SESSION_SECRET` | `security.session_secret`                |
+
+### ORCA versions
+
+Each submission runs on one ORCA version, `orca_version` (`"6.1"` or
+`"7.0"`, a key of `[orca.versions]`; default `[orca] default_version`, `7.0`).
+It is stored in every state's metadata, and all states of a molecule run the
+same version: submitting a molecule that exists with another version is
+refused, Extend keeps the molecule's own, and NMR reference molecules are
+computed per version. States stored before the setting existed have no
+`orca_version` and keep running on 6.1, Extend included, so no finished
+molecule mixes versions.
+
+Every job records the release that ran it (`Program Version` in its
+`output.out`, column `computation_jobs.orca_version`). The Methods page lists
+the releases per task type and states group, and the exports (summary CSV and
+Excel, the export tree's `manifest.json`, the photophysics workbook) carry
+them and flag a project whose jobs ran on more than one.
+
+On the cluster:
+
+```toml
+[orca]
+default_version = "7.0"
+
+[orca.versions]
+"6.1" = "/mnt/share/public/software/orca-6.1.1-gxtb/orca"
+"7.0" = "/mnt/share/public/software/orca-7.0.0-gxtb/orca"
+```
+
+`[orca].path` is gone; a config that still sets it stops the loader with
+an error saying where the path moves.
+
+**g-xTB.** The GOAT headers ask for g-xTB with `%xtb XTBInputString "--gxtb"
+end`. ORCA 7.0.0's bundled xtb 6.8.0 does not know `--gxtb` and silently
+runs GFN2-xTB instead. The `-gxtb` install folders are a `cp -a` of the
+release with `otool_xtb` replaced by the g-xTB build from
+`orca-6.1.1-gxtb` (xtb 6.7.1):
+
+```bash
+cp -a /mnt/share/public/software/orca-7.0.0 /mnt/share/public/software/orca-7.0.0-gxtb
+cp /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb /mnt/share/public/software/orca-7.0.0-gxtb/otool_xtb
+```
+
+A conformer search that asks for `--gxtb` (or `GXTB`) and whose output shows
+xtb's `Unknown option '--gxtb'` or the GFN2-xTB banner fails as
+`g-xTB Unavailable (ran GFN2-xTB)` and is not retried.
+
+Job inputs are the same for both versions. ORCA 7 aborts on a `%scf`
+`Convergence` right after `STABPerform true`, so stability analysis goes last
+in the `%scf` block. What does differ per major version sits in one table,
+`autodft/qm/orca/versions.py` `DIALECTS`: today only `orca_plot`'s menu, which
+the dashboard drives to build density cubes (7 inserts "grid boundaries" as
+item 5, so "generate" and "exit" are 12 and 13). The parsers read both
+versions' wordings (7 prints the stability verdict and its lowest eigenvalue
+on one line, and the polarizability's "raw Cartesian tensor");
+`tests/test_orca_versions.py` runs every parser on the same inputs from both
+versions (`tests/fixtures/orca6`, `orca7`, trimmed by
+`tests/fixtures/trim_orca.py`).
+
+Results are not interchangeable: on the same inputs 7.0.0 gives the same
+energies, spectra, shieldings and charges as 6.1.1 to a few µEh, but SOC matrix
+elements differ by up to 8 %, revDSD-PBEP86-D4/2021 (double-hybrid NMR) SCF
+energies by 3 mEh, and soft modes (and so G − E(el)) of flat surfaces visibly.
+That is why a molecule, its Extend and its NMR references stay on one version.
 
 ---
 
@@ -1038,7 +1102,9 @@ The pipeline is built to **fail loudly**, not silently:
     ten pending jobs show the same Reason in one tick, it is taken as a
     cluster-side change: nothing is cancelled and a critical is logged;
   * the same failure would repeat on every retry (`Excited Root`,
-    `LibXC Needed`, `S1 Stays Bound`);
+    `LibXC Needed`, `S1 Stays Bound`, `g-xTB Unavailable (ran GFN2-xTB)`:
+    a conformer search that asked for `--gxtb` or `GXTB` ran an xtb without
+    g-xTB, which falls back to GFN2-xTB silently, see "ORCA versions");
   * a failure no retry strategy changes repeats after one unchanged rerun:
     the job's input, geometry, resources and time limit are what the last
     two failed attempts ran, both failing the same checks
@@ -1171,7 +1237,7 @@ database through `_database.py` and run only on the controller host.
 autodft/
 ├── config/
 │   ├── default.toml      framework defaults (do not edit)
-│   └── reaction.toml     production config (data_path + [orca].path)
+│   └── reaction.toml     production config (data_path + [orca.versions])
 ├── autodft/
 │   ├── api/              FastAPI routes + SPA dashboard
 │   ├── cli/              Typer commands (submit / run / status / admin)

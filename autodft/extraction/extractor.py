@@ -20,6 +20,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ class ConformerResult:
     e_vert_red: Optional[float] = None
     note: Optional[str] = None  # results.exclusion(): why it is left out, or "unchecked"
     state_id: Optional[int] = None
+    # The ORCA release(s) of its optimisation and singlepoints, e.g. "7.0.0" ("6.1.1/7.0.0" if mixed).
+    orca_version: Optional[str] = None
 
 
 # ======================================================================
@@ -353,10 +356,13 @@ class PipelineExtractor:
         copies: list[_TreeJob] = []
         jobs: dict[int, Optional[str]] = {}
 
+        releases: dict[int, Optional[str]] = {}
+
         def add(task: ComputationTask, folder: Optional[str]) -> None:
             """Record *task*'s job; plan its copies into *folder* unless None."""
             job = stored.latest_successful_job(session, task.id)
             jobs[task.id] = job.job_path if job else None
+            releases[task.id] = stored.job_release(job) if job else None
             if folder is None or job is None or not job.job_path:
                 return
             copies.append(_TreeJob(task.id, task.task_type.value, _task_key(task), Path(job.job_path), folder,
@@ -376,14 +382,18 @@ class PipelineExtractor:
             conformers.append({
                 "conformer_index": index, "opt_task_id": opt.id, "reported": opt.id == reported,
                 "note": notes[opt.id], "folder": folder,
-                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id]} for t in members},
+                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id], "orca_version": releases[t.id]}
+                          for t in members},
             })
         entry = {
             "state": state.description, "state_id": state.id,
             "multiplicity": state.multiplicity, "charge": state.charge,
+            # The ORCA version the state runs on; each task lists the release that ran it.
+            "orca_version": versions.of(metadata),
             "reported_conformer": next((c["conformer_index"] for c in conformers if c["reported"]), None),
             "confsearch": None if confsearch is None else {
                 "task_id": confsearch.id, "job_path": jobs.get(confsearch.id),
+                "orca_version": releases.get(confsearch.id),
             },
             "conformers": conformers,
         }
@@ -503,6 +513,8 @@ def _conformer_energies(
             ComputationTask.status == TaskStatus.successful,
         )
     ).all()
+    dep_jobs = (stored.latest_successful_job(session, t.id) for t in dep_tasks)
+    releases = stored.known_releases(stored.job_release(j) for j in (job, *dep_jobs) if j is not None)
     e_sp = _energy_of(session, dep_tasks, TaskType.singlepoint)
     e_combined = None
     if e_sp is not None and e_correction is not None:
@@ -522,6 +534,7 @@ def _conformer_energies(
         e_vert_red=_energy_of(session, dep_tasks, TaskType.singlepoint_vert_red),
         note=stored.record_exclusion(record, state),
         state_id=state.id,
+        orca_version="/".join(releases) or None,
     )
 
 
@@ -545,7 +558,7 @@ def _by_state(results: list[ConformerResult]) -> dict[Optional[int], list[Confor
 _SUMMARY_FIELDS = [
     "molecule_id", "smiles", "state", "conformer_index", "opt_task_id",
     "e_singlepoint", "e_correction", "e_combined",
-    "e_vert_spin_change", "e_vert_ox", "e_vert_red", "note",
+    "e_vert_spin_change", "e_vert_ox", "e_vert_red", "note", "orca_version",
 ]
 _HEADER_FIELDS = ("confsearch_header_id", "optimization_header_id", "singlepoint_header_id")
 

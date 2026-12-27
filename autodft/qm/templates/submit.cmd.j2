@@ -34,7 +34,7 @@ cd "$TMP_DIR"
 cd "$WORK_DIR"
 {% endif %}
 
-# Run ORCA — full path or 'orca' from the [orca].path config field.
+# Run ORCA — the state's version from [orca.versions]: a full path, or 'orca' on PATH.
 {% if stall_minutes %}# Stall watchdog: stop ORCA once no file here has changed for {{ stall_minutes }} min.
 # A background job of a non-interactive shell is no group leader, so setsid
 # does not fork: $! is the session id shared by ORCA and all its MPI ranks.

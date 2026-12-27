@@ -1,0 +1,10 @@
+!B3LYP def2-SVP NMR TightSCF
+%maxcore 1000
+%pal nprocs 8 end
+
+*xyzfile 0 1 input.xyz
+
+%eprnmr
+  Nuclei = all As {fgrad}
+  Nuclei = all N {fgrad}
+end

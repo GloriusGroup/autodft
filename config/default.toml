@@ -96,7 +96,8 @@ nice = 1000
 
 [orca]
 # Override these in your deployment config (see reaction.toml for example).
-path       = "orca"
+# The version a submission runs on unless it asks for another (a key of [orca.versions]).
+default_version = "7.0"
 extra_args = ""
 # nbo_exe  = "/path/to/nbo7.i8.exe"
 # Script sourced before ORCA runs (e.g. to select an Open MPI install).
@@ -115,6 +116,12 @@ keep_densities    = false
 stall_minutes       = 0
 # Copy output.out back this often while ORCA runs (needs the watchdog); 0 = off.
 sync_output_minutes = 0
+
+[orca.versions]
+# ORCA binary per version; states stored without a version run on "6.1". A
+# deployment config's [orca.versions] adds to and overrides these entries.
+"6.1" = "orca"
+"7.0" = "orca"
 
 [api]
 enabled = true

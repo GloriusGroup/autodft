@@ -81,8 +81,7 @@ def test_new_mode_confsearch_resources(tmp_path):
 def test_new_mode_reactivity_open_shell_one_scf_block(tmp_path):
     inp, _ = _new(tmp_path, "singlepoint_vert_ox_reactivity")
     assert len(re.findall(r"%scf\b", inp)) == 1
-    scf = re.search(r"%scf\b.*?\bend\b", inp, re.DOTALL).group(0)
-    assert "Convergence Tight" in scf and "STABPerform true" in scf
+    assert "%scf\n  Convergence Tight\n  STABPerform true\nend\n" in inp
 
 
 @pytest.mark.parametrize("name", ["optimization_esd_s1", "optimization_esd_t1", "optimization_esd_s0"])

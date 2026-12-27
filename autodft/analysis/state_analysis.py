@@ -256,6 +256,7 @@ def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
                 conformer_index=conf_idx,
                 opt_task_id=opt_task_id,
                 note=row.get("note") or None,
+                orca_version=row.get("orca_version") or None,
                 **{key: _parse_float(row.get(key)) for key in _ENERGY_KEYS},
             ))
     return results
@@ -564,6 +565,8 @@ def _analyze_project_uncached(project_name: str, settings=None,
         "sce_ref": SCE_ABS_MECN,
         "archived": is_archived,
         "archive_source": archive_source,
+        "orca_releases": stored.known_releases(
+            release for r in all_results for release in (r.orca_version or "").split("/")),
         "molecules": molecules,
     }
 
@@ -683,6 +686,7 @@ def _summary_sheet(ws, payload: dict) -> None:
         ("SCE convention", SCE_SOURCE),
         ("Source", payload.get("archive_source") or "live ORCA outputs"),
         ("Molecules", len(set(ids))),
+        ("ORCA releases", stored.releases_note(payload.get("orca_releases") or [])),
         ("Redox ΔG sign", DG_SIGN),
     )
     for row in rows:

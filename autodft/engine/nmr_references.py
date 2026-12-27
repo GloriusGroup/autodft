@@ -4,7 +4,7 @@ A shift is sigma_ref - sigma + delta_ref, delta_ref being the reference's
 experimental shift vs TMS (0 for TMS itself). Each reference (chloroform or
 TMS for 1H and 13C, per ``nmr_reference``; TMS for 29Si; CFCl3 for 19F) is computed once per
 method -- the requester's optimisation and singlepoint headers, its
-``nmr_method`` and its Advanced method settings -- in a project that nobody
+``nmr_method``, its Advanced method settings and its ORCA version -- in a project that nobody
 can submit to, wipe, archive or reassign.
 """
 
@@ -20,6 +20,7 @@ from autodft.accounts import ADMIN_USERNAME
 from autodft.analysis import solvation
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.state import state_metadata
+from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import method_settings, stored_method_settings
 
 REFERENCE_PROJECT = "reference_systems"
@@ -115,7 +116,7 @@ def ensure_references(
     """Queue the references this NMR submission needs at its method.
 
     A reference is identified by its optimisation and singlepoint header
-    texts, its NMR method and its Advanced method settings; one already
+    texts, its NMR method, its Advanced method settings and its ORCA version; one already
     computed or queued at those is not queued again. Never commits: the expansion step owns the transaction.
     """
     if is_reference_project(metadata.get("project_name", "")):
@@ -126,7 +127,7 @@ def ensure_references(
     for smiles in references_for(entrypoint.smiles, nuclei, options.get("nmr_reference")):
         known = _reference_known(
             session, smiles, entrypoint.header_optimization, entrypoint.header_singlepoint, method,
-            metadata.get("advanced"),
+            metadata.get("advanced"), versions.of(metadata),
         )
         if known is not None:
             # A more urgent requester makes its reference more urgent too.
@@ -134,7 +135,9 @@ def ensure_references(
                 known.priority = entrypoint.priority
                 session.add(known)
             continue
-        session.add(_reference_entrypoint(smiles, entrypoint, method, metadata.get("advanced")))
+        session.add(_reference_entrypoint(
+            smiles, entrypoint, method, metadata.get("advanced"), versions.of(metadata),
+        ))
         queued.append(smiles)
     if queued:
         _ensure_project(session)
@@ -142,9 +145,9 @@ def ensure_references(
     return queued
 
 
-def _reference_known(session, smiles, header_optimization, header_singlepoint, method, advanced):
-    """The reference row for *smiles* at these headers, NMR *method* and *advanced*'s method
-    settings: a computed ``Molecule``, else a queued ``CalculationEntrypoint``, else ``None``."""
+def _reference_known(session, smiles, header_optimization, header_singlepoint, method, advanced, version):
+    """The reference row for *smiles* at these headers, NMR *method*, *advanced*'s method settings and
+    ORCA *version*: a computed ``Molecule``, else a queued ``CalculationEntrypoint``, else ``None``."""
     from autodft.engine.entrypoint_processor import canonicalize_smiles
     from autodft.models import ComputationHeader, Molecule, MoleculeState
 
@@ -166,7 +169,8 @@ def _reference_known(session, smiles, header_optimization, header_singlepoint, m
             meta = state_metadata(state)
             if (opt and sp and (opt.header_text, sp.header_text) == (header_optimization, header_singlepoint)
                     and method_key(meta) == method
-                    and stored_method_settings(meta) == settings):
+                    and stored_method_settings(meta) == settings
+                    and versions.of(meta) == version):
                 return molecule
 
     for entry in session.exec(
@@ -179,15 +183,17 @@ def _reference_known(session, smiles, header_optimization, header_singlepoint, m
         if ((entry.header_optimization, entry.header_singlepoint) == (header_optimization, header_singlepoint)
                 and entry_metadata.get("project_name") == REFERENCE_QUALIFIED
                 and categories.options(entry_metadata).get("nmr_method") == method
-                and stored_method_settings(entry_metadata) == settings):
+                and stored_method_settings(entry_metadata) == settings
+                and versions.of(entry_metadata) == version):
             return entry
     return None
 
 
 def _reference_entrypoint(
-    smiles: str, requester: CalculationEntrypoint, method: str, advanced: Optional[dict],
+    smiles: str, requester: CalculationEntrypoint, method: str, advanced: Optional[dict], version: str,
 ) -> CalculationEntrypoint:
-    """A queue row computing *smiles* at the requester's method and *advanced*: optimisation, then NMR only."""
+    """A queue row computing *smiles* at the requester's method, *advanced* and ORCA *version*:
+    optimisation, then NMR only."""
     metadata = {
         "project_name": REFERENCE_QUALIFIED,
         "project_author": ADMIN_USERNAME,
@@ -206,6 +212,7 @@ def _reference_entrypoint(
         "nmr_nuclei": sorted({n for scheme in REFERENCES.values() for n, ref in scheme.items() if ref == smiles}),
         "nmr_method": method,
         **({"advanced": advanced} if advanced else {}),
+        versions.METADATA_KEY: version,
     }
     return CalculationEntrypoint(
         smiles=smiles,

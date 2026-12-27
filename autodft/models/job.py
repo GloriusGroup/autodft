@@ -25,6 +25,8 @@ class ComputationJob(SQLModel, table=True):
     fail_reason: Optional[str] = None
     time_start: Optional[datetime] = None
     time_end: Optional[datetime] = None
+    # The ORCA release that wrote output.out ("Program Version"), e.g. "7.0.0".
+    orca_version: Optional[str] = None
 
     # relationships
     task: Optional["ComputationTask"] = Relationship(back_populates="jobs")

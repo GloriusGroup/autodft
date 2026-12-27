@@ -1,4 +1,4 @@
-"""TDDFT, spin-orbit and ESD results in ORCA 6 outputs, for the ESD category."""
+"""TDDFT, spin-orbit and ESD results in ORCA 6 and 7 outputs (the same wording), for the ESD category."""
 
 from __future__ import annotations
 

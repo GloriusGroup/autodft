@@ -40,9 +40,10 @@ from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
-from autodft.qm.orca import resources
+from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
-    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks, format_checks,
+    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks,
+    format_checks,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ logger = logging.getLogger(__name__)
 # SQLite file, which allows one writer.
 
 # Failed checks that recur identically on every attempt, whatever else failed.
-DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound"})
+DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK})
 # Failures that say nothing about the input: a rerun as it was is the retry.
 RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
 
@@ -204,6 +205,8 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
     job.success = verdict.success
     if verdict.fail_reason is not None:
         job.fail_reason = verdict.fail_reason
+    if verdict.result is not None:
+        job.orca_version = verdict.result.orca_version
     job.time_end = job.time_end or datetime.now(timezone.utc)
     session.add(job)
 
@@ -794,8 +797,8 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, wri
 
     reason = (last_failed.fail_reason or "") if last_failed is not None else ""
     checks = failed_checks(reason)
-    # A functional without third derivatives, an S1 that collapses or
-    # dissociates, or a request SLURM can never run fails identically every time.
+    # A functional without third derivatives, an S1 that collapses or dissociates, an
+    # xtb without g-xTB, or a request SLURM can never run fails identically every time.
     if checks == {"Excited Root"} or reason.startswith(UNSATISFIABLE) or checks & DETERMINISTIC_CHECKS:
         task.status = TaskStatus.failed
         task.updated_at = datetime.now(timezone.utc)
@@ -1494,6 +1497,10 @@ def _render_job(
     else:
         job_path, job_name = Path(task.task_path or ".") / "job_N", f"autodft_N_{task.task_type.value}"
     orca = settings.orca
+    try:
+        orca_path = versions.binary(settings, versions.of(metadata))
+    except ValueError as exc:
+        raise TaskCannotRun(str(exc)) from exc
     submit_text = render_submit_script(
         job_path=job_path,
         job_name=job_name,
@@ -1502,7 +1509,7 @@ def _render_job(
         time_limit=stage_config.time_limit,
         partition=settings.slurm.partition,
         nice=settings.slurm.nice,
-        orca_path=orca.path,
+        orca_path=orca_path,
         orca_extra_args=orca.extra_args,
         nbo_exe=orca.nbo_exe,
         mpi_env=orca.mpi_env,

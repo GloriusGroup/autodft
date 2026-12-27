@@ -27,6 +27,7 @@ from autodft.api.submission import (
     reject_reason,
     resolved_headers,
     submission_advanced,
+    submission_orca_version,
     target_project,
 )
 from autodft.config import get_active_settings
@@ -36,6 +37,7 @@ from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.extraction.results import imaginary_cutoff
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
 from autodft.qm.orca import advanced as advanced_settings
+from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import stored_method_settings
 
 router = APIRouter()
@@ -71,8 +73,10 @@ def api_validate_smiles_batch(body: ValidateSmilesBatchRequest):
 @router.get("/api/advanced-defaults")
 def api_advanced_defaults(identity: Identity = Depends(current_identity)):
     """The config defaults and choices of the Advanced settings, for the submit form."""
-    return {"advanced": advanced_settings.defaults(get_active_settings()), "choices": advanced_settings.CHOICES,
-            "imag_freq_tolerance": SubmitRequest.model_fields["imag_freq_tolerance"].default}
+    settings = get_active_settings()
+    return {"advanced": advanced_settings.defaults(settings), "choices": advanced_settings.CHOICES,
+            "imag_freq_tolerance": SubmitRequest.model_fields["imag_freq_tolerance"].default,
+            "orca_versions": sorted(settings.orca.versions), "orca_version": settings.orca.default_version}
 
 
 @router.post("/api/submit")
@@ -93,6 +97,7 @@ def api_submit(
             headers = resolved_headers(session, body)
             project = target_project(identity.username, body)
             advanced = submission_advanced(session, body, project, headers)
+            orca_version = submission_orca_version(body)
             detail, check = reject_reason(body, body.smiles, headers, advanced)
             if detail is not None:
                 raise SubmissionRefused(detail, validation=check)
@@ -101,10 +106,10 @@ def api_submit(
             except SubmissionRefused as exc:
                 exc.validation = check
                 raise
-            conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced)
+            conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
             if conflict is not None:
                 raise SubmissionRefused(conflict, validation=check)
-            entry = new_entrypoint(body, body.smiles, project, identity.username, headers, advanced)
+            entry = new_entrypoint(body, body.smiles, project, identity.username, headers, advanced, orca_version)
             queue_entries(session, project, [entry], owner=identity.username)
             session.refresh(entry)
             return {
@@ -134,6 +139,7 @@ def _extend_scope(session, name: str) -> dict:
         headers = dict(zip(("confsearch", "optimization", "singlepoint"),
                            ({"id": r.id, "text": r.header_text} if r else None for r in rows)))
     tolerances = {imaginary_cutoff(st) for st in s0}
+    orca_versions = sorted({versions.of(json.loads(st.metadata_json or "{}")) for st in s0})
     have: dict[str, int] = {}
     options: dict = {}
     first: dict = {}
@@ -182,6 +188,8 @@ def _extend_scope(session, name: str) -> dict:
         "headers": headers,
         # Each extension takes its own S0's; None for a legacy project.
         "advanced": first.get("advanced"),
+        # The ORCA versions the molecules run on; each extension keeps its own molecule's.
+        "orca_versions": orca_versions,
         # S0's cutoff, which each extension keeps; None when the molecules differ.
         "imag_freq_tolerance": next(iter(tolerances)) if len(tolerances) == 1 else None,
         "categories": {key: share(have.get(key, 0)) for key in categories.CATEGORIES},
@@ -217,6 +225,9 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
     if body.advanced is not None:
         return JSONResponse(status_code=400, content={
             "detail": "An extension runs at the project's own Advanced settings; send no advanced."})
+    if body.orca_version is not None:
+        return JSONResponse(status_code=400, content={
+            "detail": "An extension runs on each molecule's own ORCA version; send no orca_version."})
     with get_session() as session:
         scope = _extend_scope(session, name)
         if not scope["extendable"]:

@@ -1,0 +1,9 @@
+!B3LYP def2-SVP TightSCF
+%maxcore 1000
+%pal nprocs 8 end
+%tddft
+  nroots 10
+  tda false
+end
+
+*xyzfile 0 2 input.xyz

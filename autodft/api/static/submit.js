@@ -384,7 +384,9 @@ function refreshAdvanced() {
         document.getElementById('adv-' + stage + '-solvent').disabled = solvation.disabled || solvation.value === 'omit';
     });
     if (!document.getElementById('adv-optimization-grid').value) return;
-    document.getElementById('advSummary').textContent = advancedSummary(advancedSettings());
+    var orca = document.getElementById('orcaVersion').value;
+    document.getElementById('advSummary').textContent = advancedSummary(advancedSettings()) +
+        (orca ? ' · ORCA ' + orca : '');
 }
 
 async function fetchAdvancedDefaults() {
@@ -401,13 +403,18 @@ async function fetchAdvancedDefaults() {
             el.value = data.advanced[parts[1]][parts[2]];
         });
         document.getElementById('imagFreqTolerance').value = data.imag_freq_tolerance;
+        var orca = document.getElementById('orcaVersion');
+        orca.innerHTML = data.orca_versions.map(function (v) {
+            return '<option value="' + escHtml(v) + '">' + escHtml(v) + '</option>';
+        }).join('');
+        orca.value = data.orca_version;
         refreshAdvanced();
     } catch (err) {
         console.warn('Failed to load the Advanced defaults:', err);
     }
 }
 
-document.querySelectorAll('#submitAdvanced [id^="adv-"]').forEach(function (el) {
+document.querySelectorAll('#submitAdvanced [id^="adv-"], #orcaVersion').forEach(function (el) {
     el.addEventListener('change', refreshAdvanced);
     el.addEventListener('input', refreshAdvanced);
 });
