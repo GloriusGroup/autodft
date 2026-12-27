@@ -1191,7 +1191,26 @@ The pipeline is built to fail loudly:
 * A task fails at once when its pending job is unsatisfiable
   (`unsatisfiable: <Reason>`, e.g. `PartitionConfig`), when building its
   job raised 10 consecutive times, or with `project archived` when its
-  project is archived. The README's "Failure handling" has the details.
+  project is archived.
+* A task also fails at once when a failure no retry strategy changes
+  repeats after one unchanged rerun (`<checks> again after an unchanged
+  rerun`); `Crashed`, `Stalled`, `Copy-back` and free-text reasons keep
+  rerunning. Likewise, without using an attempt, when its job can never be
+  built: missing state or geometry, an unresolvable charge, a header
+  conflict, `[orca].nbo_exe` not configured, or ESD inputs that cannot be
+  built (the `fail_reason` of a folderless job). A failed ESD Hessian copy
+  still costs one attempt.
+* Check names beside ORCA's: `NBO Results` (any singlepoint whose input
+  runs NBO, judged by its NPA summary and, with `BNDIDX`, its Wiberg
+  indices; replaces `Reactivity: NBO missing`, and an NBO-category energy
+  singlepoint now fails on it too) and `Copy-back` (`submit.cmd` could not
+  copy `output.out`/`input.xyz` back; the scratch directory is kept on the
+  node, named in the job's `slurm-*.err`).
+* An ESD molecule whose rate inputs failed or dissociated settles
+  (`esd_skipped` in the S1 state's metadata) and reopens when such an input
+  is requeued.
+
+The README's "Failure handling" has the details.
 
 To recover: fix the SMILES / header / config and resubmit. For the
 recovery CLI commands see the README.

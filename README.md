@@ -1031,12 +1031,40 @@ The pipeline is built to **fail loudly**, not silently:
     cluster-side change: nothing is cancelled and a critical is logged;
   * the same failure would repeat on every retry (`Excited Root`,
     `LibXC Needed`, `S1 Stays Bound`);
+  * a failure no retry strategy changes repeats after one unchanged rerun:
+    the job's input, geometry, resources and time limit are what the last
+    two failed attempts ran, both failing the same checks
+    (`<checks> again after an unchanged rerun`). `Crashed`, `Stalled`,
+    `Copy-back` and free-text reasons keep rerunning until the attempts run
+    out;
+  * building its job fails the same way every time: its state or input
+    geometry is missing, its charge/multiplicity cannot be resolved, its
+    header conflicts with a category's blocks, it runs NBO while
+    `[orca].nbo_exe` is not configured, or its ESD rate inputs cannot be
+    built. The reason is the `fail_reason` of a failed job without a
+    folder. A failed copy of an ESD rate job's Hessians costs one attempt
+    instead (the file system may recover);
   * an NMR MP2-memory retry is already at its cap and would rerun the
     failed job unchanged (`MP2 response memory cap reached`);
   * building its job raised 10 consecutive times
     (`Job build failed 10 times: …`). A failed build costs no attempt;
   * its project is archived: the project's created and pending tasks fail
     as `project archived`, which the circuit breaker does not count.
+
+Check names a job can fail on besides ORCA's own include:
+
+* `NBO Results`: any singlepoint whose input runs NBO is judged by its NPA
+  summary, and by its Wiberg indices when `BNDIDX` is asked for (it replaces
+  `Reactivity: NBO missing`; an NBO-category energy singlepoint now fails on
+  it too). The retry gives NBO `MEMORY=6gb`, then twice the last, within
+  half the job's `--mem`;
+* `Copy-back`: `submit.cmd` could not copy `output.out`/`input.xyz` back
+  from the node's scratch. The scratch directory is kept on the node; the
+  job's `slurm-*.err` names it. Rerun unchanged.
+
+An ESD molecule whose rate inputs failed or dissociated settles instead of
+waiting: the S1 state's metadata records them under `esd_skipped`, and the
+join reopens when such an input is requeued or reset.
 
 A retry after an abnormal termination, timeout or SLURM kill runs on
 `pipeline.retry.increased_nprocs` cores or the job's own, whichever is more,
