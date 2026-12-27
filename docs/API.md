@@ -72,6 +72,24 @@ requests get a **303** to `/login?next=<original-path>`. A key belonging
 to a deactivated account stops working immediately, as does a session
 cookie issued to it.
 
+A request signed in by **cookie** that is not `GET`/`HEAD`/`OPTIONS` must
+also send `X-Requested-With` (any value; the dashboard sends `autodft`),
+else **403**. Another web app on the same host counts as same-site, so
+`SameSite=Lax` alone would let it post with your cookie; it cannot add a
+custom header without a CORS preflight. Requests with an API key are not
+affected. `/login`, `/logout` and `/static/*` are the only paths served
+without a credential.
+
+### Transport
+
+The dashboard listens on `api.host` (default `0.0.0.0`) over **plain
+HTTP**, so keys typed at `/login`, `X-AutoDFT-API-Key` headers and session
+cookies cross the network in cleartext. Reach it from outside the cluster
+LAN through an SSH tunnel (`ssh -L 8085:localhost:8085 <controller>`, then
+`http://localhost:8085`) or behind a TLS reverse proxy. The session cookie
+is marked `Secure` only when the request itself arrived over HTTPS, so
+plain-HTTP sign-in on the LAN keeps working.
+
 ### Project namespaces
 
 Every project belongs to someone and is stored as `owner/project`, so two
@@ -106,7 +124,7 @@ confirm the project exists.
 | `GET /api/admin/users` | every account, with projects and molecule counts |
 | `POST /api/admin/users` | create one; the response carries the key, once |
 | `POST /api/admin/users/{username}/rotate-key` | new key, old one and its sessions dead immediately |
-| `POST /api/admin/users/{username}?active=false` | deactivate |
+| `POST /api/admin/users/{username}` `{"active": false}` | deactivate (`true` reactivates) |
 | `POST /api/admin/projects/{name}/reassign` | move a project to another owner |
 
 Reassign takes `{"owner": "<username>"}` and moves the molecules, queued
@@ -207,6 +225,16 @@ text), and a soft-deleted header, by `header_*_id` or by its text, answers
 header's text again when it expands the entrypoint of a non-admin author
 (package defaults excepted), and a non-admin Extend whose project headers
 include a deleted one.
+
+A `header_*_id` no stored header has answers **400** ("header #N does not
+exist"); it no longer falls back to the text or the default. A body field
+this table does not list answers **422** with the field named in the
+error's `loc`, so a misspelt option (`request_T1` for `request_t1`) is
+refused rather than silently dropped. Submit, submit-batch and Extend
+answer **409** while the project is being wiped, the database is being
+reset, or the project has an archive or export running; the check and the
+insert happen under the same lock as a wipe's, so nothing lands in a
+project a wipe has just emptied.
 
 **Body — every option:**
 
@@ -1097,7 +1125,7 @@ present, addressed by the string ids `default_confsearch` /
 
 Strict `kind` filter: untagged custom headers are intentionally hidden
 from slot-specific responses; they're still listed when no `kind` is
-passed. Soft-deleted headers are excluded unless `include_deleted=true`.
+passed. Soft-deleted headers are excluded unless admin sends `include_deleted=true` (ignored for anyone else).
 `legacy` marks a header a submission with Advanced settings refuses
 (see `advanced` under `POST /api/submit`): for a confsearch header only
 `PALn`, `%pal` and `%maxcore`, for the others anything Advanced owns.
@@ -1234,7 +1262,7 @@ Five properties worth knowing:
   `Export and Delete is running for this project.` for the archive), and
   a reset while any project has one. Until the wipe's rows are gone, an
   export or archive of that project (any project, for a reset) answers
-  **409**.
+  **409**, and so does a submission to it (to any project, for a reset).
 
 ### Sizes, and why they are not free
 

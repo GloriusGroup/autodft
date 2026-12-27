@@ -24,6 +24,21 @@ from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates"
+STATIC = TEMPLATE.parent / "static"
+
+
+def static_files() -> list[str]:
+    """The /static/ files dashboard.html loads, in load order."""
+    return re.findall(r'(?:src|href)="/static/([^"?]+)', (TEMPLATE / "dashboard.html").read_text())
+
+
+def dashboard_source() -> str:
+    """dashboard.html followed by its static CSS and JS, in load order."""
+    return "\n".join([(TEMPLATE / "dashboard.html").read_text()] + [(STATIC / f).read_text() for f in static_files()])
+
+
+def template_source(name: str) -> str:
+    return dashboard_source() if name == "dashboard.html" else (TEMPLATE / name).read_text()
 
 
 def _script_blocks(name: str) -> list[str]:
@@ -58,6 +73,19 @@ def test_the_inline_javascript_parses(template):
             os.unlink(path)
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("name", [f for f in static_files() if f.endswith(".js")])
+def test_the_static_javascript_parses(name):
+    result = subprocess.run(["node", "--check", str(STATIC / name)], capture_output=True, text=True)
+    assert result.returncode == 0, f"{name} does not parse:\n{result.stderr}"
+
+
+def test_every_static_file_is_referenced_and_exists():
+    referenced = static_files()
+    assert referenced and all((STATIC / f).is_file() for f in referenced), referenced
+    assert sorted(referenced) == sorted(p.name for p in STATIC.iterdir()), "an unreferenced file in static/"
+
+
 @pytest.fixture()
 def client(tmp_path):
     settings = Settings()
@@ -72,6 +100,26 @@ def client(tmp_path):
     reset_engine()
 
 
+def _served_dashboard(c, headers) -> str:
+    """The rendered dashboard followed by the static files it loads, as served."""
+    html = c.get("/", headers=headers).text
+    return "\n".join([html] + [c.get(f"/static/{f}").text for f in static_files()])
+
+
+def test_static_files_are_served_without_a_session(client):
+    c, _ = client
+    for name in static_files():
+        response = c.get(f"/static/{name}")
+        assert response.status_code == 200, name
+        assert response.text == (STATIC / name).read_text()
+
+
+def test_every_dashboard_fetch_sends_the_csrf_header():
+    js = "\n".join((STATIC / f).read_text() for f in static_files() if f.endswith(".js"))
+    assert len(re.findall(r"(?<![\w.])fetch\(", js)) == 1
+    assert "headers.set('X-Requested-With', 'autodft')" in js
+
+
 def test_the_dashboard_renders(client):
     c, headers = client
     response = c.get("/", headers=headers)
@@ -79,7 +127,8 @@ def test_the_dashboard_renders(client):
     # The pieces the account work depends on.
     assert 'id="identityName"' in response.text
     assert 'id="author"' in response.text
-    assert "/api/whoami" in response.text
+    assert '<script src="/static/core.js' in response.text
+    assert "/api/whoami" in dashboard_source()
 
 
 def test_the_login_page_asks_for_a_username(client):
@@ -125,7 +174,7 @@ def test_disk_usage_is_measured_on_request(client):
 
 def test_the_dashboard_offers_the_spectra_categories(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="requestUvvis"', 'id="requestIr"',
                    'data-page="projects.photophysics"', 'id="projectSelectPP"',
                    "request_spec_uvvis", "request_spec_ir"):
@@ -136,7 +185,7 @@ def test_each_category_has_a_settings_panel_shown_only_when_ticked(client):
     import re
 
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     panels = re.findall(r'<div class="cat-detail" data-requires="(\w+)" style="display:none;">', html)
     assert panels == [
         "requestUvvis", "requestIr", "requestNmr", "requestEsd",
@@ -149,7 +198,7 @@ def test_each_category_has_a_settings_panel_shown_only_when_ticked(client):
 
 def test_the_dashboard_offers_reactivity(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="requestReactivity"', 'id="reactivityHeaderNote"',
                    "request_sp_reactivity", "REACTIVITY_CONFLICT_RE"):
         assert needle in html, needle
@@ -157,7 +206,7 @@ def test_the_dashboard_offers_reactivity(client):
 
 def test_the_dashboard_offers_densities_and_nbo(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="requestDensities"', 'id="requestNbo"',
                    'id="densityEldens"', 'id="densitySpindens"',
                    'id="densityEldensFile"', 'id="densitySpindensFile"', 'id="densityGrid"',
@@ -170,7 +219,7 @@ def test_the_dashboard_offers_densities_and_nbo(client):
 
 def test_the_dashboard_offers_nmr(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="requestNmr"', 'id="nmrNucH"', 'id="nmrNucC"', 'id="nmrNucF"',
                    'id="nmrHeaderNote"', "request_spec_nmr:", "commonBody.nmr_nuclei =",
                    "'requestNmr'", "function ppNmr", 'id="nmrMethod"', '<option value="singlepoint" selected>',
@@ -180,7 +229,7 @@ def test_the_dashboard_offers_nmr(client):
 
 def test_the_dashboard_offers_esd(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="requestEsd"', 'id="esdHtMode"', "commonBody.esd_ht_scope =", 'id="esdTnWindow"', 'id="esdTemperature"',
                    'id="esdHeaderNote"', "request_esd:", "commonBody.request_esd_ht =",
                    "'requestEsd'", "var B88_RE", "function ppEsdSummary(", "function ppEsd(",
@@ -190,7 +239,7 @@ def test_the_dashboard_offers_esd(client):
 
 def test_the_dashboard_shows_nbo_charges(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ("function ppNbo(", "function ppNboSummary(", "NBO · ",
                    "most negative ", "most positive ", "class=\"pp-nmr\""):
         assert needle in html, needle
@@ -199,50 +248,50 @@ def test_the_dashboard_shows_nbo_charges(client):
 def test_the_dashboard_says_why_there_are_no_nbo_charges_yet(client):
     # M9: distinguish "still running" from "every conformer failed/unavailable".
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     assert "no charges yet (' + s.pending + ' pending)'" in html
     assert "no charges (' + bits.join(', ') + ')'" in html
 
 
 def test_uvvis_options_are_sent_only_when_ticked():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "uvvis_nroots:       intOrDefault" not in html
     assert "if (commonBody.request_spec_uvvis) {" in html
 
 
 def test_spectra_load_per_molecule():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "'/photophysics?molecule_id=' + molId" in html
     assert "function ppToggle(molId)" in html
 
 
 def test_photophysics_empty_states_and_energy_counts():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "ens.unweighted + ' without energy'" in html
     assert "if (m.stage) {" in html
     assert "if (ppState.project !== name) ppState.details = {};" not in html
 
 
 def test_the_photophysics_page_has_an_export_button():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert 'id="ppExportBtn"' in html
     assert "format=photophysics" in html
 
 
 def test_ir_plot_scales_unscaled_frequencies_by_095_by_default():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert re.search(r'id="ppIrScale" value="0\.950"', html)
     assert "unscaled harmonic × " in html
 
 
 def test_the_submit_form_is_never_clipped():
     # Nothing collapses these panels; a fixed height hid the Submit button once every category was ticked.
-    css = (TEMPLATE / "dashboard.html").read_text().split(".collapsible-body {", 1)[1].split("}", 1)[0]
+    css = dashboard_source().split(".collapsible-body {", 1)[1].split("}", 1)[0]
     assert "max-height: none" in css
 
 
 def test_category_panels_share_a_row_height():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     row = html.split('id="categoryDetailsRow"', 1)[1].split(">", 1)[0]
     assert "align-items: stretch" in row
 
@@ -252,7 +301,7 @@ def test_header_select_preselects_the_stored_package_default():
     # stored header whose text matches the package default for that kind,
     # comparing with whitespace normalised on both sides (M8) so CRLF or
     # indentation differences in a hand-entered production row still match.
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "function populateHeaderSelect(selectEl, kind, defaults, custom) {" in html
     assert "var def = defaults.filter(function (d) { return d.kind === kind; })[0];" in html
     assert "function normalizeHeaderText(s) {" in html
@@ -261,7 +310,7 @@ def test_header_select_preselects_the_stored_package_default():
 
 
 def test_broken_geometries_are_badged():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "brokenBadge(c.connectivity)" in html
     assert "p.connectivity && !p.connectivity.ok" in html
     assert "(m.broken_bonds || []).forEach" in html
@@ -269,7 +318,7 @@ def test_broken_geometries_are_badged():
 
 def test_a_project_can_be_extended_from_its_page(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for needle in ('id="projectExtendSection"', 'id="extendBtn"', 'id="extendBanner"', 'id="extendExitBtn"',
                    "async function enterExtendMode(", "function exitExtendMode(", "async function submitExtend(",
                    "/extend-info", "'/extend'", "await submitExtend(commonBody, btn, feedback);"):
@@ -278,7 +327,7 @@ def test_a_project_can_be_extended_from_its_page(client):
 
 def test_the_submit_form_offers_the_imaginary_frequency_tolerance(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     assert "imag_freq_tolerance: parseFloat(document.getElementById('imagFreqTolerance').value) || 0" in html
     assert 'id="submitOptions"' not in html
 
@@ -294,7 +343,7 @@ ADVANCED_KEYS = {
 
 def test_the_submit_form_has_an_advanced_section(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     section = html.split('<details id="submitAdvanced"', 1)[1].split("</details>", 1)[0]
     ids = set(re.findall(r'id="(adv-[\w-]+)"', section))
     assert ids == {f"adv-{stage}-{key}" for stage, keys in ADVANCED_KEYS.items() for key in keys}
@@ -309,7 +358,7 @@ def test_the_submit_form_has_an_advanced_section(client):
 
 
 def test_the_payload_carries_advanced_except_on_extend():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     # Extend inherits the S0's settings server-side.
     assert "if (!extendMode) commonBody.advanced = advancedSettings();" in html
     assert html.count("commonBody.advanced =") == 1
@@ -374,23 +423,23 @@ def test_submit_header_selects_skip_legacy_headers():
 
 
 def test_the_headers_page_badges_legacy_headers():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "(c.legacy ? '<span class=\"badge badge-pending\"" in html
     assert ">legacy</span>" in html
 
 
 def test_freq_is_no_longer_asked_of_the_optimisation_header(client):
     c, headers = client
-    html = c.get("/", headers=headers).text
+    html = _served_dashboard(c, headers)
     for gone in ('id="irHeaderNote"', "needs Freq in the optimisation header", "FREQ_RE",
                  "has no Freq"):
         assert gone not in html, gone
 
 
 def _functions(*names: str) -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     return "\n".join(
-        re.search(rf"\n( +)(?:async )?function {n}\(.*?\n\1\}}\n", html, re.S).group(0) for n in names
+        re.search(rf"\n( *)(?:async )?function {n}\(.*?\n\1\}}\n", html, re.S).group(0) for n in names
     )
 
 
@@ -529,9 +578,9 @@ IDENTITY_KNOWN = "var identityKnown = true, submitInvalid = false, extendArchive
 
 
 def _loading_block() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Loading overlay")
-    return html[start:html.index("        // ── Sidebar hash routing", start)]
+    html = dashboard_source()
+    start = html.index("// ── Loading overlay")
+    return html[start:html.index("// ── Sidebar hash routing", start)]
 
 
 def _run_overlay(body: str, *extra: str) -> dict:
@@ -581,7 +630,7 @@ def test_each_overlay_picks_one_of_the_animals_at_random():
 
 
 def test_every_animal_has_a_drawing():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     for animal in ("rabbit", "hedgehog", "orca"):
         assert f'<svg class="loading-animal la-{animal}"' in html
         assert f'.loading-card[data-animal="{animal}"] .la-{animal}' in html
@@ -608,7 +657,7 @@ def test_polling_and_timers_never_show_the_overlay():
 
 
 def test_the_polling_paths_call_plain_fetch():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert "setInterval(pollTick, POLL_INTERVAL);" in html
     assert "await Promise.allSettled([fetchOverview(), fetchQueue(), fetchJobs(), fetchFailed()])" in html
     for name in ("fetchOverview", "fetchQueue", "fetchJobs", "fetchJobTable", "pollProjectJob", "adminPollUsage",
@@ -652,18 +701,18 @@ globalThis.fetch = function (url, opts) {
 
 
 def _polling_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Data fetching")
-    fetching = html[start:html.index("        // ── Project Overview ──", start)]
-    start = html.index("        // ── Refresh orchestration")
-    refresh = html[start:html.index("        // Manual refresh", start)]
+    html = dashboard_source()
+    start = html.index("// ── Data fetching")
+    fetching = html[start:html.index("// ── Project Overview ──", start)]
+    start = html.index("// ── Refresh orchestration")
+    refresh = html[start:html.index("// Manual refresh", start)]
     return (_REPLIES_STUB + "var POLL_INTERVAL = 5000;\n"
             + _functions("escHtml", "fmtTime", "setConnected", "saveSubmitForm", "restoreSubmitForm")
             + _submit_form_key() + fetching + refresh)
 
 
 def _submit_form_key() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     return re.search(r"\n *var SUBMIT_FORM_KEY = [^\n]*\n", html).group(0)
 
 
@@ -863,9 +912,9 @@ def test_the_job_tables_ask_for_their_status_and_say_how_many_more():
 @pytest.mark.parametrize("reply", [{"status": 500, "body": {"detail": "database is locked"}},
                                    {"status": 401, "body": {"detail": "Authentication required."}}])
 def test_a_smiles_check_that_errored_is_neutral_retried_and_a_real_answer_is_cached(reply):
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Live SMILES validation")
-    block = html[start:html.index("        // ── Headers: fetch", start)]
+    html = dashboard_source()
+    start = html.index("// ── Live SMILES validation")
+    block = html[start:html.index("// ── Headers: fetch", start)]
     out = _run_overlay("""
         var input = document.getElementById('smiles'), hint = document.getElementById('smilesHint');
         var submit = document.getElementById('submitBtn');
@@ -901,9 +950,9 @@ def test_a_smiles_check_that_errored_is_neutral_retried_and_a_real_answer_is_cac
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_pasted_list_is_checked_100_lines_a_request_and_each_line_once():
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Live SMILES validation")
-    block = html[start:html.index("        // ── Headers: fetch", start)]
+    html = dashboard_source()
+    start = html.index("// ── Live SMILES validation")
+    block = html[start:html.index("// ── Headers: fetch", start)]
     out = _run_overlay("""
         var input = document.getElementById('smiles'), hint = document.getElementById('smilesHint');
         var sent = [];
@@ -1227,7 +1276,7 @@ function flush() { while (timers.length) timers.shift()(); }
 
 
 def _run_molecules(body: str) -> dict:
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     code = _functions("escHtml", "isAbort", "errHtml", "checkSession", "uiFetch", "detailText", "apiError", "apiJSON",
                       "apiReply", "fmtFixed", "brokenBadge", "statusCell", "spExtraSlot",
                       "spExtraHtml", "fetchSpTasks", "spTasksPromise", "applySpExtras", "loadMoleculesPage",
@@ -1245,7 +1294,7 @@ def _run_molecules(body: str) -> dict:
 
 
 def test_the_tickboxes_are_off_and_not_restored_by_the_browser():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     assert '<input type="checkbox" id="showEnergies" autocomplete="off">' in html
     assert '<input type="checkbox" id="showDensities" autocomplete="off">' in html
     assert '<input type="checkbox" id="showDownloads" autocomplete="off">' in html
@@ -1258,9 +1307,9 @@ def test_the_density_viewer_is_not_under_the_overlay_and_close_aborts():
 
 
 def _density_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        var DENSITY_ISO = ")
-    return (html[start:html.index("        function renderDensity(", start)]
+    html = dashboard_source()
+    start = html.index("var DENSITY_ISO = ")
+    return (html[start:html.index("function renderDensity(", start)]
             + "var molsSp = { project: 'nho/p', densities: { 5: { build: { eldens: true } } } };\n"
             + "function projectPath(n) { return encodeURIComponent(n.replace('/', ':')); }\n"
             + "function load3Dmol() { return Promise.resolve('3D'); }\n"
@@ -1336,12 +1385,12 @@ def test_navigation_retires_the_old_pages_reads_but_not_actions():
 
 
 def _start_up_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // Initial load")
-    assert html.count("\n        startUp();\n") == 1
-    ident = html[html.index("        var ME = {"):html.index("        async function loadIdentity")]
+    html = dashboard_source()
+    start = html.index("// Initial load")
+    assert html.count("\nstartUp();\n") == 1
+    ident = html[html.index("var ME = {"):html.index("async function loadIdentity")]
     return (ident + _functions("detailText", "plainDetail", "httpLabel", "adminJSON", "loadIdentity")
-            + html[start:html.index("        Promise.all([", start)]
+            + html[start:html.index("Promise.all([", start)]
             + "var routed = [];\n"
             # As the real one: navigation retires the open reads.
             + "function activateRoute(r) { loadingRetireReads(); routed.push(r); }\n"
@@ -1406,7 +1455,7 @@ def test_navigation_during_start_up_waits_for_whoami_and_routes_once_to_the_new_
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_saved_form_is_restored_after_whoami_and_kept_until_the_restore_ends():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     restore = re.search(r"\n *Promise\.all\(\[[^\n]*restoreSubmitForm[^\n]*\n", html).group(0)
     out = _run_overlay("""
         await sleep(30);
@@ -1478,7 +1527,7 @@ def test_the_headers_page_is_read_only_for_a_user(is_admin):
 
 
 def test_a_user_gets_no_new_header_button_or_editor():
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     identity = _functions("loadIdentity")
     user_branch = identity[identity.index("if (!ME.is_admin) {"):]
     assert "IDENTITY_GATED.forEach" in user_branch
@@ -1563,7 +1612,7 @@ def test_a_user_gets_no_hold_section():
     identity = _functions("loadIdentity")
     user_branch = identity[identity.index("if (!ME.is_admin) {"):]
     assert "IDENTITY_GATED.forEach" in user_branch
-    assert "'adminHoldSection'" in (TEMPLATE / "dashboard.html").read_text()
+    assert "'adminHoldSection'" in dashboard_source()
 
 
 # ── RDKit.js ────────────────────────────────────────────────────────────
@@ -1573,7 +1622,7 @@ def _external_urls(html: str) -> list[str]:
 
 
 def test_no_external_url_is_unpinned():
-    urls = [u for name in ("dashboard.html", "login.html") for u in _external_urls((TEMPLATE / name).read_text())]
+    urls = [u for name in ("dashboard.html", "login.html") for u in _external_urls(template_source(name))]
     assert len(urls) >= 2, urls
     for url in urls:
         assert re.search(r"(?:@|/)\d+(?:\.\d+)+/", url), url
@@ -1583,9 +1632,9 @@ def test_every_external_script_has_integrity():
     """Static tags and the dynamic loaders alike."""
     loaded = []
     for name in ("dashboard.html", "login.html"):
-        html = (TEMPLATE / name).read_text()
+        html = template_source(name)
         consts = dict(re.findall(r"\bvar (\w+) = '([^']*)';", html))
-        for tag in re.findall(r"<script\b[^>]*\bsrc=[^>]*>", html):
+        for tag in re.findall(r"<script\b[^>]*\bsrc=\"(?!/static/)[^>]*>", html):
             assert re.search(r'\bintegrity="sha384-[A-Za-z0-9+/]{64}"', tag), tag
             assert 'crossorigin="anonymous"' in tag, tag
             loaded.append(tag)
@@ -1619,9 +1668,9 @@ console.warn = function () {};
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_rdkit_is_absent_at_start_and_loads_pinned_on_the_first_structure():
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Project Overview > Molecules subpage")
-    block = html[start:html.index("        function statusCell(", start)]
+    html = dashboard_source()
+    start = html.index("// ── Project Overview > Molecules subpage")
+    block = html[start:html.index("function statusCell(", start)]
     script = (_RDKIT_STUB + "(async function () { var out = {};\n" + block + """
         out.atStart = appended.length;
         var a = cell(), b = cell();
@@ -1703,11 +1752,11 @@ document.createElement = function () {
 
 
 def _projects_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Sidebar hash routing")
-    routing = html[start:html.index("        window.addEventListener('hashchange'", start)]
-    start = html.index("        // ── Project Overview ──")
-    overview = html[start:html.index("        // Defensive: read the response body", start)]
+    html = dashboard_source()
+    start = html.index("// ── Sidebar hash routing")
+    routing = html[start:html.index("window.addEventListener('hashchange'", start)]
+    start = html.index("// ── Project Overview ──")
+    overview = html[start:html.index("// Defensive: read the response body", start)]
     return (_functions("projectPath", "escHtml", "adminEscape", "adminJSON", "adminRowsLine", "atLeast",
                        "projectWipeSummary", "removalLine", "adminPrepareProjectWipe")
             + routing + overview + _functions("submitExtend") + _PROJECTS_STUB + IDENTITY_KNOWN)
@@ -1981,10 +2030,10 @@ function pick(sel, name) { $(sel).value = name; currentProject = name; }
 
 
 def _analysis_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Project Overview > State Analysis subpage")
+    html = dashboard_source()
+    start = html.index("// ── Project Overview > State Analysis subpage")
     return (_REPLIES_STUB + _ANALYSIS_STUB + _functions("projectPath", "escHtml")
-            + html[start:html.index("        // ── Refresh orchestration", start)])
+            + html[start:html.index("// ── Refresh orchestration", start)])
 
 
 _SA_A = {"status": 200, "body": {"solvation_mecn": False, "sce_ref": 0.24,
@@ -2160,11 +2209,11 @@ globalThis.fetch = function (url, opts) { if (opts && opts.body) sent[url] = JSO
 
 
 def _extend_code() -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Show/hide the settings of ticked categories")
-    notes = html[start:html.index("        // ── Live SMILES validation", start)]
-    start = html.index("        // ── Extend: add calculations")
-    extend = html[start:html.index("        // ── Data fetching", start)]
+    html = dashboard_source()
+    start = html.index("// ── Show/hide the settings of ticked categories")
+    notes = html[start:html.index("// ── Live SMILES validation", start)]
+    start = html.index("// ── Extend: add calculations")
+    extend = html[start:html.index("// ── Skip Conformer Search toggle", start)]
     return (_REPLIES_STUB + _EXTEND_STUB
             + _functions("escHtml", "projectPath", "normalizeHeaderText", "populateHeaderSelect", "fetchHeaders")
             + notes + extend)
@@ -2348,7 +2397,7 @@ async function apiJSON() { var r = replies.shift(); if (r instanceof Error) thro
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_failed_first_project_list_shows_the_error_and_the_next_fetch_retries():
-    state = re.search(r"\n( *var EMPTY_STATES = .*?;\n *var emptyTexts = .*?;)\n", (TEMPLATE / "dashboard.html").read_text(), re.S)
+    state = re.search(r"\n( *var EMPTY_STATES = .*?;\n *var emptyTexts = .*?;)\n", dashboard_source(), re.S)
     script = (_FETCH_PROJECTS_STUB + state.group(1) + _functions("escHtml", "showNoProjects", "fetchProjects") + """
 replies.push(new Error('db <b>locked</b>'), [], [{ name: 'nho/p', molecules: 1, tasks_successful: 0, tasks_total: 1 }]);
 (async function () {
@@ -2456,7 +2505,7 @@ def _rule(css: str, selector: str) -> str:
 
 
 def test_layout_rules_keep_long_content_inside_its_box():
-    css = (TEMPLATE / "dashboard.html").read_text()
+    css = dashboard_source()
     assert "overflow-wrap: anywhere" in _rule(css, ".smiles-hint")
     assert "min-width: 0" in _rule(css, ".container")
     assert "padding-right" not in _rule(css, ".page-header")
@@ -2466,11 +2515,11 @@ def test_layout_rules_keep_long_content_inside_its_box():
     # Status tables: as many 440px columns as fit, never wider than the page.
     assert "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" in _rule(css, ".tables-grid")
     phone = css[css.index("@media (max-width: 900px) {"):]
-    assert ".page-header { flex-wrap: wrap;" in phone[:phone.index("\n        }\n")]
+    assert ".page-header { flex-wrap: wrap;" in phone[:phone.index("\n}\n")]
 
 
 def test_admin_inputs_are_styled_like_the_form_ones_in_both_themes():
-    css = (TEMPLATE / "dashboard.html").read_text()
+    css = dashboard_source()
     for sel in ('[data-page="admin"] input[type="text"]', '[data-page="admin"] input[type="number"]',
                 '[data-page="admin"] select'):
         assert sel in css
@@ -2481,9 +2530,9 @@ def test_admin_inputs_are_styled_like_the_form_ones_in_both_themes():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_long_invalid_line_is_quoted_at_80_characters():
-    html = (TEMPLATE / "dashboard.html").read_text()
-    start = html.index("        // ── Live SMILES validation")
-    block = html[start:html.index("        // ── Headers: fetch", start)]
+    html = dashboard_source()
+    start = html.index("// ── Live SMILES validation")
+    block = html[start:html.index("// ── Headers: fetch", start)]
     out = _run_overlay("""
         var input = document.getElementById('smiles'), hint = document.getElementById('smilesHint');
         globalThis.fetch = function (url, opts) {

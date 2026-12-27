@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from autodft import __version__
@@ -22,10 +24,13 @@ _SESSION_CHECK_FAILED_HTML = (
 )
 
 
-# Path prefixes that bypass the auth middleware. ``/login`` and
-# ``/logout`` belong to the unauthenticated flow; ``/static`` is
-# reserved for future asset serving.
-_PUBLIC_PREFIXES = ("/login", "/logout", "/static/")
+# Reachable without a session: the sign-in flow, and the dashboard's CSS/JS.
+_PUBLIC_PATHS = frozenset({"/login", "/logout"})
+_PUBLIC_PREFIX = "/static/"
+
+# Methods that change nothing; any other cookie-authenticated request must carry this header.
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CSRF_HEADER = "X-Requested-With"
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -74,12 +79,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
         path = request.url.path
-        if any(path == p or path.startswith(p) for p in _PUBLIC_PREFIXES):
+        if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIX):
             return await call_next(request)
 
         # Resolve settings lazily so test setups that call create_app()
         # without a settings argument still work.
-        from autodft.api.identity import resolve_identity
+        from autodft.api.identity import has_key, resolve_identity
         from autodft.api.routes import get_active_settings
         from autodft.db import get_session
 
@@ -102,6 +107,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return HTMLResponse(status_code=503, content=_SESSION_CHECK_FAILED_HTML)
 
         if identity is not None:
+            # A page on another port of this host is same-site, so SameSite=Lax lets it post with the
+            # cookie; a custom header it cannot send without a CORS preflight.
+            if request.method not in _SAFE_METHODS and not has_key(request) and not request.headers.get(CSRF_HEADER):
+                return JSONResponse(status_code=403, content={
+                    "detail": f"Cookie-authenticated requests that change data need the {CSRF_HEADER} header."})
+
             # Stashed here so handlers reach it through a dependency
             # instead of re-parsing headers.
             request.state.identity = identity
@@ -153,6 +164,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             body["hint"] = hint
         return JSONResponse(status_code=500, content=body)
 
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     app.include_router(public_router)
     app.include_router(router)
     return app

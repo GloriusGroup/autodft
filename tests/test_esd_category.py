@@ -169,15 +169,9 @@ class TestApi:
 
 
 def test_cli_options():
-    flags = cli._category_options_to_flags(
-        uvvis=False, ir=False, esd=True, esd_ht=False, nmr=False,
-        esd_tn_window_ev=0.1, esd_temperature_k=100.0, esd_ic=True,
-    )
-    meta = json.loads(cli._build_request_metadata(
-        project_name="nho/p", project_author="nho",
-        request_t1=False, request_ox=False, request_red=False,
-        skip_confsearch=False, request_vert_ex=True,
-        max_conformers_s0=1, max_conformers_t1=1, max_conformers_ox=1, max_conformers_red=1,
-        category_flags=flags,
-    ))
+    from autodft.api.submission import new_entrypoint
+
+    body = cli.submit_request(cli.default_options(esd=True, esd_tn_window_ev=0.1, esd_temperature_k=100.0,
+                                                  esd_ic=True), "p")
+    meta = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert (meta["esd_tn_window_ev"], meta["esd_temperature_k"], meta["esd_ic"]) == (0.1, 100.0, True)

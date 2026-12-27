@@ -252,7 +252,7 @@ def test_commands_proceed_when_the_controller_runs_on_this_host(site, command):
 
 def test_export_files_registers_its_settings_for_frozen_payloads(site, tmp_path, monkeypatch):
     """CLI-2: a partly archived project's frozen photophysics payload is found under --config's export root."""
-    import autodft.api.routes as routes
+    import autodft.api.routes.common as routes
 
     config, ids, _ = site
     with Session(get_engine(load_settings(config))) as session:
@@ -280,7 +280,7 @@ def test_export_files_registers_its_settings_for_frozen_payloads(site, tmp_path,
 @pytest.mark.parametrize("fmt", ["csv", "json"])
 def test_export_registers_its_settings(site, monkeypatch, fmt):
     """The csv/json export registers --config's settings over a stale process's."""
-    import autodft.api.routes as routes
+    import autodft.api.routes.common as routes
 
     config, _, _ = site
     monkeypatch.setattr(routes, "_active_settings", load_settings(autodft.config.REPO_CONFIG))

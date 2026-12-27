@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-import typer
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolTransforms
 from sqlmodel import select
@@ -135,35 +134,36 @@ def test_without_a_window_no_state_carries_one(engine, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("window", [2.5, None])
 def test_the_api_writes_the_window_only_when_set(session, window):
-    from autodft.api.routes import SubmitRequest, _new_entrypoint
+    from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window)
-    entry = _new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 
 @pytest.mark.parametrize("window", [0.0, -1.0, float("nan")])
 def test_the_api_refuses_a_window_not_above_zero(window):
-    from autodft.api.routes import SubmitRequest, _conformers_error
+    from autodft.api.submission import SubmissionRefused, SubmitRequest, check_options
 
-    response = _conformers_error(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window))
-    assert response is not None and response.status_code == 400
+    with pytest.raises(SubmissionRefused) as exc:
+        check_options(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window), privileged=True)
+    assert exc.value.status == 400 and "conformer_diversity_window" in exc.value.detail
 
 
 @pytest.mark.parametrize("window", [2.5, None])
 def test_the_cli_writes_the_window_only_when_set(window):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import new_entrypoint
+    from autodft.cli.submit import default_options, submit_request
 
-    metadata = json.loads(_build_request_metadata(
-        "nho/p", "nho", False, True, True, False, True, 10, 1, 1, 1, conformer_diversity_window=window,
-    ))
-    assert metadata.get("conformer_diversity_window") == window
+    body = submit_request(default_options(conformer_diversity_window=window), "p")
+    entry = new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
+    assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 
 @pytest.mark.parametrize("window", [0.0, -1.0, float("nan")])
 def test_the_cli_refuses_a_window_not_above_zero(window):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import SubmissionRefused, check_options
+    from autodft.cli.submit import default_options, submit_request
 
-    with pytest.raises(typer.BadParameter):
-        _build_request_metadata("nho/p", "nho", False, True, True, False, True, 10, 1, 1, 1,
-                                conformer_diversity_window=window)
+    with pytest.raises(SubmissionRefused):
+        check_options(submit_request(default_options(conformer_diversity_window=window), "p"), privileged=True)

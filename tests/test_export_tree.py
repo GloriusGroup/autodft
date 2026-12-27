@@ -23,10 +23,10 @@ from autodft.models import (
 )
 from autodft.models.result import JobResult
 from tests.test_authorization import app_env  # noqa: F401 - fixture
+from tests.test_dashboard import dashboard_source
 from tests.test_spectroscopy_analysis import project  # noqa: F401 - fixture
 
 PROJECT = "nho/p"
-TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates" / "dashboard.html"
 BY_PRODUCTS = ("slurm-77.out", "input.trj", "input.tmp", "input_original.xyz")
 
 
@@ -783,7 +783,7 @@ def test_delete_refused_while_another_wipe_runs(app_env):  # noqa: F811
 
 
 def _export_section() -> str:
-    html = TEMPLATE.read_text()
+    html = dashboard_source()
     start = html.index('id="projectExportSection"')
     return html[start:html.index('id="projectExtendSection"', start)]
 
@@ -795,14 +795,14 @@ def test_dashboard_project_buttons():
 
 def test_dashboard_delete_box_starts_unticked():
     """Delete Project keeps the exports unless "Also delete exported data" is ticked."""
-    html = TEMPLATE.read_text()
+    html = dashboard_source()
     assert "deleteProjectBtn" in html and "adminPrepareProjectWipe(currentProject" in html
     [box] = re.findall(r'<input[^>]*class="adm-exports"[^>]*>', html)
     assert "checked" not in box
 
 
 def test_dashboard_export_section():
-    html = TEMPLATE.read_text()
+    html = dashboard_source()
     for gone in ("exportAllConformers", "archiveExts", "exportCsvBtn", "exportJsonBtn", "exportAllBtn"):
         assert gone not in html
     start = html.index('id="exportModal"')

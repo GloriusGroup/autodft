@@ -27,7 +27,6 @@ from autodft.qm.orca import advanced
 from autodft.qm.orca.parser import OrcaParser
 from tests.fixtures.advanced.generate import CASES, LEGACY_HEADERS
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates"
 METHOD_HEADERS = {
     "confsearch": '!GOAT XTB\n%xtb\n  XTBInputString "--gxtb"\nend\n%GOAT\nMAXEN 10.0\nEND\n',
     "optimization": "!wB97X-D3 def2-SVP\n",
@@ -405,7 +404,9 @@ def test_the_endpoint_answers_the_owner_only(app_env):
 
 def test_the_dashboard_has_a_methods_page(app_env):
     client, owner, _ = app_env
-    html = client.get("/", headers=owner).text
+    from tests.test_dashboard import _served_dashboard
+
+    html = _served_dashboard(client, owner)
     for needle in ('data-route="projects.methods"', 'data-page="projects.methods"', 'id="projectSelectMethods"',
                    "loadMethodsPage", "'projects.methods'"):
         assert needle in html, needle
@@ -413,8 +414,10 @@ def test_the_dashboard_has_a_methods_page(app_env):
 
 
 def _functions(*names: str) -> str:
-    html = (TEMPLATE / "dashboard.html").read_text()
-    return "\n".join(re.search(rf"\n( +)function {n}\(.*?\n\1\}}\n", html, re.S).group(0) for n in names)
+    from tests.test_dashboard import dashboard_source
+
+    html = dashboard_source()
+    return "\n".join(re.search(rf"\n( *)function {n}\(.*?\n\1\}}\n", html, re.S).group(0) for n in names)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

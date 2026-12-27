@@ -63,7 +63,7 @@ from autodft.models.task import ComputationTask
 
 logger = logging.getLogger(__name__)
 
-# Never wipeable. Mirrors PROTECTED_PROJECT_NAMES in routes.py.
+# Never wipeable.
 PROTECTED_PROJECT_NAMES = {"default"}
 
 
@@ -320,12 +320,16 @@ def _remove_tree(path: Path) -> tuple[bool, int]:
             except FileNotFoundError:
                 pass
         for dirname in dirs:
+            entry = Path(root) / dirname
+            # os.walk lists a symlinked dir here without entering it: drop the link, not its target.
+            if entry.is_symlink():
+                entry.unlink()
+                continue
             try:
-                (Path(root) / dirname).rmdir()
+                entry.rmdir()
             except OSError:
-                # Not empty (a symlinked dir, or something appeared): fall
-                # back to the blunt instrument for this subtree.
-                shutil.rmtree(Path(root) / dirname, ignore_errors=True)
+                # Something appeared since the walk: remove that subtree outright.
+                shutil.rmtree(entry, ignore_errors=True)
     path.rmdir()
     logger.info("Deleted directory tree %s (%s)", path, human_bytes(freed))
     return True, freed
@@ -997,11 +1001,11 @@ def wipe_project(
     comp_root: Path,
     export_root: Path,
     *,
-    delete_exports: bool = True,
+    delete_exports: bool = False,
     scheduler=None,
     background: bool = True,
 ) -> dict:
-    """Delete a project's DB rows, raw comp_data, and exported data.
+    """Delete a project's DB rows, raw comp_data and, with *delete_exports*, its export folder.
 
     Irreversible. The caller is responsible for having confirmed.
 
@@ -1412,6 +1416,11 @@ def rerun_task(session: Session, task: ComputationTask, comp_root: Path) -> dict
 # ----------------------------------------------------------------------
 
 
+def _row_count(session: Session, model) -> int:
+    """COUNT(*) of *model*'s table; len() over every id took seconds at ~23k rows."""
+    return session.exec(select(func.count()).select_from(model)).one()
+
+
 def preview_database_reset(session: Session) -> dict:
     """Count everything in the database. Reads no files.
 
@@ -1423,9 +1432,7 @@ def preview_database_reset(session: Session) -> dict:
     background, so what is on disk does not change what it does.
     """
     def _count(model) -> int:
-        # COUNT(*) in SQLite, not len() over every id fetched into Python.
-        # Seven tables, ~23k rows, 2.3 s per render of the admin page.
-        return session.exec(select(func.count()).select_from(model)).one()
+        return _row_count(session, model)
 
     projects = session.exec(select(Molecule.project_name).distinct()).all()
 
@@ -1449,12 +1456,13 @@ def reset_database(
     comp_root: Path,
     export_root: Path,
     *,
+    data_path: Path,
     delete_files: bool = True,
     keep_headers: bool = True,
     scheduler=None,
     background: bool = True,
 ) -> dict:
-    """Empty every pipeline table and optionally every data directory.
+    """Empty every pipeline table and optionally every data directory but *data_path*, which holds the database.
 
     Headers are kept by default: they are the user's saved methods, not
     results, and losing them silently would be a nasty surprise. When they
@@ -1474,13 +1482,11 @@ def reset_database(
     begin_write(session)
     _refuse_mid_sbatch(session)
     counts = {
-        "jobs": len(session.exec(select(ComputationJob.id)).all()),
-        "tasks": len(session.exec(select(ComputationTask.id)).all()),
-        "geometries": len(session.exec(select(MoleculeGeometry.id)).all()),
-        "states": len(session.exec(select(MoleculeState.id)).all()),
-        "molecules": len(session.exec(select(Molecule.id)).all()),
-        "entrypoints": len(session.exec(select(CalculationEntrypoint.id)).all()),
-        "job_results": len(session.exec(select(JobResult.id)).all()),
+        name: _row_count(session, model) for name, model in (
+            ("jobs", ComputationJob), ("tasks", ComputationTask), ("geometries", MoleculeGeometry),
+            ("states", MoleculeState), ("molecules", Molecule), ("entrypoints", CalculationEntrypoint),
+            ("job_results", JobResult),
+        )
     }
 
     live = _live_slurm_ids(
@@ -1502,7 +1508,7 @@ def reset_database(
     headers_dropped = 0
     if not keep_headers:
         from autodft.models.header import ComputationHeader
-        headers_dropped = len(session.exec(select(ComputationHeader.id)).all())
+        headers_dropped = _row_count(session, ComputationHeader)
         session.exec(delete(ComputationHeader))
 
     session.commit()
@@ -1516,15 +1522,12 @@ def reset_database(
         # rather than an emptied filesystem with every row intact -- which
         # made the pipeline mark every job "Job path missing" en masse.
         batch = _batch_name()
-        data_root = comp_root.parent if comp_root.parent == export_root.parent else None
         for root in (comp_root, export_root):
             if not root.exists():
                 continue
-            # Guard against a config where comp_data_path or export_data_path
-            # IS the data path: emptying it would unlink autodft.db from
-            # under the open session.
-            if data_root is not None and root == data_root:
-                logger.error("Refusing to empty %s: it is the data root", root)
+            # Emptying the data path (or a parent of it) would move autodft.db away under the open session.
+            if Path(data_path).resolve().is_relative_to(root.resolve()):
+                logger.error("Refusing to empty %s: it holds the data path %s", root, data_path)
                 continue
             targets += _stage_whole(root, batch)
             logger.warning("Emptied data directory %s", root)

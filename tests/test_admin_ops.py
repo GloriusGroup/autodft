@@ -115,6 +115,18 @@ class TestRemoveTree:
     def test_a_missing_tree_is_not_an_error(self, tmp_path):
         assert admin_ops._remove_tree(tmp_path / "nope") == (False, 0)
 
+    def test_a_symlinked_dir_loses_only_the_link(self, tmp_path):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        target = tmp_path / "mol_1"
+        target.mkdir()
+        (target / "linked").symlink_to(outside, target_is_directory=True)
+
+        assert admin_ops._remove_tree(target)[0] is True
+        assert not target.exists()
+        assert (outside / "keep.txt").read_text() == "keep"
+
 
 class TestExclusive:
     def test_a_second_operation_is_refused_not_queued(self):
@@ -140,7 +152,7 @@ class TestWipeProject:
     def test_removes_rows_and_files_for_that_project_only(self, session, project):
         result = admin_ops.wipe_project(
             session, "victim", project["comp_root"], project["export_root"],
-            background=False,
+            delete_exports=True, background=False,
         )
 
         assert result["rows"]["molecules"] == 2
@@ -181,7 +193,7 @@ class TestWipeProject:
         monkeypatch.setattr(admin_ops, "_remove_tree", _boom)
         result = admin_ops.wipe_project(
             session, "victim", project["comp_root"], project["export_root"],
-            background=False,
+            delete_exports=True, background=False,
         )
 
         assert result["rows"]["molecules"] == 2
@@ -239,7 +251,7 @@ def _wipe(op, session, project, scheduler=None):
         return admin_ops.wipe_project(session, "victim", *roots, scheduler=scheduler, background=False)
     if op == "molecule":
         return admin_ops.wipe_molecule(session, project["victim"][0], roots[0], scheduler=scheduler)
-    return admin_ops.reset_database(session, *roots, scheduler=scheduler, background=False)
+    return admin_ops.reset_database(session, *roots, data_path=roots[0].parent, scheduler=scheduler, background=False)
 
 
 class TestMidSbatch:
@@ -477,7 +489,8 @@ class TestDiskUsage:
 class TestResetDatabase:
     def test_empties_every_table_but_keeps_headers(self, session, project):
         result = admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"], background=False,
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
+            background=False,
         )
 
         assert result["rows"]["molecules"] == 3
@@ -490,7 +503,7 @@ class TestResetDatabase:
 
     def test_files_can_be_kept(self, session, project):
         admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"],
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
             delete_files=False, background=False,
         )
         assert list(project["comp_root"].iterdir()) != []
@@ -498,11 +511,20 @@ class TestResetDatabase:
     def test_cancels_everything_running(self, session, project):
         scheduler = _StubScheduler()
         result = admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"],
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
             scheduler=scheduler, background=False,
         )
         assert result["jobs_cancelled"] == 3
         assert len(scheduler.cancelled) == 3
+
+    @pytest.mark.parametrize("root", ["comp_root", "export_root"])
+    def test_a_data_root_holding_the_database_is_not_emptied(self, session, project, root):
+        data_path = project[root]
+        (data_path / "autodft.db").write_text("db")
+        admin_ops.reset_database(
+            session, project["comp_root"], project["export_root"], data_path=data_path, background=False,
+        )
+        assert (data_path / "autodft.db").read_text() == "db"
 
 
 class TestBackgroundRemoval:
@@ -576,7 +598,7 @@ class TestBackgroundRemoval:
         process, so mol_1 gets recreated within a tick. If the deleter were
         still walking the old mol_1 it would be walking the new one."""
         comp_root = project["comp_root"]
-        result = admin_ops.reset_database(session, comp_root, project["export_root"])
+        result = admin_ops.reset_database(session, comp_root, project["export_root"], data_path=comp_root.parent)
 
         # comp_data itself was renamed aside and recreated empty -- one
         # rename for the whole tree, not one per molecule.
@@ -614,13 +636,10 @@ class TestConcurrentWipeOverHttp:
         import json
 
         from autodft.api import routes
-        from autodft.api.routes import WipeRequest, api_project_wipe
+        from autodft.api.routes.admin import WipeRequest, api_project_wipe
         from autodft.config import Settings
         from autodft.db import init_db, reset_engine
 
-        # The handler resolves the project's owner before it claims the
-        # lock, so it needs a real database rather than the default
-        # settings' /data.
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
@@ -628,10 +647,7 @@ class TestConcurrentWipeOverHttp:
         routes.set_active_settings(settings)
 
         with admin_ops.exclusive("wipe of project 'victim'"):
-            response = api_project_wipe(
-                "other", WipeRequest(confirm="other", delete_exports=True),
-                admin_identity,
-            )
+            response = api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
 
         assert response.status_code == 409
         assert "still running" in json.loads(response.body)["detail"]
@@ -726,7 +742,7 @@ class TestReassign:
 
     @staticmethod
     def _reassign(admin_identity, owner="lab"):
-        from autodft.api.routes import ReassignRequest, api_reassign_project
+        from autodft.api.routes.admin import ReassignRequest, api_reassign_project
 
         return api_reassign_project("nho/p", ReassignRequest(owner=owner), admin_identity)
 
@@ -876,7 +892,7 @@ class TestReassign:
     def test_the_new_owner_downloads_a_moved_export(self, archived, admin_identity):
         from autodft import accounts
         from autodft.api.identity import Identity
-        from autodft.api.routes import api_job_download
+        from autodft.api.routes.projects import api_job_download
         from autodft.db import get_session
         from autodft.models import ProjectJob, ProjectJobKind
 

@@ -28,7 +28,6 @@ from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
 )
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates" / "dashboard.html"
 
 
 def _output(path, mode):
@@ -317,10 +316,13 @@ def test_api_refuses_strict_convergence(api, route, body, value):
     assert "imag_freq_tolerance" in r.json()["detail"] and "strict_convergence" in r.json()["detail"]
 
 
-def test_api_still_ignores_other_unknown_fields(api):
+@pytest.mark.parametrize("path, body", [("/api/submit", SUBMIT),
+                                        ("/api/submit-batch", {"smiles_list": ["CCO"], "project": "p"})])
+def test_api_refuses_unknown_fields_by_name(api, path, body):
     client, key, _ = api
-    r = client.post("/api/submit", headers=key, json={**SUBMIT, "colour": "blue"})
-    assert r.status_code == 200, r.text
+    r = client.post(path, headers=key, json={**body, "request_T1": True})
+    assert r.status_code == 422, r.text
+    assert any(err["loc"][-1] == "request_T1" for err in r.json()["detail"])
 
 
 @pytest.mark.parametrize("sent, stored", [({}, 0.0), ({"imag_freq_tolerance": -10}, -10.0)])
@@ -385,7 +387,9 @@ def test_cli_refuses_a_tolerance_out_of_range(cli_db, value, empty_config):
 # -- dashboard ---------------------------------------------------------------
 
 def test_the_dashboard_offers_the_tolerance():
-    html = TEMPLATE.read_text()
+    from tests.test_dashboard import dashboard_source
+
+    html = dashboard_source()
     for needle in ('id="imagFreqTolerance"', 'value="0"', 'max="0"', 'min="-300"', 'step="1"',
                    "Imaginary-frequency tolerance (cm⁻¹)",
                    "0 = no imaginary mode; e.g. −10 accepts noise modes down to −10 cm⁻¹",

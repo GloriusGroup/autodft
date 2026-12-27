@@ -197,20 +197,20 @@ def test_without_the_flag_every_state_searches_its_own_conformers(engine, tmp_pa
 
 @pytest.mark.parametrize("flag", [True, False])
 def test_the_api_writes_the_flag_only_when_set(session, flag):
-    from autodft.api.routes import SubmitRequest, _new_entrypoint
+    from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", request_t1=True, seed_from_s0=flag)
-    entry = _new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert ("seed_from_s0" in json.loads(entry.request_metadata)) is flag
 
 
 @pytest.mark.parametrize("flag", [True, False])
 def test_the_cli_writes_the_flag_only_when_set(flag):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import new_entrypoint
+    from autodft.cli.submit import default_options, submit_request
 
-    metadata = json.loads(_build_request_metadata(
-        "nho/p", "nho", True, True, True, False, True, 10, 1, 1, 1, seed_from_s0=flag,
-    ))
+    body = submit_request(default_options(request_t1=True, seed_from_s0=flag), "p")
+    metadata = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert ("seed_from_s0" in metadata) is flag
 
 
@@ -325,18 +325,18 @@ def test_only_s0_is_flagged_on_expansion(engine, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("flag", [True, False])
 def test_the_api_writes_the_verticals_flag_only_when_set(session, flag):
-    from autodft.api.routes import SubmitRequest, _new_entrypoint
+    from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", verticals_lowest_s0=flag)
-    entry = _new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert ("verticals_lowest_s0" in json.loads(entry.request_metadata)) is flag
 
 
 @pytest.mark.parametrize("flag", [True, False])
 def test_the_cli_writes_the_verticals_flag_only_when_set(flag):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import new_entrypoint
+    from autodft.cli.submit import default_options, submit_request
 
-    metadata = json.loads(_build_request_metadata(
-        "nho/p", "nho", False, True, True, False, True, 10, 1, 1, 1, verticals_lowest_s0=flag,
-    ))
+    body = submit_request(default_options(verticals_lowest_s0=flag), "p")
+    metadata = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert ("verticals_lowest_s0" in metadata) is flag

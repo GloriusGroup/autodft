@@ -3,114 +3,104 @@
 from __future__ import annotations
 
 import json
+from typing import Optional
 
 import pytest
-import typer
 
 from autodft import categories
+from autodft.api.routes.common import set_active_settings
+from autodft.api.submission import SubmissionRefused, check_nbo, new_entrypoint, reject_reason
 from autodft.cli import submit as cli
 from autodft.config import Settings
 from tests.fixtures.advanced.generate import LEGACY_HEADERS
 
+HEADERS = (None, LEGACY_HEADERS["optimization"], LEGACY_HEADERS["singlepoint"])
 
-def _meta(flags=None) -> dict:
-    return json.loads(cli._build_request_metadata(
-        project_name="nho/p", project_author="nho",
-        request_t1=False, request_ox=False, request_red=False,
-        skip_confsearch=False, request_vert_ex=True,
-        max_conformers_s0=1, max_conformers_t1=1, max_conformers_ox=1, max_conformers_red=1,
-        category_flags=flags,
-    ))
+
+@pytest.fixture(autouse=True)
+def _settings():
+    set_active_settings(Settings())
+    yield
+    set_active_settings(None)
+
+
+def _meta(**opts) -> dict:
+    body = cli.submit_request(cli.default_options(**opts), "p")
+    return json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=HEADERS).request_metadata)
+
+
+def _refusal(smiles: str, headers=HEADERS, **opts) -> Optional[str]:
+    body = cli.submit_request(cli.default_options(**opts), "p")
+    detail, _ = reject_reason(body, smiles, headers)
+    if detail is None:
+        try:
+            check_nbo(body)
+        except SubmissionRefused as exc:
+            detail = exc.detail
+    return detail
 
 
 def test_metadata_carries_only_set_categories():
-    # request_singlepoint_nbo is always present (False by default), unrelated
-    # to category snapshots -- see _build_request_metadata.
+    # request_singlepoint_nbo is always present (False by default), unrelated to category snapshots.
     assert not set(_meta()) & (set(categories.CATEGORIES) - {categories.NBO})
     assert _meta()[categories.NBO] is False
-    flags = cli._category_options_to_flags(uvvis=True, ir=False, esd=False, esd_ht=False, nmr=False)
-    assert _meta(flags)[categories.UVVIS] is True
-    assert categories.IR not in _meta(flags)
+    meta = _meta(uvvis=True)
+    assert meta[categories.UVVIS] is True
+    assert categories.IR not in meta
 
 
-def test_ir_without_freq_exits():
-    flags = cli._category_options_to_flags(uvvis=False, ir=True, esd=False, esd_ht=False, nmr=False)
-    with pytest.raises(typer.Exit):
-        cli._check_categories("c1ccccc1", flags, "!B3LYP Opt\n", LEGACY_HEADERS["singlepoint"], Settings())
+def test_ir_without_freq_is_refused():
+    assert _refusal("c1ccccc1", (None, "!B3LYP Opt\n", LEGACY_HEADERS["singlepoint"]), ir=True)
 
 
 def test_defaults_pass():
-    flags = cli._category_options_to_flags(uvvis=True, ir=True, esd=False, esd_ht=False, nmr=False)
-    cli._check_categories("c1ccccc1", flags, LEGACY_HEADERS["optimization"], LEGACY_HEADERS["singlepoint"], Settings())
+    assert _refusal("c1ccccc1", uvvis=True, ir=True) is None
 
 
 def test_uvvis_options_ride_with_the_category():
-    flags = cli._category_options_to_flags(
-        uvvis=True, ir=False, esd=False, esd_ht=False, nmr=False,
-        uvvis_nroots=25, uvvis_tda=True,
-    )
-    meta = _meta(flags)
+    meta = _meta(uvvis=True, uvvis_nroots=25, uvvis_tda=True)
     assert (meta["uvvis_nroots"], meta["uvvis_tda"]) == (25, True)
 
 
 def test_uvvis_options_alone_are_dropped():
-    flags = cli._category_options_to_flags(
-        uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False, uvvis_nroots=25,
-    )
-    assert "uvvis_nroots" not in _meta(flags)
+    assert "uvvis_nroots" not in _meta(uvvis_nroots=25)
 
 
-def test_no_category_skips_the_smiles_check(monkeypatch):
-    from autodft.engine import entrypoint_processor
-
-    def boom(smiles):
-        raise AssertionError("validate_smiles ran for an unflagged submission")
-
-    monkeypatch.setattr(entrypoint_processor, "validate_smiles", boom)
-    flags = cli._category_options_to_flags(False, False, False, False, False)
-    cli._check_categories("CCO", flags, "!B3LYP Opt\n", "!B3LYP\n", Settings())
+def test_an_invalid_smiles_is_refused_without_any_category():
+    assert _refusal("not-a-smiles")
 
 
 def test_densities_options_ride_with_the_category():
-    flags = cli._category_options_to_flags(
-        uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False,
-        densities=True, density_grid=50, density_eldens_file="e.cube", density_spindens_file="s.cube",
-    )
-    meta = _meta(flags)
+    meta = _meta(densities=True, density_grid=50, eldens_file="e.cube", spindens_file="s.cube")
     assert meta[categories.DENSITIES] is True
     assert (meta["density_grid"], meta["density_eldens_file"], meta["density_spindens_file"]) \
         == (50, "e.cube", "s.cube")
 
 
 def test_densities_options_alone_are_dropped():
-    flags = cli._category_options_to_flags(
-        uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False, density_grid=50,
-    )
-    assert "density_grid" not in _meta(flags)
+    assert "density_grid" not in _meta(density_grid=50)
 
 
 def test_nbo_keywords_ride_with_the_category():
-    flags = cli._category_options_to_flags(
-        uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False,
-        nbo=True, nbo_keywords="BNDIDX",
-    )
-    meta = _meta(flags)
+    meta = _meta(nbo=True, nbo_keywords="BNDIDX")
     assert meta[categories.NBO] is True
     assert meta["nbo_keywords"] == "BNDIDX"
 
 
-def test_nbo_without_an_executable_exits():
-    flags = cli._category_options_to_flags(uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False, nbo=True)
-    with pytest.raises(typer.Exit):
-        cli._check_categories(
-            "c1ccccc1", flags, LEGACY_HEADERS["optimization"], LEGACY_HEADERS["singlepoint"], Settings(),
-        )
+def test_nbo_without_an_executable_is_refused():
+    assert "nbo_exe" in _refusal("c1ccccc1", nbo=True)
 
 
 def test_nbo_with_a_configured_executable_passes():
-    flags = cli._category_options_to_flags(uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False, nbo=True)
     settings = Settings()
     settings.orca.nbo_exe = "/path/to/nbo7.i8.exe"
-    cli._check_categories(
-        "c1ccccc1", flags, LEGACY_HEADERS["optimization"], LEGACY_HEADERS["singlepoint"], settings,
-    )
+    set_active_settings(settings)
+    assert _refusal("c1ccccc1", nbo=True) is None
+
+
+def test_the_cli_and_the_api_share_their_defaults():
+    from autodft.api.submission import SubmitRequest
+
+    body = cli.submit_request(cli.default_options(), "p")
+    assert body.model_dump(exclude={"smiles", "project", "advanced"}) == \
+        SubmitRequest(smiles="", project="p").model_dump(exclude={"smiles", "project", "advanced"})
