@@ -599,7 +599,18 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
 
 
 _NBO_KEYLIST_RE = re.compile(r'(NBOKEYLIST\s*=\s*"\$NBO\b)([^"]*?)(\$END\s*")', re.IGNORECASE)
-_NBO_MEMORY_RE = re.compile(r"\bMEMORY\s*=\s*(\d+)\s*gb\b", re.IGNORECASE)
+# NBO7 reads a bare number as 8-byte words; b/kb/mb/gb are bytes, w/kw/mw/gw words.
+_NBO_MEMORY_RE = re.compile(r"\bMEMORY\s*=\s*(\d+)\s*([kmg]?[bw])?\b", re.IGNORECASE)
+_NBO_UNIT_MB = {"b": 2 ** -20, "kb": 2 ** -10, "mb": 1, "gb": 1024}
+_NBO_DEFAULT_MB = 1024
+
+
+def _nbo_memory_mb(match: re.Match) -> float:
+    """Size of one ``MEMORY=`` token in MB."""
+    unit = (match.group(2) or "w").lower()
+    if unit.endswith("w"):
+        return int(match.group(1)) * 8 * _NBO_UNIT_MB[unit[:-1] + "b"]
+    return int(match.group(1)) * _NBO_UNIT_MB[unit]
 
 
 class IncreaseNBOMemory(RetryStrategy):
@@ -624,14 +635,20 @@ class IncreaseNBOMemory(RetryStrategy):
         if keylist is None and blocks.has_block(input_content, "nbo"):
             logger.warning("IncreaseNBOMemory: a %%nbo block without NBOKEYLIST; left unchanged")
             return input_content, submit_content
-        current = _NBO_MEMORY_RE.search(keylist.group(2)) if keylist else None
-        target = 2 * int(current.group(1)) if current else NBO_RETRY_MEMORY_GB
+        # NBO takes the last MEMORY= of the keylist.
+        tokens = list(_NBO_MEMORY_RE.finditer(keylist.group(2))) if keylist else []
+        current = _nbo_memory_mb(tokens[-1]) if tokens else None
+        if current is None or current < _NBO_DEFAULT_MB:
+            target = NBO_RETRY_MEMORY_GB
+        else:
+            target = 2 * math.ceil(current / 1024)
         mem = resources.mem(submit_content)
         if mem:
             target = min(target, mem // 2048)
-        if target <= (int(current.group(1)) if current else 1):
+        if target * 1024 <= (current if current is not None else _NBO_DEFAULT_MB):
             return input_content, submit_content
-        logger.info("IncreaseNBOMemory: NBO memory %s -> %d GB", current.group(1) if current else "default", target)
+        logger.info("IncreaseNBOMemory: NBO memory %s -> %d GB",
+                    tokens[-1].group(0) if tokens else "default", target)
         if keylist is None:
             return blocks.insert_before_geometry(input_content, blocks.nbo_block(f"MEMORY={target}gb")), submit_content
         words = _NBO_MEMORY_RE.sub("", keylist.group(2)).split()

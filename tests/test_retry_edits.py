@@ -75,6 +75,16 @@ class TestNBOMemory:
         inp = "!B3LYP NBO\n" + self.KEYLIST.replace("BNDIDX", "MEMORY=4gb BNDIDX") + XYZ
         assert IncreaseNBOMemory().modify(inp, "#SBATCH --mem=8200\n", _failure([NBO_RESULTS]))[0] == inp
 
+    def test_a_memory_in_another_unit_is_replaced(self):
+        for user, gb in (("MEMORY=1mb", 6), ("memory=500MB MEMORY=2GB", 4), ("MEMORY=268435456", 4)):
+            inp = "!B3LYP NBO\n" + self.KEYLIST.replace("BNDIDX", f"{user} BNDIDX") + XYZ
+            out, _ = IncreaseNBOMemory().modify(inp, "#SBATCH --mem=64000\n", _failure([NBO_RESULTS]))
+            assert f'"$NBO MEMORY={gb}gb BNDIDX ARCHIVE $END"' in out, user
+
+    def test_a_larger_memory_in_mb_is_kept(self):
+        inp = "!B3LYP NBO\n" + self.KEYLIST.replace("BNDIDX", "MEMORY=40000mb BNDIDX") + XYZ
+        assert IncreaseNBOMemory().modify(inp, "#SBATCH --mem=64000\n", _failure([NBO_RESULTS]))[0] == inp
+
     def test_the_replay_escalates_once_per_failure(self):
         inp = "!B3LYP NBO\n" + self.KEYLIST + XYZ
         for failures, gb in ((1, 6), (2, 12)):
