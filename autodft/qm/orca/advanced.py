@@ -6,7 +6,7 @@ import re
 from typing import Optional
 
 from autodft.config import Settings
-from autodft.qm.orca.blocks import _keyword_lines, has_block
+from autodft.qm.orca.blocks import _keyword_lines, block_values, has_block
 
 STAGES = ("confsearch", "optimization", "singlepoint")
 RESOURCE_KEYS = ("nprocs", "maxcore")
@@ -52,7 +52,6 @@ _OWNED_BLOCKS = (
     ("geom", "set the geometry convergence under Advanced instead"),
     ("cpcm", "set the solvation under Advanced instead"),
 )
-_SCF_BLOCK_RE = re.compile(r"%scf\b(.*?)\bend\b", re.IGNORECASE | re.DOTALL)
 
 
 def defaults(settings: Settings) -> dict:
@@ -182,9 +181,8 @@ def owned_keyword(header: str, *, resources_only: bool = False) -> Optional[str]
             return f"%{name} in the header: {what}"
     if resources_only:
         return None
-    for match in _SCF_BLOCK_RE.finditer(masked):
-        if re.search(r"\bConvergence\b", match.group(1), re.IGNORECASE):
-            return "%scf Convergence in the header: set the SCF convergence under Advanced instead"
+    if block_values(masked, "scf", "Convergence"):
+        return "%scf Convergence in the header: set the SCF convergence under Advanced instead"
     return None
 
 

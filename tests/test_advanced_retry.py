@@ -10,8 +10,9 @@ import pytest
 from autodft.config import Settings
 from autodft.qm.orca import advanced
 from autodft.qm.orca.retry import (
-    FailureInfo, IncreaseResources, RecoverSinglepointSCF, TightenConvergence, _add_keyword,
+    FailureInfo, IncreaseResources, RecoverSinglepointSCF, TightenConvergence,
 )
+from autodft.qm.orca.blocks import with_keyword as _add_keyword
 
 ADV = advanced.defaults(Settings())
 XYZ = "\n*xyzfile 0 1 input.xyz\n"

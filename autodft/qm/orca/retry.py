@@ -18,7 +18,11 @@ from typing import Optional
 
 import numpy as np
 
-from autodft.qm.orca.parser import ELECTRON_COUNT, MP2_RESPONSE_MEMORY, OrcaParser, mp2_response_memory_short
+from autodft.qm.orca import blocks, resources
+from autodft.qm.orca.parser import (
+    ELECTRON_COUNT, MP2_RESPONSE_MEMORY, NBO_RESULTS, OrcaParser, failed_checks, mp2_response_memory_short,
+)
+from autodft.qm.orca.resources import slurm_mem
 
 __all__ = [
     "FailureInfo",
@@ -28,14 +32,13 @@ __all__ = [
     "TightenConvergence",
     "PerturbImaginaryMode",
     "RecoverSinglepointSCF",
+    "IncreaseNBOMemory",
     "apply_retry_strategies",
 ]
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Constants (ported from old dft_pipeline_execution.utils.constants)
-# ---------------------------------------------------------------------------
+# Fallbacks for [pipeline.retry] / [pipeline.optimization]; build_strategies passes the config's.
 DEFAULT_MAX_ITER: int = 1000
 DEFAULT_DISPLACEMENT: float = 0.1
 INCREASED_TIME: str = "4-00:00:00"
@@ -49,8 +52,10 @@ MAX_MAXCORE_MB: int = 2500
 MP2_RESPONSE_USABLE: float = 0.8
 MP2_RESPONSE_MAX_MAXCORE_MB: int = 16000
 MAX_JOB_MEM_MB: int = 400000
-# A SLURM OUT_OF_MEMORY retry grows --mem's share above ranks x (%maxcore + 50) by this, compounding.
+# A SLURM OUT_OF_MEMORY retry grows --mem's share above slurm_mem(ranks, %maxcore) by this, compounding.
 OOM_MEM_MARGIN: float = 1.25
+# NBO7 runs in its own 1024 MB unless the keylist says otherwise; 6 GB fixed a 107-atom def2-QZVPD job.
+NBO_RETRY_MEMORY_GB: int = 6
 
 # Substrings (lower-cased) that identify an explicit ORCA out-of-memory
 # failure in output.out. A SLURM OUT_OF_MEMORY kill is detected separately,
@@ -64,6 +69,25 @@ _ORCA_MEMORY_SIGNATURES: tuple[str, ...] = (
     "increase the maxcore",
     "std::bad_alloc",
 )
+# Lines at the end of output.out where a fatal memory error is looked for; earlier ones are warnings.
+MEMORY_TAIL_LINES = 200
+
+
+def _tail(text: str, lines: int) -> str:
+    """The last *lines* lines of *text*."""
+    return "\n".join(text.splitlines()[-lines:])
+
+
+def _previous_output(failure: "FailureInfo") -> Optional[str]:
+    """The lower-cased ``output.out`` of the failed attempt; None when it cannot be read."""
+    if not failure.previous_job_path:
+        return None
+    try:
+        return (Path(failure.previous_job_path) / "output.out").read_text(
+            encoding="utf-8", errors="replace",
+        ).lower()
+    except OSError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +115,11 @@ class FailureInfo:
     charge: int = 0
     multiplicity: int = 1
     default_maxcore: int = 1000
+
+    @property
+    def checks(self) -> frozenset[str]:
+        """The failed checks *fail_reason* lists (a free-text reason is one of its own)."""
+        return failed_checks(self.fail_reason)
 
 
 # ---------------------------------------------------------------------------
@@ -138,12 +167,11 @@ def _fc_rate_job(job_path: str) -> bool:
 
 
 def _mem_margin(submit_content: str, maxcore: int, nprocs: int, failure: FailureInfo) -> float:
-    """The previous job's --mem over ranks x (%maxcore + 50), grown by OOM_MEM_MARGIN after a SLURM OOM kill."""
-    ntasks = re.search(r"#SBATCH --ntasks-per-node=(\d+)", submit_content)
-    mem = re.search(r"#SBATCH --mem=(\d+)", submit_content)
-    base = (int(ntasks.group(1)) if ntasks else nprocs) * (maxcore + 50)
-    margin = max(1.0, int(mem.group(1)) / base) if mem else 1.0
-    if "OUT_OF_MEMORY" in (failure.fail_reason or ""):
+    """The previous job's --mem over slurm_mem(ranks, %maxcore), grown by OOM_MEM_MARGIN after a SLURM OOM kill."""
+    base = slurm_mem(resources.ntasks(submit_content) or nprocs, maxcore)
+    mem = resources.mem(submit_content)
+    margin = max(1.0, mem / base) if mem else 1.0
+    if "OUT_OF_MEMORY" in failure.checks:
         return margin * OOM_MEM_MARGIN
     if margin > 1.0:
         logger.debug("Keeping the previous job's --mem margin %.4f over %d MB", margin, base)
@@ -158,9 +186,10 @@ class IncreaseResources(RetryStrategy):
     raised for a non-memory failure, never below the job's own; an
     out-of-memory failure keeps both and raises ``%maxcore``, never lowered.
 
-    Default target: at least 24 cores and an extended time limit, or on a memory
-    failure ``mem_per_core`` (at most :data:`MAX_MAXCORE_MB`) per rank, or
-    1.5x the job's own if that is already as high; the job stays within
+    Targets come from ``[pipeline.retry]``: ``increased_nprocs`` cores and
+    ``increased_time_limit``, or on a memory failure ``increased_mem_per_core``
+    per rank, capped at :data:`MAX_MAXCORE_MB` whatever the config says (1.5x
+    the job's own if that is already as high); the job stays within
     ``max_mem_per_job_mb``, else :data:`MAX_JOB_MEM_MB`. A SLURM OOM kill also
     grows ``--mem`` by :data:`OOM_MEM_MARGIN`, compounding.
     """
@@ -182,32 +211,48 @@ class IncreaseResources(RetryStrategy):
     def is_memory_failure(failure: FailureInfo) -> bool:
         """True if the previous attempt failed for lack of memory.
 
-        Two independent signals: the SLURM state the state machine folds into
-        ``fail_reason`` (``OUT_OF_MEMORY``), and an ORCA out-of-memory message
-        in the previous ``output.out``. A SLURM OOM kill often leaves no ORCA
-        message at all, so both are needed.
+        Either SLURM killed it (``OUT_OF_MEMORY`` in ``fail_reason``; it often
+        leaves no ORCA message) or ORCA's output ends on an out-of-memory error.
         """
-        reason = failure.fail_reason or ""
-        if "OUT_OF_MEMORY" in reason or "Memory" in reason:
+        if "OUT_OF_MEMORY" in failure.checks:
             return True
-        if not failure.previous_job_path:
+        out = _previous_output(failure)
+        if out is None:
             return False
-        try:
-            out = (Path(failure.previous_job_path) / "output.out").read_text(
-                encoding="utf-8", errors="replace",
-            ).lower()
-        except OSError:
-            return False
-        return any(sig in out for sig in _ORCA_MEMORY_SIGNATURES)
+        tail = _tail(out, MEMORY_TAIL_LINES)
+        return any(sig in tail for sig in _ORCA_MEMORY_SIGNATURES)
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """An abnormal termination or a memory failure, unless more resources cannot help."""
         if task_type.startswith("esd_") and _fc_rate_job(failure.previous_job_path):
             # An FC rate job takes seconds; it fails on its inputs, not on resources.
             return False
-        if MP2_RESPONSE_MEMORY in (failure.fail_reason or ""):
+        if MP2_RESPONSE_MEMORY in failure.checks:
             # Memory per rank, not more ranks: IncreaseMP2ResponseMemory's case.
             return False
-        return "Termination" in (failure.fail_reason or "") or self.is_memory_failure(failure)
+        return "Termination" in failure.checks or self.is_memory_failure(failure)
+
+    def _targets(self, base_maxcore: int, original_nprocs: int, memory_failure: bool) -> tuple[int, int]:
+        """(%maxcore, ranks) of the retry within the job ceiling, never below the job's own."""
+        ceiling = self.max_mem_per_job_mb or MAX_JOB_MEM_MB
+        target_maxcore = base_maxcore
+        if memory_failure:
+            # To mem_per_core (bounded by MAX_MAXCORE_MB) if that is more, else x1.5.
+            escalated = min(self.mem_per_core, MAX_MAXCORE_MB)
+            if escalated <= base_maxcore:
+                escalated = math.ceil(base_maxcore * 1.5 / 500) * 500
+            escalated = min(escalated, ceiling // original_nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
+            target_maxcore = max(base_maxcore, escalated)
+        # More ranks don't relieve a per-rank shortage; past the ceiling fewer ranks, not less memory each.
+        target_nprocs = original_nprocs if memory_failure else max(self.nprocs, original_nprocs)
+        affordable = max(1, ceiling // slurm_mem(1, target_maxcore))
+        if affordable < target_nprocs:
+            logger.warning(
+                "Escalation to %d ranks x %d MB exceeds the %d MB job ceiling; using %d ranks instead",
+                target_nprocs, target_maxcore, ceiling, max(affordable, original_nprocs),
+            )
+            target_nprocs = max(affordable, original_nprocs)
+        return target_maxcore, target_nprocs
 
     def modify(
         self,
@@ -215,77 +260,27 @@ class IncreaseResources(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
+        """Rewrite %maxcore/%pal and --mem/--ntasks-per-node/--time to the escalated targets."""
         memory_failure = self.is_memory_failure(failure)
-        logger.debug(
-            "IncreaseResources: nprocs=%d, memory_failure=%s", self.nprocs, memory_failure,
-        )
+        logger.debug("IncreaseResources: nprocs=%d, memory_failure=%s", self.nprocs, memory_failure)
 
-        # --- input.inp modifications ---
-        # ORCA keywords are case-insensitive and users write them every way:
-        # %maxcore / %MaxCore / %MAXCORE. Without IGNORECASE these rewrites
-        # silently did nothing while submit.cmd still got the larger
-        # allocation, so ORCA re-ran byte-identical on the original core
-        # count with the extra cores sitting idle.
-        #
-        # Never below the job's own cores or %maxcore. Only a memory failure raises
-        # %maxcore: to mem_per_core (bounded by MAX_MAXCORE_MB) if that is more,
-        # else x1.5. The job ceiling (max_mem_per_job_mb, else MAX_JOB_MEM_MB)
-        # bounds the rise on the job's own ranks, then the extra ranks.
-        current_match = re.search(r"%maxcore\s+(\d+)", input_content, re.IGNORECASE)
-        base_maxcore = int(current_match.group(1)) if current_match else failure.default_maxcore
-        current_nprocs = re.search(
-            r"%pal\s+nprocs\s+(\d+)\s+end", input_content, re.IGNORECASE,
-        )
-        if current_nprocs is None:
-            # No %pal token: the cores SLURM gave the job.
-            current_nprocs = re.search(r"#SBATCH --ntasks-per-node=(\d+)", submit_content)
-        original_nprocs = int(current_nprocs.group(1)) if current_nprocs else 1
+        current_maxcore = resources.maxcore(input_content)
+        base_maxcore = current_maxcore if current_maxcore is not None else failure.default_maxcore
+        # No %pal token: the cores SLURM gave the job.
+        original_nprocs = resources.pal_nprocs(input_content) or resources.ntasks(submit_content) or 1
         ceiling = self.max_mem_per_job_mb or MAX_JOB_MEM_MB
-        target_maxcore = base_maxcore
-        if memory_failure:
-            escalated = min(self.mem_per_core, MAX_MAXCORE_MB)
-            if escalated <= base_maxcore:
-                escalated = math.ceil(base_maxcore * 1.5 / 500) * 500
-            escalated = min(escalated, ceiling // original_nprocs - 50)
-            target_maxcore = max(base_maxcore, escalated)
+        target_maxcore, target_nprocs = self._targets(base_maxcore, original_nprocs, memory_failure)
 
-        # More ranks don't relieve a per-rank shortage: a memory failure keeps the job's own.
-        # Reduce the *core count* to fit the ceiling rather than the per-rank
-        # memory: clamping --mem alone would leave ORCA free to allocate more
-        # per rank than SLURM granted. Never below the job's own core count.
-        target_nprocs = original_nprocs if memory_failure else max(self.nprocs, original_nprocs)
-        affordable = max(1, ceiling // (target_maxcore + 50))
-        if affordable < target_nprocs:
-            logger.warning(
-                "Escalation to %d ranks x %d MB exceeds the %d MB job ceiling; "
-                "using %d ranks instead",
-                target_nprocs, target_maxcore, ceiling, max(affordable, original_nprocs),
-            )
-            target_nprocs = max(affordable, original_nprocs)
+        # Only a %maxcore token the escalation raised is rewritten.
+        if current_maxcore is not None and target_maxcore != base_maxcore:
+            input_content = resources.set_maxcore(input_content, target_maxcore)
+        input_content = resources.set_pal_nprocs(input_content, target_nprocs)
 
-        # Rewrite %maxcore only when a token exists and a memory escalation raised it.
-        if current_match is not None and target_maxcore != base_maxcore:
-            input_content = re.sub(
-                r"%maxcore\s+\d+",
-                f"%maxcore {target_maxcore}",
-                input_content,
-                flags=re.IGNORECASE,
-            )
-        input_content = re.sub(
-            r"%pal\s+nprocs\s+\d+\s+end",
-            f"%pal nprocs {target_nprocs} end",
-            input_content,
-            flags=re.IGNORECASE,
-        )
-
-        # --- submit.cmd modifications ---
-        # Size the SLURM allocation from the %maxcore and rank count ORCA
-        # actually got, so the two can never contradict each other.
-        total_mem = target_nprocs * (target_maxcore + 50)
+        # --mem from the %maxcore and ranks ORCA actually gets, so the two never contradict.
+        total_mem = slurm_mem(target_nprocs, target_maxcore)
         margin = _mem_margin(submit_content, base_maxcore, original_nprocs, failure)
         if total_mem > ceiling:
-            # Only reachable when the header's own request already exceeds
-            # the ceiling; honouring it beats silently starving the job.
+            # Only the header's own request can exceed it; honouring it beats starving the job.
             logger.warning(
                 "Header requests %d MB, above the %d MB job ceiling; honouring "
                 "the header -- check that a node this large exists",
@@ -293,49 +288,33 @@ class IncreaseResources(RetryStrategy):
             )
         total_mem = max(total_mem, min(math.ceil(total_mem * margin), ceiling))
         if memory_failure and target_maxcore == base_maxcore:
-            previous = re.search(r"#SBATCH --mem=(\d+)", submit_content)
-            grown = f"keeping %maxcore {base_maxcore}, --mem {previous.group(1)} -> {total_mem} MB" \
-                if previous and total_mem > int(previous.group(1)) else "retrying unchanged"
+            previous = resources.mem(submit_content)
+            grown = f"keeping %maxcore {base_maxcore}, --mem {previous} -> {total_mem} MB" \
+                if previous and total_mem > previous else "retrying unchanged"
             logger.warning(
                 "Memory failure at %%maxcore %d x %d ranks: the %d MB job ceiling "
                 "leaves no room to raise it; %s",
                 base_maxcore, original_nprocs, ceiling, grown,
             )
-        submit_content = re.sub(
-            r"#SBATCH --ntasks-per-node=\d+",
-            f"#SBATCH --ntasks-per-node={target_nprocs}",
-            submit_content,
-        )
-        submit_content = re.sub(
-            r"#SBATCH --mem=\d+",
-            f"#SBATCH --mem={total_mem}",
-            submit_content,
-        )
+        submit_content = resources.set_mem(resources.set_ntasks(submit_content, target_nprocs), total_mem)
         # Never shorten a stage whose own limit is already longer; a memory failure keeps it.
         current = re.search(r"#SBATCH --time=(\S+)", submit_content)
         if not memory_failure and (
                 current is None or _slurm_seconds(self.time_limit) > _slurm_seconds(current.group(1))):
-            submit_content = re.sub(
-                r"#SBATCH --time=\S+",
-                f"#SBATCH --time={self.time_limit}",
-                submit_content,
-            )
+            submit_content = re.sub(r"#SBATCH --time=\S+", f"#SBATCH --time={self.time_limit}", submit_content)
 
         return input_content, submit_content
 
 
 class IncreaseMaxIter(RetryStrategy):
-    """Add or increase ``MaxIter`` inside the ``%geom`` block.
-
-    Triggered when the previous optimisation did not converge within the
-    default iteration limit.
-    """
+    """Raise ``MaxIter`` in ``%geom`` to at least the configured value after an unconverged optimisation."""
 
     def __init__(self, max_iter: int = DEFAULT_MAX_ITER):
         self.max_iter = max_iter
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        return "Optimization Convergence" in failure.fail_reason
+        """The optimisation ran out of cycles."""
+        return "Optimization Convergence" in failure.checks
 
     def modify(
         self,
@@ -343,57 +322,26 @@ class IncreaseMaxIter(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
+        """Set ``%geom MaxIter``, never lowering the job's own."""
         logger.debug("IncreaseMaxIter: setting MaxIter to %d", self.max_iter)
-
-        if "%geom" in input_content:
-
-            def _update_geom_block(match: re.Match) -> str:
-                block = match.group(0)
-                if "MaxIter" in block:
-                    block = re.sub(
-                        r"MaxIter\s+\d+", f"MaxIter {self.max_iter}", block
-                    )
-                else:
-                    block = block.replace("%geom", f"%geom\n  MaxIter {self.max_iter}")
-                return block
-
-            input_content = re.sub(
-                r"%geom.*?end", _update_geom_block, input_content, flags=re.DOTALL
-            )
-        else:
-            geom_block = f"%geom\n  MaxIter {self.max_iter}\nend\n\n"
-            input_content = re.sub(r"(?=\*xyzfile)", geom_block, input_content, count=1)
-
-        return input_content, submit_content
+        return blocks.set_block_key(
+            input_content, "geom", "MaxIter", str(self.max_iter),
+            lambda old: str(max(int(old), self.max_iter)) if old.isdigit() else str(self.max_iter),
+        ), submit_content
 
 
 # Convergence level ranks (Medium = Normal).
 _RANK = {"sloppy": 0, "loose": 1, "medium": 2, "normal": 2, "strong": 3,
          "tight": 4, "verytight": 5, "extreme": 6}
-_SCF_BLOCK = re.compile(r"^%scf[ \t]*$.*?^\s*end\b", re.IGNORECASE | re.DOTALL | re.MULTILINE)
-_CONV_LINE = re.compile(r"(Convergence[ \t]+)(\w+)", re.IGNORECASE)
 _VERYTIGHT_OPT = re.compile(r"^\s*!.*\bVeryTightOpt\b", re.IGNORECASE | re.MULTILINE)
-
-
-def _raise_to_tight(block: str) -> str:
-    """Raise a block's Convergence level to Tight, never lowering; keeps its casing."""
-    def _fix(m: re.Match) -> str:
-        if _RANK.get(m.group(2).lower(), -1) >= _RANK["tight"]:
-            return m.group(0)
-        return m.group(1) + ("Tight" if m.group(2)[0].isupper() else "tight")
-    return _CONV_LINE.sub(_fix, block)
-
-
 _STRONG_SCF = re.compile(r"\b(?:Tight|VeryTight|Extreme)SCF\b", re.IGNORECASE)
 
 
-def _add_keyword(text: str, keyword: str) -> str:
-    """Append a keyword to the first ``!`` line, ahead of any ``#`` comment."""
-    return re.sub(
-        r"(?m)^(!.*?)([ \t]*#.*)?$",
-        lambda m: f"{m.group(1)} {keyword}" + (f" {m.group(2).lstrip()}" if m.group(2) else ""),
-        text, count=1,
-    )
+def _at_least_tight(level: str) -> str:
+    """A Convergence *level* raised to Tight, never lowered; keeps its casing."""
+    if _RANK.get(level.lower(), -1) >= _RANK["tight"]:
+        return level
+    return "Tight" if level[0].isupper() else "tight"
 
 
 class TightenConvergence(RetryStrategy):
@@ -405,10 +353,8 @@ class TightenConvergence(RetryStrategy):
     """
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        return (
-            "Imaginary Frequencies" in failure.fail_reason
-            or "Imaginary mode" in failure.fail_reason
-        )
+        """A mode below the state's imaginary-frequency tolerance."""
+        return "Imaginary Frequencies" in failure.checks
 
     def modify(
         self,
@@ -416,45 +362,20 @@ class TightenConvergence(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
+        """Raise the SCF and geometry convergence to Tight."""
         logger.debug("TightenConvergence: ensuring TightSCF and Convergence tight")
 
         # A %scf Convergence line replaces the TightSCF keyword; otherwise the
         # keyword is added when absent. The %geom part below runs either way.
-        if any(_CONV_LINE.search(b) for b in _SCF_BLOCK.findall(input_content)):
-            input_content = _SCF_BLOCK.sub(
-                lambda m: _raise_to_tight(m.group(0)), input_content,
-            )
+        if blocks.block_values(input_content, "scf", "Convergence"):
+            input_content = blocks.edit_block_key(input_content, "scf", "Convergence", _at_least_tight)
         elif not _STRONG_SCF.search(re.sub(r"#.*", "", input_content)):
-            input_content = _add_keyword(input_content, "TightSCF")
+            input_content = blocks.with_keyword(input_content, "TightSCF")
 
         # A %geom Convergence would override (loosen) a VeryTightOpt keyword.
         if _VERYTIGHT_OPT.search(input_content):
             return input_content, submit_content
-
-        # Add or update Convergence tight inside the %geom block
-        if "%geom" in input_content:
-
-            def _update_convergence(match: re.Match) -> str:
-                block = match.group(0)
-                if re.search(r"Convergence\s+\w+", block, re.IGNORECASE):
-                    block = _raise_to_tight(block)
-                else:
-                    block = block.replace("%geom", "%geom\n  Convergence tight")
-                return block
-
-            input_content = re.sub(
-                r"%geom.*?end",
-                _update_convergence,
-                input_content,
-                flags=re.DOTALL | re.IGNORECASE,
-            )
-        else:
-            geom_block = "%geom\n  Convergence tight\nend\n\n"
-            input_content = re.sub(
-                r"(?=\*xyzfile)", geom_block, input_content, count=1
-            )
-
-        return input_content, submit_content
+        return blocks.set_block_key(input_content, "geom", "Convergence", "tight", _at_least_tight), submit_content
 
 
 class PerturbImaginaryMode(RetryStrategy):
@@ -472,13 +393,8 @@ class PerturbImaginaryMode(RetryStrategy):
         self.displacement = displacement
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        return (
-            failure.attempt >= 3
-            and (
-                "Imaginary Frequencies" in failure.fail_reason
-                or "Imaginary mode" in failure.fail_reason
-            )
-        )
+        """A third attempt after imaginary modes."""
+        return failure.attempt >= 3 and "Imaginary Frequencies" in failure.checks
 
     def modify(
         self,
@@ -486,29 +402,22 @@ class PerturbImaginaryMode(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
+        """Replace ``*xyzfile`` with the failed geometry displaced along the softest mode."""
         prev_path = Path(failure.previous_job_path)
-
-        # Read previous output to get imaginary mode vectors
-        output_content = (prev_path / "output.out").read_text(
-            encoding="utf-8", errors="replace"
-        )
+        output_content = (prev_path / "output.out").read_text(encoding="utf-8", errors="replace")
         modes = OrcaParser.extract_imaginary_modes(output_content)
-
         if not modes:
             logger.warning("No imaginary modes found -- skipping perturbation.")
             return input_content, submit_content
 
         mode = modes[0]  # Most negative frequency (assumes sorted)
 
-        # Read geometry from the previous job's XYZ file
-        xyz_path = prev_path / "input.xyz"
-        xyz_lines = xyz_path.read_text(encoding="utf-8").splitlines()
+        xyz_lines = (prev_path / "input.xyz").read_text(encoding="utf-8").splitlines()
         n_atoms = int(xyz_lines[0])
         symbols = [line.split()[0] for line in xyz_lines[2 : 2 + n_atoms]]
         coords = np.array(
             [[float(x) for x in line.split()[1:4]] for line in xyz_lines[2 : 2 + n_atoms]]
         )
-
         if coords.shape != mode.shape:
             raise ValueError(f"Shape mismatch: coords {coords.shape}, mode {mode.shape}")
 
@@ -517,11 +426,7 @@ class PerturbImaginaryMode(RetryStrategy):
             f"{symbols[i]}  {x:.6f}  {y:.6f}  {z:.6f}"
             for i, (x, y, z) in enumerate(perturbed)
         ]
-
-        # Build an embedded *xyz block to replace *xyzfile
-        charge = failure.charge
-        mult = failure.multiplicity
-        xyz_block = f"*xyz {charge} {mult}\n" + "\n".join(atom_lines) + "\n*"
+        xyz_block = f"*xyz {failure.charge} {failure.multiplicity}\n" + "\n".join(atom_lines) + "\n*"
 
         pattern = r"\*xyzfile\s+-?\d+\s+-?\d+.*\n"
         if re.search(pattern, input_content):
@@ -557,24 +462,15 @@ class RecoverSinglepointSCF(RetryStrategy):
     """Recover a singlepoint whose SCF crashed or would not converge.
 
     In production nearly every singlepoint failure was ORCA 6.1's LEANSCF
-    solver (the default here, used even when the data fits in memory): either
-    it aborts after a handful of iterations across all subtypes ("error
-    termination in LEANSCF"), or it runs ~1000 cycles on a diffuse anion
-    (``vert_red``) and gives up at TightSCF while the energy is already
-    converged to microhartree and only the density criterion is unmet.
+    solver: it either aborts after a few iterations ("error termination in
+    LEANSCF") or runs ~1000 cycles on a diffuse anion and gives up at TightSCF
+    with the energy converged to uEh and only the density criterion unmet.
 
-    IncreaseResources -- the only strategy that fired for singlepoints -- just
-    re-ran them identically. This one actually changes the SCF:
-
-      * always: raise ``MaxIter`` and add a level shift to break the
-        near-degeneracy that stalls the anion SCFs. (``UseLeanSCF false``
-        is gone: ORCA 6 no longer ships the old SCF program, so it aborted
-        every retry.)
-      * attempt >= 3: also relax ``TightSCF`` -> ``NormalSCF`` and add
-        ``SlowConv`` (and a ``%scf`` ``Convergence`` of Tight or stricter drops to
-        Medium, the NormalSCF level), so a near-degenerate anion already
-        converged to uEh is accepted rather than failed on the density
-        criterion alone.
+      * always: ``MaxIter`` of at least 500 and a level shift against the
+        near-degeneracy that stalls the anion SCFs.
+      * attempt >= 3: also ``TightSCF`` -> ``NormalSCF`` and ``SlowConv`` (a
+        ``%scf`` ``Convergence`` of Tight or stricter drops to Medium, the
+        NormalSCF level), accepting an anion already converged to uEh.
 
     Applies only to singlepoints; optimisations keep TightSCF (their geometry
     and frequencies need it).
@@ -592,21 +488,16 @@ class RecoverSinglepointSCF(RetryStrategy):
     )
 
     _MARKER = "# autodft: SCF recovery"
+    _MAX_ITER = 500
 
     def _is_scf_failure(self, failure: FailureInfo) -> bool:
-        if "SCF Convergence" in (failure.fail_reason or ""):
+        if "SCF Convergence" in failure.checks:
             return True
-        if not failure.previous_job_path:
-            return False
-        try:
-            out = (Path(failure.previous_job_path) / "output.out").read_text(
-                encoding="utf-8", errors="replace",
-            ).lower()
-        except OSError:
-            return False
-        return any(sig in out for sig in self._SCF_SIGNATURES)
+        out = _previous_output(failure)
+        return out is not None and any(sig in out for sig in self._SCF_SIGNATURES)
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """A singlepoint whose SCF failed."""
         return task_type.startswith("singlepoint") and self._is_scf_failure(failure)
 
     def modify(
@@ -615,46 +506,34 @@ class RecoverSinglepointSCF(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
-        # Idempotent: the retry builder replays strategies over every prior
-        # failure, so modify() can run more than once per rebuild.
+        """Add the recovery %scf block once; relax the SCF criteria from the third attempt."""
+        # The retry builder replays strategies over every prior failure.
         if self._MARKER in input_content:
             return input_content, submit_content
 
         relax = failure.attempt >= 3
         shift = 0.3 if relax else 0.2
+        # Never below the header's own MaxIter: the recovery block comes after it.
+        own = [int(v) for v in blocks.block_values(input_content, "scf", "MaxIter") if v.isdigit()]
         scf_block = (
             f"{self._MARKER}\n"
             "%scf\n"
-            "  MaxIter 500\n"
+            f"  MaxIter {max([self._MAX_ITER, *own])}\n"
             f"  Shift Shift {shift} ErrOff 0.1 end\n"
             "end\n"
         )
         logger.debug("RecoverSinglepointSCF: relax=%s shift=%.1f", relax, shift)
-
-        # Insert the %scf block just before the geometry (*xyz / *xyzfile);
-        # ORCA accepts % blocks in any order ahead of the coordinates.
-        if re.search(r"(?m)^\s*\*\s*xyz", input_content):
-            input_content = re.sub(
-                r"(?m)^(?=\s*\*\s*xyz)", scf_block, input_content, count=1,
-            )
-        else:
-            input_content = input_content.rstrip() + "\n" + scf_block
+        input_content = blocks.insert_before_geometry(input_content, scf_block)
 
         if relax:
-            # The energy is already at uEh; TightSCF's density criterion is the
-            # only thing failing. Relax it and damp harder.
-            input_content = re.sub(
-                r"\bTightSCF\b", "NormalSCF", input_content, flags=re.IGNORECASE,
-            )
-            input_content = _SCF_BLOCK.sub(
-                lambda m: re.sub(
-                    r"(Convergence[ \t]+)(?:Tight|VeryTight|Extreme)\b", r"\1Medium",
-                    m.group(0), flags=re.IGNORECASE,
-                ),
-                input_content,
+            # The energy is already at uEh; only TightSCF's density criterion fails.
+            input_content = re.sub(r"\bTightSCF\b", "NormalSCF", input_content, flags=re.IGNORECASE)
+            input_content = blocks.edit_block_key(
+                input_content, "scf", "Convergence",
+                lambda level: "Medium" if level.lower() in ("tight", "verytight", "extreme") else level,
             )
             if not re.search(r"\bSlowConv\b", input_content, re.IGNORECASE):
-                input_content = _add_keyword(input_content, "SlowConv")
+                input_content = blocks.with_keyword(input_content, "SlowConv")
 
         return input_content, submit_content
 
@@ -669,7 +548,8 @@ class RaiseOverlapThreshold(RetryStrategy):
     _MARKER = "# autodft: overlap threshold"
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        return ELECTRON_COUNT in (failure.fail_reason or "")
+        """The grid-integrated electron count was off an integer."""
+        return ELECTRON_COUNT in failure.checks
 
     def modify(
         self,
@@ -677,12 +557,11 @@ class RaiseOverlapThreshold(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
+        """Add the ``Sthresh`` block once."""
         if self._MARKER in input_content:
             return input_content, submit_content
         block = f"{self._MARKER}\n%scf\n  Sthresh 1e-6\nend\n"
-        if re.search(r"(?m)^\s*\*\s*xyz", input_content):
-            return re.sub(r"(?m)^(?=\s*\*\s*xyz)", block, input_content, count=1), submit_content
-        return input_content.rstrip() + "\n" + block, submit_content
+        return blocks.insert_before_geometry(input_content, block), submit_content
 
 
 class IncreaseMP2ResponseMemory(RetryStrategy):
@@ -694,7 +573,8 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
     """
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        return MP2_RESPONSE_MEMORY in (failure.fail_reason or "")
+        """The MP2 response lacked memory per rank."""
+        return MP2_RESPONSE_MEMORY in failure.checks
 
     def modify(
         self,
@@ -702,26 +582,68 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
         submit_content: str,
         failure: FailureInfo,
     ) -> tuple[str, str]:
-        match = re.search(r"%maxcore\s+(\d+)", input_content, re.IGNORECASE)
-        base = int(match.group(1)) if match else failure.default_maxcore
+        """Raise %maxcore (added after the ``!`` line if absent) and --mem."""
+        current = resources.maxcore(input_content)
+        base = current if current is not None else failure.default_maxcore
         short = mp2_response_memory_short(Path(failure.previous_job_path)) if failure.previous_job_path else None
         wanted = base + short / MP2_RESPONSE_USABLE if short is not None else base * 1.5
-        ntasks = re.search(r"#SBATCH --ntasks-per-node=(\d+)", submit_content)
-        nprocs = int(ntasks.group(1)) if ntasks else 1
+        nprocs = resources.ntasks(submit_content) or 1
         margin = _mem_margin(submit_content, base, nprocs, failure)
-        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, MAX_JOB_MEM_MB // nprocs - 50)
+        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, MAX_JOB_MEM_MB // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
         # Never below what the job already had.
         target = max(base, min(math.ceil(wanted / 500) * 500, cap))
-        if match is not None:
-            input_content = re.sub(r"%maxcore\s+\d+", f"%maxcore {target}", input_content, flags=re.IGNORECASE)
+        if current is not None:
+            input_content = resources.set_maxcore(input_content, target)
         else:
             input_content = re.sub(r"^(!.*\n)", rf"\g<1>%maxcore {target}\n", input_content,
                                    count=1, flags=re.MULTILINE)
-        total_mem = nprocs * (target + 50)
+        total_mem = slurm_mem(nprocs, target)
         total_mem = max(total_mem, min(math.ceil(total_mem * margin), MAX_JOB_MEM_MB))
-        submit_content = re.sub(r"#SBATCH --mem=\d+", f"#SBATCH --mem={total_mem}", submit_content)
+        submit_content = resources.set_mem(submit_content, total_mem)
         logger.info("IncreaseMP2ResponseMemory: %%maxcore %d -> %d (short by %s MB)", base, target, short)
         return input_content, submit_content
+
+
+_NBO_KEYLIST_RE = re.compile(r'(NBOKEYLIST\s*=\s*"\$NBO\b)([^"]*?)(\$END\s*")', re.IGNORECASE)
+_NBO_MEMORY_RE = re.compile(r"\bMEMORY\s*=\s*(\d+)\s*gb\b", re.IGNORECASE)
+
+
+class IncreaseNBOMemory(RetryStrategy):
+    """Give NBO7 :data:`NBO_RETRY_MEMORY_GB`, then twice its last, after it printed no results.
+
+    NBO's memory is its own (``MEMORY=`` in the keylist), not ``%maxcore``; it
+    stays within half the job's ``--mem``.
+    """
+
+    def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """NBO printed no NPA summary (or no Wiberg indices it was asked for)."""
+        return NBO_RESULTS in failure.checks
+
+    def modify(
+        self,
+        input_content: str,
+        submit_content: str,
+        failure: FailureInfo,
+    ) -> tuple[str, str]:
+        """Set ``MEMORY=<n>gb`` in the ``%nbo`` keylist, adding the block when there is none."""
+        keylist = _NBO_KEYLIST_RE.search(input_content)
+        if keylist is None and blocks.has_block(input_content, "nbo"):
+            logger.warning("IncreaseNBOMemory: a %%nbo block without NBOKEYLIST; left unchanged")
+            return input_content, submit_content
+        current = _NBO_MEMORY_RE.search(keylist.group(2)) if keylist else None
+        target = 2 * int(current.group(1)) if current else NBO_RETRY_MEMORY_GB
+        mem = resources.mem(submit_content)
+        if mem:
+            target = min(target, mem // 2048)
+        if target <= (int(current.group(1)) if current else 1):
+            return input_content, submit_content
+        logger.info("IncreaseNBOMemory: NBO memory %s -> %d GB", current.group(1) if current else "default", target)
+        if keylist is None:
+            return blocks.insert_before_geometry(input_content, blocks.nbo_block(f"MEMORY={target}gb")), submit_content
+        words = _NBO_MEMORY_RE.sub("", keylist.group(2)).split()
+        body = " ".join([f"MEMORY={target}gb", *words])
+        start, end = keylist.span(2)
+        return input_content[:start] + f" {body} " + input_content[end:], submit_content
 
 
 # ---------------------------------------------------------------------------
@@ -737,16 +659,12 @@ _DEFAULT_STRATEGIES: list[RetryStrategy] = [
     RecoverSinglepointSCF(),
     RaiseOverlapThreshold(),
     IncreaseMP2ResponseMemory(),
+    IncreaseNBOMemory(),
 ]
 
 
 def build_strategies(settings=None) -> list[RetryStrategy]:
-    """Strategy chain honouring ``[pipeline.retry]`` from the TOML config.
-
-    The escalation numbers used to be hardcoded here while ``RetryConfig``
-    sat in config.py read by nothing, so editing the config silently did
-    nothing at all.
-    """
+    """The strategy chain with ``[pipeline.retry]`` / ``[pipeline.optimization]`` from the config."""
     if settings is None:
         return list(_DEFAULT_STRATEGIES)
 
@@ -765,6 +683,7 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
         RecoverSinglepointSCF(),
         RaiseOverlapThreshold(),
         IncreaseMP2ResponseMemory(),
+        IncreaseNBOMemory(),
     ]
 
 

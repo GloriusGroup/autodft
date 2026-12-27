@@ -68,7 +68,7 @@ def with_tddft(header: str, **settings) -> str:
 
 def has_keyword(header: str, keyword: str) -> bool:
     """Whether a ``!`` line of *header* carries *keyword* (case-insensitive)."""
-    pattern = rf"^\s*!.*\b{re.escape(keyword)}\b"
+    pattern = rf"^\s*![^#\n]*\b{re.escape(keyword)}\b"
     return re.search(pattern, header, re.IGNORECASE | re.MULTILINE) is not None
 
 
@@ -136,7 +136,116 @@ def rate_header(header: str) -> str:
 
 
 def _keyword_lines(header: str) -> list[str]:
+    """The ``!`` lines of *header*, without their comments."""
     return [line.partition("#")[0] for line in header.splitlines() if line.lstrip().startswith("!")]
+
+
+# Sub-blocks of %geom and %scf that close with an "end" of their own.
+_SUBBLOCKS = frozenset({"constraints", "scan", "modify_internal", "hybrid_hess", "hess_internal", "shift"})
+_GEOMETRY_RE = re.compile(r"(?m)^(?=\s*\*\s*xyz)")
+
+
+def _block_lines(text: str, name: str) -> list[list[int]]:
+    """Per ``%name`` block of *text*: the indices of its lines, ``%name`` and its own ``end`` included.
+
+    A sub-block (``Constraints ... end``, ``Shift ... end``) does not close it; comments are ignored.
+    """
+    lines = text.splitlines()
+    opener = re.compile(rf"^\s*%{name}\b", re.IGNORECASE)
+    blocks: list[list[int]] = []
+    i = 0
+    while i < len(lines):
+        code = lines[i].partition("#")[0]
+        if not opener.match(code):
+            i += 1
+            continue
+        block = [i]
+        if code.split()[-1].lower() != "end":
+            depth = 0
+            for j in range(i + 1, len(lines)):
+                block.append(j)
+                words = lines[j].partition("#")[0].split()
+                if not words:
+                    continue
+                first = words[0].lower()
+                if first == "end":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif first in _SUBBLOCKS and words[-1].lower() != "end":
+                    depth += 1
+        blocks.append(block)
+        i = block[-1] + 1
+    return blocks
+
+
+def _key_lines(text: str, name: str, key: str) -> list[int]:
+    """Indices of the lines setting *key* at the top level of a ``%name`` block (case-insensitive)."""
+    found = []
+    lines = text.splitlines()
+    for block in _block_lines(text, name):
+        depth = 0
+        for k, index in enumerate(block):
+            words = lines[index].partition("#")[0].split()
+            if k == 0:
+                words = words[1:]  # past %name
+            if not words:
+                continue
+            first = words[0].lower()
+            if k > 0 and first == "end":
+                depth -= 1
+            elif depth == 0 and first == key.lower() and len(words) > 1:
+                found.append(index)
+            elif k > 0 and first in _SUBBLOCKS and words[-1].lower() != "end":
+                depth += 1
+    return found
+
+
+_KEY_VALUE_RE = "(?i)(\\b{key}[ \t]+)([^\\s#]+)"
+
+
+def block_values(text: str, name: str, key: str) -> list[str]:
+    """The values *key* has at the top level of *text*'s ``%name`` blocks."""
+    lines = text.splitlines()
+    pattern = re.compile(_KEY_VALUE_RE.format(key=re.escape(key)))
+    return [m.group(2) for i in _key_lines(text, name, key)
+            if (m := pattern.search(lines[i].partition("#")[0]))]
+
+
+def edit_block_key(text: str, name: str, key: str, change) -> str:
+    """*text* with each top-level *key* of its ``%name`` blocks set to ``change(old value)``."""
+    lines = text.splitlines(keepends=True)
+    pattern = re.compile(_KEY_VALUE_RE.format(key=re.escape(key)))
+    for i in _key_lines(text, name, key):
+        code, hash_, comment = lines[i].partition("#")
+        lines[i] = pattern.sub(lambda m: m.group(1) + change(m.group(2)), code, count=1) + hash_ + comment
+    return "".join(lines)
+
+
+def insert_before_geometry(text: str, block: str) -> str:
+    """*text* with *block* right before its ``*xyz``/``*xyzfile`` line, else at its end."""
+    if _GEOMETRY_RE.search(text):
+        return _GEOMETRY_RE.sub(lambda _: block, text, count=1)
+    return text.rstrip() + "\n" + block
+
+
+def set_block_key(text: str, name: str, key: str, value: str, change=None) -> str:
+    """*text* with *key* in its ``%name`` block: existing ones set by ``change(old)``
+    (default: *value*), else added to the first block, else a new block before the geometry."""
+    if _key_lines(text, name, key):
+        return edit_block_key(text, name, key, change or (lambda _old: value))
+    blocks = _block_lines(text, name)
+    if not blocks:
+        return insert_before_geometry(text, f"%{name}\n  {key} {value}\nend\n\n")
+    lines = text.splitlines(keepends=True)
+    first = blocks[0][0]
+    if len(blocks[0]) == 1:
+        # One-line block: "%geom MaxIter 100 end".
+        lines[first] = re.sub(rf"(%{name}\b)", rf"\1 {key} {value}", lines[first], count=1, flags=re.IGNORECASE)
+    else:
+        lines[first] = lines[first] if lines[first].endswith("\n") else lines[first] + "\n"
+        lines.insert(first + 1, f"  {key} {value}\n")
+    return "".join(lines)
 
 
 def nbo_block(keywords: str) -> str:
@@ -302,6 +411,7 @@ def compose_header(
 
 
 def _value(value) -> str:
+    """*value* as ORCA writes it in a block."""
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)
