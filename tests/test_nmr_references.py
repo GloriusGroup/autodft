@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-import typer
 from fastapi.testclient import TestClient
 
 from autodft import accounts
@@ -37,8 +36,10 @@ class TestNames:
         assert not admin_ops.is_protected("nho/default")
 
     def test_the_cli_refuses_the_name_before_touching_the_database(self):
-        with pytest.raises(typer.Exit):
-            cli._qualified_project("reference_systems", "admin")
+        from autodft.api.submission import SubmissionRefused, target_project
+
+        with pytest.raises(SubmissionRefused):
+            target_project("admin", cli.submit_request(cli.default_options(), "reference_systems"))
 
 
 @pytest.fixture()

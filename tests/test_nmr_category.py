@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 
 import pytest
-import typer
 
 from autodft import categories
 from autodft.cli import submit as cli
-from autodft.config import Settings
 from tests.test_categories import OPT_FREQ, SP
 from tests.test_categories_api import _metadata, api  # noqa: F401 - fixture
 
@@ -90,19 +88,14 @@ class TestApi:
 
 class TestCli:
     def test_nuclei_option(self):
-        flags = cli._category_options_to_flags(
-            uvvis=False, ir=False, esd=False, esd_ht=False, nmr=True, nmr_nuclei=["F"], nmr_method="dh",
-        )
-        meta = json.loads(cli._build_request_metadata(
-            project_name="nho/p", project_author="nho",
-            request_t1=False, request_ox=False, request_red=False,
-            skip_confsearch=False, request_vert_ex=True,
-            max_conformers_s0=1, max_conformers_t1=1, max_conformers_ox=1, max_conformers_red=1,
-            category_flags=flags,
-        ))
+        from autodft.api.submission import new_entrypoint
+
+        body = cli.submit_request(cli.default_options(nmr=True, nmr_nuclei="F", nmr_method="dh"), "p")
+        meta = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, OPT_FREQ, SP)).request_metadata)
         assert (meta["nmr_nuclei"], meta["nmr_method"]) == (["F"], "dh")
 
-    def test_a_radical_exits(self):
-        flags = cli._category_options_to_flags(uvvis=False, ir=False, esd=False, esd_ht=False, nmr=True)
-        with pytest.raises(typer.Exit):
-            cli._check_categories("C[CH2]", flags, OPT_FREQ, SP, Settings())
+    def test_a_radical_is_refused(self):
+        from autodft.api.submission import reject_reason
+
+        body = cli.submit_request(cli.default_options(nmr=True), "p")
+        assert reject_reason(body, "C[CH2]", (None, OPT_FREQ, SP))[0]
