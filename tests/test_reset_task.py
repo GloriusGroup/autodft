@@ -332,6 +332,18 @@ def test_force_on_the_seed_drops_all_esd_work_and_reseeds(session, esd):
     assert meta["esd_role"] == "S1"
 
 
+def test_a_compact_s1_metadata_reopens_and_unsettles(session, esd):
+    """The S1 is found by its JSON value, not by json.dumps spacing; a skipped join reopens too."""
+    s1 = esd["states"]["S1"]
+    skipped = {"esd_skipped": {"esd_isc": [esd["isc"].id]}}
+    s1.metadata_json = json.dumps({**_meta(session, s1), **skipped}, separators=(",", ":"))
+    session.add(s1)
+    session.commit()
+    _reset(esd["tasks"]["T1"][0].id, force=True)
+    meta = _meta(session, s1)
+    assert "esd_done" not in meta and "esd_skipped" not in meta
+
+
 def test_folders_outside_comp_data_are_left_alone(session, settings, opt, tmp_path):
     outside = tmp_path / "elsewhere" / "job"
     outside.mkdir(parents=True)

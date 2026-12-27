@@ -6,7 +6,7 @@ import re
 from typing import Optional
 
 from autodft.config import Settings
-from autodft.qm.orca.blocks import _keyword_lines, block_values, has_block
+from autodft.qm.orca.blocks import block_values, has_block, keyword_lines
 
 STAGES = ("confsearch", "optimization", "singlepoint")
 RESOURCE_KEYS = ("nprocs", "maxcore")
@@ -170,7 +170,7 @@ def owned_keyword(header: str, *, resources_only: bool = False) -> Optional[str]
     """A message naming the first setting-owned (or only cores/memory) keyword in *header*, or None."""
     owned_tokens, owned_blocks = ((_RESOURCE_TOKENS, _RESOURCE_BLOCKS) if resources_only
                                   else (_OWNED_TOKENS, _OWNED_BLOCKS))
-    for line in _keyword_lines(header):
+    for line in keyword_lines(header):
         for token in line.lstrip()[1:].split():
             for pattern, what in owned_tokens:
                 if re.fullmatch(pattern, token, re.IGNORECASE):

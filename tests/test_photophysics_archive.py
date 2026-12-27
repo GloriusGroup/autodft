@@ -10,8 +10,8 @@ from sqlmodel import select
 
 from autodft import accounts, categories
 from autodft.analysis import spectroscopy
-from autodft.api import admin_ops, project_jobs, routes
-from autodft.config import Settings
+from autodft.api import admin_ops, project_jobs
+from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.engine import nmr_references
 from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
@@ -24,9 +24,9 @@ from tests.test_spectroscopy_analysis import project  # noqa: F401 - fixture
 def settings(project):
     active = Settings()
     active.storage.data_path = str(project["tmp_path"])
-    routes.set_active_settings(active)
+    set_active_settings(active)
     yield active
-    routes.set_active_settings(None)
+    set_active_settings(None)
 
 
 def _archive(settings, monkeypatch):
@@ -180,7 +180,7 @@ def nmr_api(tmp_path):
     active.storage.data_path = str(tmp_path)
     reset_engine()
     init_db(active)
-    routes.set_active_settings(active)
+    set_active_settings(active)
     with get_session() as session:
         admin = accounts.get_user_by_username(session, "admin")
         key = accounts.rotate_api_key(session, admin)
@@ -189,7 +189,7 @@ def nmr_api(tmp_path):
     with TestClient(create_app(active)) as client:
         yield client, {"X-AutoDFT-API-Key": key}, tmp_path
     project_jobs.join_all(timeout=10)
-    routes.set_active_settings(None)
+    set_active_settings(None)
     reset_engine()
 
 

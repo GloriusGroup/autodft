@@ -56,7 +56,7 @@ def has_reactivity(project_name: str) -> bool:
 
 def reactivity_rows(project_name: str, all_conformers: bool = False) -> dict[str, list[dict]]:
     """``{molecular, atomic, wiberg}`` rows of every Reactivity state."""
-    from autodft.engine.state_machine import _get_job_charge_multiplicity
+    from autodft.engine.state_machine import get_job_charge_multiplicity
 
     extractor = PipelineExtractor(project_name)
     # Planned under a short session, outputs parsed with none open (see db.py).
@@ -72,7 +72,7 @@ def reactivity_rows(project_name: str, all_conformers: bool = False) -> dict[str
                     )
                 ).all()
                 for task in sorted(tasks, key=lambda t: list(SP_KINDS).index(t.task_type.value)):
-                    charge, multiplicity = _get_job_charge_multiplicity(task.task_type, state)
+                    charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
                     keys = {
                         "mol_id": mol.id, "smiles": mol.smiles, "state": state.description,
                         "state_id": state.id, "conformer": conformer.conformer_index,
@@ -99,7 +99,7 @@ def _conformers(
     """The reported conformer, or every one not excluded."""
     found = extractor.extract_state_results(session, mol, state)
     if not all_conformers:
-        picked = extractor._pick_reported_conformer(found)
+        picked = extractor.pick_reported_conformer(found)
         return [picked] if picked is not None else []
     return [c for c in found if not results.excludes(c.note)]
 

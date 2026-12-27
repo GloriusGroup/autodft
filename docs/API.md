@@ -58,7 +58,7 @@ curl -s -b cookies.txt http://localhost:8085/api/overview
 ```
 
 Lost a key, admin's included? `autodft admin rotate-key <user> --config <config>` issues a
-new one and prints it once. It is deliberately local — a shell on the
+new one and prints it once; `autodft admin list-users --config <config>` lists the accounts. It is deliberately local — a shell on the
 controller and write access to the database — rather than a second,
 weaker credential reachable over the network.
 
@@ -296,6 +296,14 @@ project a wipe has just emptied.
 
 `request_S1` is **not** exposed: the S1 state exists only as part of ESD (`request_esd`).
 
+CLI (`autodft submit submit` / `submit-batch`; the README has every flag):
+`--uvvis`, `--uvvis-nroots`, `--uvvis-tda`; `--ir`; `--nmr`, `--nmr-nuclei`,
+`--nmr-reference`, `--nmr-method`, `--nmr-dh-nprocs`, `--nmr-dh-maxcore`;
+`--esd`, `--esd-ic`, `--esd-ht`, `--esd-ht-scope`, `--esd-ht-method`,
+`--esd-temperature`, `--esd-tn-window`; `--densities`, `--no-eldens`,
+`--no-spindens`, `--density-grid`, `--eldens-file`, `--spindens-file`;
+`--nbo`, `--nbo-keywords`.
+
 **Responses:**
 
 * `200 OK` →
@@ -359,6 +367,16 @@ is a single transaction, where N single submissions are N commits and N
 rounds of lock contention with the controller. Every SMILES is validated
 first, and the database write lock is taken only for the final insert.
 
+```bash
+curl -X POST http://localhost:8085/api/submit-batch \
+     -H "Content-Type: application/json" \
+     -H "X-AutoDFT-API-Key: $AUTODFT_API_KEY" \
+     -d '{"smiles_list": ["c1ccc2[nH]ccc2c1", "CCO"],
+          "project": "heteroarenes", "priority": 1,
+          "request_t1": true, "request_ox": true, "request_red": true,
+          "skip_confsearch": true}'
+```
+
 Invalid SMILES do **not** fail the request. Each one is reported
 individually — including any entry over the 512-character bound — so the
 caller can log what was refused and keep the rest:
@@ -385,16 +403,6 @@ The config defaults and choices of the Advanced settings, for the submit
 form: `{"advanced": {confsearch, optimization, singlepoint}, "choices":
 {grid, scf_convergence, geom_convergence, ri, aux_basis, solvation},
 "imag_freq_tolerance": 0.0}`. Any signed-in account.
-
-```bash
-curl -X POST http://reaction.uni-muenster.de:60001/api/submit-batch \
-     -H "Content-Type: application/json" \
-     -H "X-AutoDFT-API-Key: $AUTODFT_API_KEY" \
-     -d '{"smiles_list": ["c1ccc2[nH]ccc2c1", "CCO"],
-          "project": "heteroarenes", "priority": 1,
-          "request_t1": true, "request_ox": true, "request_red": true,
-          "skip_confsearch": true}'
-```
 
 ---
 
@@ -465,6 +473,10 @@ COMPLETING) or `pending` (PENDING, CONFIGURING, SUBMITTING), the
 dashboard's Running and Pending. `limit` defaults to 50, at most 500.
 The body is the newest `limit` matching jobs; the `X-Total-Count`
 header says how many match in all.
+
+The CLI reads the same tables: `autodft status tasks --status --type`,
+`autodft status jobs --status --task-id`, and the global `autodft -v` /
+`--verbose` for debug logging.
 
 ---
 
@@ -600,6 +612,12 @@ each, and S0, T1, ox and red are paired only within one. Each entry carries
 `state_id` (the family's S0 state, `null` without one) and `header_ids`
 (`[confsearch, optimization, singlepoint]`); the dashboard names them on the
 card when a molecule has more than one.
+
+Signs: `ox.dG_h = G(ox) − G(S0)` and `red.dG_h = G(S0) − G(red) =
+−ΔG(S0 + e⁻ → red)`, in Eh, and for both `E_vs_sce_v = dG_h` (in eV) `−
+sce_ref`, with the usual sign of an oxidation and a reduction potential.
+`sce_ref` is the absolute SCE potential in MeCN, 4.42 V (source unverified;
+Isse & Gennaro 2010 give 4.429 V).
 
 The payload is cached per project, and rebuilt when a task, a stored job
 result (also one `backfill-results` rewrites), molecule or state metadata,
@@ -947,6 +965,9 @@ the filename stem:
 * `files` → the export tree, the dashboard's "Export Project" (below);
   `all_conformers` writes every valid conformer's folder instead of only
   the reported one per state, `keep_gbw` adds singlepoint `.gbw` files
+  (CLI: `autodft admin export-files --project owner/project --config <config>
+  [--output-dir <root>] [--all-conformers] [--keep-gbw]`, the tree going to
+  `<root>/<owner>/<project>/`, by default under `<export_data>`)
 * `xlsx`  → `<project>_state_analysis.xlsx`
 * `photophysics` → `<project>_photophysics.json` (the full UV/Vis, IR,
   NMR, ESD and NBO detail payload) plus `<project>_photophysics.xlsx`
@@ -1191,7 +1212,26 @@ The pipeline is built to fail loudly:
 * A task fails at once when its pending job is unsatisfiable
   (`unsatisfiable: <Reason>`, e.g. `PartitionConfig`), when building its
   job raised 10 consecutive times, or with `project archived` when its
-  project is archived. The README's "Failure handling" has the details.
+  project is archived.
+* A task also fails at once when a failure no retry strategy changes
+  repeats after one unchanged rerun (`<checks> again after an unchanged
+  rerun`); `Crashed`, `Stalled`, `Copy-back` and free-text reasons keep
+  rerunning. Likewise, without using an attempt, when its job can never be
+  built: missing state or geometry, an unresolvable charge, a header
+  conflict, `[orca].nbo_exe` not configured, or ESD inputs that cannot be
+  built (the `fail_reason` of a folderless job). A failed ESD Hessian copy
+  still costs one attempt.
+* Check names beside ORCA's: `NBO Results` (any singlepoint whose input
+  runs NBO, judged by its NPA summary and, with `BNDIDX`, its Wiberg
+  indices; replaces `Reactivity: NBO missing`, and an NBO-category energy
+  singlepoint now fails on it too) and `Copy-back` (`submit.cmd` could not
+  copy `output.out`/`input.xyz` back; the scratch directory is kept on the
+  node, named in the job's `slurm-*.err`).
+* An ESD molecule whose rate inputs failed or dissociated settles
+  (`esd_skipped` in the S1 state's metadata) and reopens when such an input
+  is requeued.
+
+The README's "Failure handling" has the details.
 
 To recover: fix the SMILES / header / config and resubmit. For the
 recovery CLI commands see the README.

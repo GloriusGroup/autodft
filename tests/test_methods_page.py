@@ -334,8 +334,8 @@ def _render_case(tmp_path, name: str, metadata_extra: dict, headers: dict):
         job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser(settings.orca))
         assert job.success is not False, job.fail_reason
         path = Path(job.job_path)
-        from autodft.engine.state_machine import _get_job_charge_multiplicity
-        _, mult = _get_job_charge_multiplicity(task.task_type, state)
+        from autodft.engine.state_machine import get_job_charge_multiplicity
+        _, mult = get_job_charge_multiplicity(task.task_type, state)
         return render_job_input(session, settings, task, state, mult, job=job), (
             (path / "input.inp").read_text(), (path / "submit.cmd").read_text())
 

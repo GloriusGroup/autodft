@@ -11,13 +11,13 @@ can submit to, wipe, archive or reassign.
 from __future__ import annotations
 
 import json
-import re
 from typing import Optional
 
 from sqlmodel import Session, col, select
 
 from autodft import categories
 from autodft.accounts import ADMIN_USERNAME
+from autodft.analysis import solvation
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import method_settings, stored_method_settings
@@ -69,7 +69,6 @@ _NMR_SOLVENTS = {
     "dmso": "DMSO-d6", "dimethylsulfoxide": "DMSO-d6", "methanol": "CD3OD", "meoh": "CD3OD",
     "2,2,2-trifluoroethanol": "TFE-d3", "trifluoroethanol": "TFE-d3", "tfe": "TFE-d3",
 }
-_SOLVENT_RE = re.compile(r'(?:CPCMC?|SMD)\(\s*"?([^)"]+?)"?\s*\)|SMDsolvent\s+"([^"]+)"', re.IGNORECASE)
 
 
 def reference_compounds(choice: Optional[str]) -> dict[str, str]:
@@ -79,11 +78,7 @@ def reference_compounds(choice: Optional[str]) -> dict[str, str]:
 
 def nmr_solvent(header: Optional[str]) -> Optional[str]:
     """The tabulated NMR solvent matching *header*'s implicit solvent, or None."""
-    for match in _SOLVENT_RE.finditer(header or ""):
-        name = next(group for group in match.groups() if group).strip().lower()
-        if name in _NMR_SOLVENTS:
-            return _NMR_SOLVENTS[name]
-    return None
+    return next((_NMR_SOLVENTS[name] for name in solvation.solvents(header) if name in _NMR_SOLVENTS), None)
 
 
 def reference_shift(compound: str, element: str, header: Optional[str]) -> tuple[float, Optional[str]]:
@@ -150,12 +145,12 @@ def ensure_references(
 def _reference_known(session, smiles, header_optimization, header_singlepoint, method, advanced):
     """The reference row for *smiles* at these headers, NMR *method* and *advanced*'s method
     settings: a computed ``Molecule``, else a queued ``CalculationEntrypoint``, else ``None``."""
-    from autodft.engine.entrypoint_processor import _canonicalize_smiles
+    from autodft.engine.entrypoint_processor import canonicalize_smiles
     from autodft.models import ComputationHeader, Molecule, MoleculeState
 
     molecule = session.exec(
         select(Molecule).where(
-            Molecule.smiles == _canonicalize_smiles(smiles),
+            Molecule.smiles == canonicalize_smiles(smiles),
             Molecule.project_name == REFERENCE_QUALIFIED,
         )
     ).first()

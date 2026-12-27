@@ -15,7 +15,6 @@ from rich.console import Console
 from rich.markup import escape
 
 from autodft import accounts
-from autodft.api.routes.common import set_active_settings
 from autodft.api.submission import (
     SubmissionRefused,
     SubmitRequest,
@@ -29,6 +28,7 @@ from autodft.api.submission import (
     target_project,
 )
 from autodft.cli.options import cli_settings, required_config_option
+from autodft.config import set_active_settings
 from autodft.db import get_session, init_db
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
 
@@ -93,7 +93,7 @@ def _shared_options(
     esd_ht: bool = typer.Option(
         False, "--esd-ht", help="Herzberg-Teller for fluorescence, phosphorescence and ISC channels with SOCME below 5 cm-1 (much more expensive: 3N-6 or more displaced TDDFT+SOC singlepoints per triplet sublevel; hours to days)",
     ),
-    nmr: bool = typer.Option(False, "--nmr", help="NMR shifts (1H/13C/19F) vs automatically computed TMS / CFCl3"),
+    nmr: bool = typer.Option(False, "--nmr", help="NMR shifts of the --nmr-nuclei (default H, C, F) vs automatically computed references"),
     uvvis_nroots: int = typer.Option(_default("uvvis_nroots"), "--uvvis-nroots", help="UV/Vis excited states (1-100)"),
     uvvis_tda: bool = typer.Option(_default("uvvis_tda"), "--uvvis-tda", help="Tamm-Dancoff approximation for UV/Vis"),
     nmr_nuclei: str = typer.Option(

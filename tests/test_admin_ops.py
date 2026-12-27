@@ -635,7 +635,7 @@ class TestConcurrentWipeOverHttp:
         """What the user hits: start one wipe, try a second while it runs."""
         import json
 
-        from autodft.api import routes
+        from autodft import config as autodft_config
         from autodft.api.routes.admin import WipeRequest, api_project_wipe
         from autodft.config import Settings
         from autodft.db import init_db, reset_engine
@@ -644,7 +644,7 @@ class TestConcurrentWipeOverHttp:
         settings.storage.data_path = str(tmp_path)
         reset_engine()
         init_db(settings)
-        routes.set_active_settings(settings)
+        autodft_config.set_active_settings(settings)
 
         with admin_ops.exclusive("wipe of project 'victim'"):
             response = api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
@@ -702,7 +702,8 @@ class TestReassign:
 
         from autodft import accounts, categories
         from autodft.analysis import spectroscopy
-        from autodft.api import project_jobs, routes
+        from autodft import config as autodft_config
+        from autodft.api import project_jobs
         from autodft.config import Settings
         from autodft.db import get_session, init_db, reset_engine
         from autodft.models import ProjectJob, ProjectJobKind, ProjectJobStatus
@@ -712,7 +713,7 @@ class TestReassign:
         settings.storage.data_path = str(tmp_path)
         reset_engine()
         init_db(settings)
-        routes.set_active_settings(settings)
+        autodft_config.set_active_settings(settings)
         with get_session() as session:
             nho, _ = accounts.create_user(session, "nho")
             accounts.create_user(session, "lab")
@@ -737,7 +738,7 @@ class TestReassign:
             session.commit()
         shutil.rmtree(tmp_path / "jobs")  # stands for the deleted comp_data
         yield {"settings": settings, "live": live, "export_root": settings.export_data_path.resolve()}
-        routes.set_active_settings(None)
+        autodft_config.set_active_settings(None)
         reset_engine()
 
     @staticmethod

@@ -12,8 +12,9 @@ from sqlmodel import select
 from autodft import accounts, categories, paths
 from autodft.api import project_jobs
 from autodft.api.identity import Identity
-from autodft.api.routes.common import get_active_settings
+from autodft.config import get_active_settings
 from autodft.engine import entrypoint_processor, nmr_references
+from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca.defaults import (
@@ -23,9 +24,6 @@ from autodft.qm.orca.defaults import (
 )
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
 
-# RDKit's SMILES parser overflows the C stack on longer input, and it runs inside the controller process.
-MAX_SMILES_LEN = 512
-TOO_LONG = f"SMILES too long (>{MAX_SMILES_LEN})."
 
 HEADER_SLOTS = ("confsearch", "optimization", "singlepoint")
 
@@ -124,7 +122,7 @@ class SubmitRequest(BaseModel):
     @classmethod
     def _check_project(cls, value: str) -> str:
         # It becomes a directory name and a path segment.
-        return paths.validate_project_name(value)
+        return paths.validate_qualified_project_name(value)
 
 
 class SubmitBatchRequest(SubmitRequest):
@@ -257,7 +255,7 @@ def target_project(username: str, body: SubmitRequest) -> str:
     if reserved:
         raise SubmissionRefused(reserved)
     try:
-        return accounts.qualify(username, accounts.validate_project_name(body.project))
+        return accounts.qualify(username, accounts.validate_bare_project_name(body.project))
     except ValueError as exc:
         raise SubmissionRefused(str(exc)) from None
 

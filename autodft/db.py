@@ -83,28 +83,6 @@ def init_db(settings: Settings | None = None) -> None:
     _bootstrap_accounts(engine, settings)
 
 
-def _seed_default_headers(engine) -> None:
-    """If ``computation_headers`` is empty, populate it with SEED_HEADERS."""
-    from autodft.models.header import ComputationHeader
-    from autodft.qm.orca.defaults import SEED_HEADERS
-
-    with Session(engine) as session:
-        from sqlmodel import select as _select
-        existing = session.exec(_select(ComputationHeader)).first()
-        if existing is not None:
-            return
-        for entry in SEED_HEADERS:
-            session.add(
-                ComputationHeader(
-                    header_text=entry["header_text"],
-                    description=entry["description"],
-                    kind=entry["kind"],
-                    validated=True,
-                )
-            )
-        session.commit()
-
-
 def _ensure_default_headers(engine) -> None:
     """Insert each SEED_HEADERS (kind, text) missing from the table, deleted rows included; rows are never edited."""
     from autodft.models.header import ComputationHeader

@@ -32,7 +32,7 @@ from autodft.models.user import (
     normalise_username,
     qualify,
     split_qualified,
-    validate_project_name,
+    validate_bare_project_name,
 )
 from autodft.paths import safe_subdirectory
 
@@ -174,7 +174,7 @@ def get_or_create_project(session: Session, owner: User, name: str) -> Project:
     per-user namespaces that is the natural reading, and it removes a
     whole class of accidental cross-writes.
     """
-    bare = validate_project_name(name)
+    bare = validate_bare_project_name(name)
     qualified = qualify(owner.username, bare)
     existing = get_project(session, qualified)
     if existing is not None:
@@ -394,7 +394,7 @@ def migrate_projects_to_admin(
 
     for name in names:
         try:
-            bare = validate_project_name(name)
+            bare = validate_bare_project_name(name)
         except ValueError:
             # A name that predates validation. Leave it and its rows alone
             # rather than inventing a mapping; it stays visible to admin,

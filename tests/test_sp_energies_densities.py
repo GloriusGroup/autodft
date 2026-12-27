@@ -531,7 +531,8 @@ class TestReadsHoldOffTheArchive:
     """A cube build or download that started first is waited for, not deleted under."""
 
     def test_an_archive_waits_for_a_cube_build(self, env, monkeypatch):
-        from autodft.api import project_jobs, routes
+        from autodft import config as autodft_config
+        from autodft.api import project_jobs
 
         monkeypatch.setattr(project_jobs, "sleep", lambda _: time.sleep(0.01))
         gate, calls = threading.Event(), []
@@ -550,7 +551,7 @@ class TestReadsHoldOffTheArchive:
         assert project_jobs.reads_in_flight("owner/p") == 1
 
         archive = project_jobs.start_job(owner_id=None, qualified_name="owner/p", kind=ProjectJobKind.archive,
-                                         params={}, settings=routes.get_active_settings())["id"]
+                                         params={}, settings=autodft_config.get_active_settings())["id"]
         time.sleep(0.2)
         with get_session() as session:
             assert session.get(ProjectJob, archive).status == ProjectJobStatus.running

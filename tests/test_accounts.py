@@ -21,7 +21,7 @@ from autodft.models.user import (
     normalise_username,
     qualify,
     split_qualified,
-    validate_project_name,
+    validate_bare_project_name,
 )
 
 
@@ -99,7 +99,7 @@ class TestNames:
     @pytest.mark.parametrize("bad", ["", "has/slash", "../escape", "x" * 129])
     def test_bad_project_names_are_refused(self, bad):
         with pytest.raises(ValueError):
-            validate_project_name(bad)
+            validate_bare_project_name(bad)
 
     def test_qualified_names_round_trip(self):
         qualified = qualify("MHoffmann", "screening_1")

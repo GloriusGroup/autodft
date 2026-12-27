@@ -57,7 +57,7 @@ def boltzmann_weights(
 def ranking_energies(results: list) -> list[Optional[float]]:
     """One energy scale for a conformer pool: G if any conformer has it, else
     the bare singlepoint -- never a mix (see
-    PipelineExtractor._pick_reported_conformer)."""
+    PipelineExtractor.pick_reported_conformer)."""
     if any(r.e_combined is not None for r in results):
         return [r.e_combined for r in results]
     return [r.e_singlepoint for r in results]
@@ -349,7 +349,7 @@ def frozen_dir(project_name: str, settings) -> Path:
 def _frozen_root(project_name: str, settings=None) -> Optional[Path]:
     """*project_name*'s frozen directory under *settings* (default: the active ones), or None when there isn't one."""
     if settings is None:
-        from autodft.api.routes import get_active_settings
+        from autodft.config import get_active_settings
 
         settings = get_active_settings()
     try:

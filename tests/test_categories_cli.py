@@ -8,7 +8,7 @@ from typing import Optional
 import pytest
 
 from autodft import categories
-from autodft.api.routes.common import set_active_settings
+from autodft.config import set_active_settings
 from autodft.api.submission import SubmissionRefused, check_nbo, new_entrypoint, reject_reason
 from autodft.cli import submit as cli
 from autodft.config import Settings

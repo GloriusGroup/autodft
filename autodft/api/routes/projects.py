@@ -16,12 +16,12 @@ from sqlmodel import col, func, select
 from autodft.analysis import densities, spectroscopy
 from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
+from autodft.config import get_active_settings
 from autodft.api import admin_ops, project_jobs
 from autodft.api.identity import Identity, current_identity, visible_projects
 from autodft.api.routes.common import (
     ProjectName,
     confirmation_error,
-    get_active_settings,
     may_see_project,
     project_is_archived,
 )
@@ -526,7 +526,7 @@ def api_project_state_analysis(name: ProjectName):
     the CSV/JSON exporters and this endpoint share the same energy
     extraction.
     """
-    return analyze_project(name)
+    return analyze_project(name, settings=get_active_settings())
 
 
 @router.get("/api/projects/{name}/methods")
@@ -562,7 +562,7 @@ def api_project_photophysics(name: ProjectName, molecule_id: Optional[int] = Non
     strongest band). With it: that molecule's sticks and Boltzmann weights
     (298.15 K); the dashboard broadens them.
     """
-    return spectroscopy.analyze_spectra(name, molecule_id=molecule_id)
+    return spectroscopy.analyze_spectra(name, molecule_id=molecule_id, settings=get_active_settings())
 
 
 def _status_of(task: Optional[ComputationTask]) -> Optional[str]:

@@ -12,8 +12,8 @@ from sqlmodel import select
 
 from autodft import accounts
 from autodft.analysis.photophysics_export import build_xlsx
-from autodft.api import project_jobs, routes
-from autodft.config import Settings
+from autodft.api import project_jobs
+from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.extraction.extractor import (
     ConformerResult,
@@ -379,9 +379,9 @@ def test_job_kind_values_stay_short():
 def settings(project):
     active = Settings()
     active.storage.data_path = str(project["tmp_path"])
-    routes.set_active_settings(active)
+    set_active_settings(active)
     yield active
-    routes.set_active_settings(None)
+    set_active_settings(None)
 
 
 def test_execute_writes_the_workbook_and_the_full_json(project, settings):

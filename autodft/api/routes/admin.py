@@ -17,7 +17,8 @@ from sqlmodel import col, func, select
 from autodft import accounts
 from autodft.api import admin_ops, project_jobs
 from autodft.api.identity import Identity, current_identity, require_admin, require_molecule
-from autodft.api.routes.common import ProjectName, confirmation_error, get_active_settings
+from autodft.api.routes.common import ProjectName, confirmation_error
+from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole

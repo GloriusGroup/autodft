@@ -95,7 +95,7 @@ def is_nmr_dh(text: str) -> bool:
 
 def nmr_dh_header(header: str, nprocs: int, maxcore: int) -> str:
     """The double-hybrid NMR route with *header*'s solvation, on its own cores and memory."""
-    solvent = [token for line in _keyword_lines(header)
+    solvent = [token for line in keyword_lines(header)
                for token in line.lstrip()[1:].split() if _SOLVENT_TOKEN_RE.fullmatch(token)]
     rest = "\n".join(line.partition("#")[0] for line in header.splitlines()
                      if not line.lstrip().startswith("!"))
@@ -117,7 +117,7 @@ def _on_keyword_lines(header: str, change) -> str:
 
 def with_tight_opt(header: str) -> str:
     """*header* with a plain ``Opt`` made ``TightOpt``, unless it sets an opt level already."""
-    if any(_OPT_LEVEL_RE.search(line) for line in _keyword_lines(header)):
+    if any(_OPT_LEVEL_RE.search(line) for line in keyword_lines(header)):
         return header
     return _on_keyword_lines(header, lambda body: _OPT_RE.sub("TightOpt", body))
 
@@ -130,12 +130,12 @@ def singlepoint_of(header: str) -> str:
 def rate_header(header: str) -> str:
     """*header* for an ESD rate job: DEFGRID2 and no KeepDens (written per displacement)."""
     header = _on_keyword_lines(header, lambda body: _KEEPDENS_RE.sub("", body))
-    if any(_GRID_RE.search(line) for line in _keyword_lines(header)):
+    if any(_GRID_RE.search(line) for line in keyword_lines(header)):
         return _on_keyword_lines(header, lambda body: _GRID_RE.sub("DEFGRID2", body))
     return with_keyword(header, "DEFGRID2")
 
 
-def _keyword_lines(header: str) -> list[str]:
+def keyword_lines(header: str) -> list[str]:
     """The ``!`` lines of *header*, without their comments."""
     return [line.partition("#")[0] for line in header.splitlines() if line.lstrip().startswith("!")]
 

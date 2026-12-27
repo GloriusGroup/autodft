@@ -13,7 +13,7 @@ import pytest
 
 from autodft.api.auth import issue_token, verify_token
 from autodft.config import Settings
-from autodft.paths import InvalidProjectName, safe_subdirectory, validate_project_name
+from autodft.paths import InvalidProjectName, safe_subdirectory, validate_qualified_project_name
 
 
 class TestProjectNameValidation:
@@ -27,7 +27,7 @@ class TestProjectNameValidation:
     )
     def test_rejects_dangerous_names(self, name):
         with pytest.raises(InvalidProjectName):
-            validate_project_name(name)
+            validate_qualified_project_name(name)
 
     @pytest.mark.parametrize(
         "name",
@@ -37,7 +37,7 @@ class TestProjectNameValidation:
          "admin/phenols", "nhoelter/Project.2024"],
     )
     def test_accepts_real_names(self, name):
-        assert validate_project_name(name) == name
+        assert validate_qualified_project_name(name) == name
 
     def test_safe_subdirectory_contains_the_path(self, tmp_path):
         root = tmp_path / "export_data"
@@ -59,12 +59,12 @@ class TestDestructiveRoutesRejectTraversal:
 
     @pytest.fixture()
     def wired(self, tmp_path, monkeypatch):
-        from autodft.api import routes
+        from autodft import config as autodft_config
 
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         settings.ensure_directories()
-        routes.set_active_settings(settings)
+        autodft_config.set_active_settings(settings)
         # A canary exactly where `..` would land.
         (tmp_path / "CANARY").write_text("must survive")
         return settings, tmp_path

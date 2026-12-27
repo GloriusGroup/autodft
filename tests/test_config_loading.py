@@ -96,3 +96,11 @@ def test_env_overrides_still_apply(tmp_path, monkeypatch):
     assert settings.api.port == 9001
     assert settings.data_path == (tmp_path / "env").resolve()
     assert (settings.orca.nbo_exe, settings.security.session_secret) == ("/opt/nbo", "12345")
+
+
+def test_unregistered_settings_fall_back_with_a_warning(monkeypatch, caplog):
+    monkeypatch.setattr(autodft.config, "_active_settings", None)
+    with caplog.at_level("WARNING", logger="autodft.config"):
+        settings = autodft.config.get_active_settings()
+    assert "No active settings registered" in caplog.text
+    assert autodft.config.get_active_settings() is settings

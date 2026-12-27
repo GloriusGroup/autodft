@@ -322,7 +322,6 @@ def export(
     all_conformers: bool = typer.Option(False, "--all-conformers", help="Include all conformers (not just primary)"),
 ) -> None:
     """Export energy summary for a project (reads ORCA output files)."""
-    from autodft.api.routes import set_active_settings
     from autodft.extraction.extractor import PipelineExtractor
 
     if format not in ("csv", "json"):
@@ -331,7 +330,6 @@ def export(
     settings = cli_settings(config)
     settings.ensure_directories()
     get_engine(settings)  # bind the session to --config before the first query
-    set_active_settings(settings)  # frozen payloads are looked up under its export root
     _refuse_while_a_job_runs(project)
 
     # The archive's kept CSV/JSON is the only copy; a re-export must not replace it.
@@ -351,7 +349,7 @@ def export(
         out_dir.mkdir(parents=True, exist_ok=True)
         output = out_dir / f"{project_file_stem(project)}.{format}"
 
-    extractor = PipelineExtractor(project)
+    extractor = PipelineExtractor(project, settings)
 
     write = extractor.export_summary_csv if format == "csv" else extractor.export_summary_json
     if not write(output, all_conformers=all_conformers):
@@ -377,17 +375,15 @@ def export_files(
     keep_gbw: bool = typer.Option(False, "--keep-gbw", help="Copy singlepoint .gbw files"),
 ) -> None:
     """Write the export tree ("Export Project"): summary files and molecules/<id>/, replacing a previous one."""
-    from autodft.api.routes import set_active_settings
     from autodft.extraction.extractor import PipelineExtractor
 
     settings = cli_settings(config)
     settings.ensure_directories()
     get_engine(settings)  # bind the session to --config before the first query
-    set_active_settings(settings)  # frozen payloads are looked up under its export root
     _refuse_while_a_job_runs(project)
 
     try:
-        summary = PipelineExtractor(project).export_tree(
+        summary = PipelineExtractor(project, settings).export_tree(
             output_dir or settings.export_data_path, all_conformers=all_conformers, keep_gbw=keep_gbw,
         )
     except ValueError as exc:

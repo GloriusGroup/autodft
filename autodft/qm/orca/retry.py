@@ -54,6 +54,8 @@ MP2_RESPONSE_MAX_MAXCORE_MB: int = 16000
 MAX_JOB_MEM_MB: int = 400000
 # A SLURM OUT_OF_MEMORY retry grows --mem's share above slurm_mem(ranks, %maxcore) by this, compounding.
 OOM_MEM_MARGIN: float = 1.25
+# A memory retry whose %maxcore is already at the target, or that knows no shortfall, multiplies it by this.
+MEMORY_GROWTH: float = 1.5
 # NBO7 runs in its own 1024 MB unless the keylist says otherwise; 6 GB fixed a 107-atom def2-QZVPD job.
 NBO_RETRY_MEMORY_GB: int = 6
 
@@ -149,6 +151,10 @@ class RetryStrategy(ABC):
         """
         ...
 
+    def describe(self) -> str:
+        """When this strategy applies and what it changes, for the Methods page."""
+        return (type(self).__doc__ or "").strip().splitlines()[0]
+
 
 # ---------------------------------------------------------------------------
 # Concrete strategies
@@ -232,6 +238,14 @@ class IncreaseResources(RetryStrategy):
             return False
         return "Termination" in failure.checks or self.is_memory_failure(failure)
 
+    def describe(self) -> str:
+        return (
+            f"abnormal termination or timeout: at least {self.nprocs} cores and {self.time_limit}; a memory failure "
+            f"instead keeps the job's cores and time, %maxcore up to {min(self.mem_per_core, MAX_MAXCORE_MB)} MB, "
+            f"or {MEMORY_GROWTH}x its own if already as high; never fewer cores or less memory; each SLURM OOM adds "
+            f"{round((OOM_MEM_MARGIN - 1) * 100)} % to --mem, compounding; --mem capped at "
+            f"{self.max_mem_per_job_mb or MAX_JOB_MEM_MB} MB")
+
     def _targets(self, base_maxcore: int, original_nprocs: int, memory_failure: bool) -> tuple[int, int]:
         """(%maxcore, ranks) of the retry within the job ceiling, never below the job's own."""
         ceiling = self.max_mem_per_job_mb or MAX_JOB_MEM_MB
@@ -240,7 +254,7 @@ class IncreaseResources(RetryStrategy):
             # To mem_per_core (bounded by MAX_MAXCORE_MB) if that is more, else x1.5.
             escalated = min(self.mem_per_core, MAX_MAXCORE_MB)
             if escalated <= base_maxcore:
-                escalated = math.ceil(base_maxcore * 1.5 / 500) * 500
+                escalated = math.ceil(base_maxcore * MEMORY_GROWTH / 500) * 500
             escalated = min(escalated, ceiling // original_nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
             target_maxcore = max(base_maxcore, escalated)
         # More ranks don't relieve a per-rank shortage; past the ceiling fewer ranks, not less memory each.
@@ -316,6 +330,9 @@ class IncreaseMaxIter(RetryStrategy):
         """The optimisation ran out of cycles."""
         return "Optimization Convergence" in failure.checks
 
+    def describe(self) -> str:
+        return f"optimisation not converged: %geom MaxIter raised to at least {self.max_iter}, never lowered"
+
     def modify(
         self,
         input_content: str,
@@ -356,6 +373,9 @@ class TightenConvergence(RetryStrategy):
         """A mode below the state's imaginary-frequency tolerance."""
         return "Imaginary Frequencies" in failure.checks
 
+    def describe(self) -> str:
+        return "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened"
+
     def modify(
         self,
         input_content: str,
@@ -389,12 +409,18 @@ class PerturbImaginaryMode(RetryStrategy):
     embedded ``*xyz`` block containing the perturbed coordinates.
     """
 
+    FROM_ATTEMPT = 3
+
     def __init__(self, displacement: float = DEFAULT_DISPLACEMENT):
         self.displacement = displacement
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """A third attempt after imaginary modes."""
-        return failure.attempt >= 3 and "Imaginary Frequencies" in failure.checks
+        return failure.attempt >= self.FROM_ATTEMPT and "Imaginary Frequencies" in failure.checks
+
+    def describe(self) -> str:
+        return (f"imaginary frequencies from attempt {self.FROM_ATTEMPT} on: the last attempt's final geometry "
+                f"displaced {self.displacement} A along its lowest mode")
 
     def modify(
         self,
@@ -489,6 +515,7 @@ class RecoverSinglepointSCF(RetryStrategy):
 
     _MARKER = "# autodft: SCF recovery"
     _MAX_ITER = 500
+    _RELAX_FROM_ATTEMPT = 3
 
     def _is_scf_failure(self, failure: FailureInfo) -> bool:
         if "SCF Convergence" in failure.checks:
@@ -499,6 +526,10 @@ class RecoverSinglepointSCF(RetryStrategy):
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """A singlepoint whose SCF failed."""
         return task_type.startswith("singlepoint") and self._is_scf_failure(failure)
+
+    def describe(self) -> str:
+        return (f"singlepoint SCF failure: MaxIter of at least {self._MAX_ITER} (the header's own if larger) and a "
+                f"level shift; from attempt {self._RELAX_FROM_ATTEMPT} also Normal SCF and SlowConv")
 
     def modify(
         self,
@@ -511,7 +542,7 @@ class RecoverSinglepointSCF(RetryStrategy):
         if self._MARKER in input_content:
             return input_content, submit_content
 
-        relax = failure.attempt >= 3
+        relax = failure.attempt >= self._RELAX_FROM_ATTEMPT
         shift = 0.3 if relax else 0.2
         # Never below the header's own MaxIter: the recovery block comes after it.
         own = [int(v) for v in blocks.block_values(input_content, "scf", "MaxIter") if v.isdigit()]
@@ -546,10 +577,14 @@ class RaiseOverlapThreshold(RetryStrategy):
     """
 
     _MARKER = "# autodft: overlap threshold"
+    _STHRESH = "1e-6"
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """The grid-integrated electron count was off an integer."""
         return ELECTRON_COUNT in failure.checks
+
+    def describe(self) -> str:
+        return f"electron count off an integer (opt-in per state): %scf Sthresh {self._STHRESH}"
 
     def modify(
         self,
@@ -560,7 +595,7 @@ class RaiseOverlapThreshold(RetryStrategy):
         """Add the ``Sthresh`` block once."""
         if self._MARKER in input_content:
             return input_content, submit_content
-        block = f"{self._MARKER}\n%scf\n  Sthresh 1e-6\nend\n"
+        block = f"{self._MARKER}\n%scf\n  Sthresh {self._STHRESH}\nend\n"
         return blocks.insert_before_geometry(input_content, block), submit_content
 
 
@@ -576,6 +611,11 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
         """The MP2 response lacked memory per rank."""
         return MP2_RESPONSE_MEMORY in failure.checks
 
+    def describe(self) -> str:
+        return (f"NMR MP2 response short of memory: %maxcore raised by what it lacked ({MEMORY_GROWTH}x without "
+                f"a number); --mem keeps the previous job's margin, {round((OOM_MEM_MARGIN - 1) * 100)} % more "
+                f"after a SLURM OOM")
+
     def modify(
         self,
         input_content: str,
@@ -586,7 +626,7 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
         current = resources.maxcore(input_content)
         base = current if current is not None else failure.default_maxcore
         short = mp2_response_memory_short(Path(failure.previous_job_path)) if failure.previous_job_path else None
-        wanted = base + short / MP2_RESPONSE_USABLE if short is not None else base * 1.5
+        wanted = base + short / MP2_RESPONSE_USABLE if short is not None else base * MEMORY_GROWTH
         nprocs = resources.ntasks(submit_content) or 1
         margin = _mem_margin(submit_content, base, nprocs, failure)
         cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, MAX_JOB_MEM_MB // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
@@ -618,6 +658,10 @@ class IncreaseNBOMemory(RetryStrategy):
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """NBO printed no NPA summary (or no Wiberg indices it was asked for)."""
         return NBO_RESULTS in failure.checks
+
+    def describe(self) -> str:
+        return (f"NBO printed no NPA summary (or no Wiberg indices it asked for): MEMORY={NBO_RETRY_MEMORY_GB}gb "
+                f"in the %nbo keylist, then twice the last, within half the job's --mem")
 
     def modify(
         self,

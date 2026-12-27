@@ -249,10 +249,10 @@ def test_dele_never_reads_minus_zero(value, text):
 
 
 def test_the_slurm_request_follows_the_header_not_the_fc_jobs(data):
-    from autodft.engine.state_machine import _parse_resources_from_header
+    from autodft.engine.state_machine import parse_resources_from_header
 
     header = "!B3LYP def2-SVP\n%maxcore 1500\n%pal nprocs 4 end\n"
     text, _ = esd_inputs.build("esd_isc", data, HT, header, 0)
-    assert _parse_resources_from_header(text) == (4, 1500)
+    assert parse_resources_from_header(text) == (4, 1500)
     text, _ = esd_inputs.build("esd_isc", data, HT, SP, 0)
-    assert _parse_resources_from_header(text) == (4, None)  # the stage default, not 2000
+    assert parse_resources_from_header(text) == (4, None)  # the stage default, not 2000

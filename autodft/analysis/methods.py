@@ -15,14 +15,14 @@ from autodft import categories
 from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
 from autodft.engine.state_machine import (
-    _esd_role, _get_job_charge_multiplicity, _parse_resources_from_header, render_job_input,
+    esd_role, get_job_charge_multiplicity, parse_resources_from_header, render_job_input,
 )
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
-from autodft.qm.orca.blocks import _keyword_lines, is_tight_optimization, with_tight_opt
+from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
-from autodft.qm.orca.retry import MAX_JOB_MEM_MB, MAX_MAXCORE_MB, build_strategies
+from autodft.qm.orca.retry import build_strategies
 
 # Documented ORCA defaults; the others say "ORCA default" without a value.
 _ORCA_DEFAULTS = {"grid": "DEFGRID2", "geom_convergence": "Normal"}
@@ -33,25 +33,6 @@ _VERSION_BYTES = 65536
 _PIPELINE_STAGES = ("confsearch", "optimization", "singlepoint", "excited_optimization", "esd", "esd_tddft",
                     "nmr_dh")
 _TYPE_ORDER = {t: i for i, t in enumerate(TaskType)}
-_RETRY_EFFECTS = {
-    "IncreaseResources": lambda s: (
-        f"abnormal termination or timeout: at least {s.nprocs} cores and {s.time_limit}; a memory failure "
-        f"instead keeps the job's cores and time, %maxcore up to {min(s.mem_per_core, MAX_MAXCORE_MB)} MB, "
-        f"or 1.5x its own if already as high; never fewer cores or less memory; each SLURM OOM adds 25 % "
-        f"to --mem, compounding; --mem capped at {s.max_mem_per_job_mb or MAX_JOB_MEM_MB} MB"),
-    "IncreaseMaxIter": lambda s: f"optimisation not converged: %geom MaxIter {s.max_iter}",
-    "TightenConvergence": lambda s: "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened",
-    "PerturbImaginaryMode": lambda s: (
-        f"imaginary frequencies from attempt 3 on: the last attempt's final geometry displaced "
-        f"{s.displacement} A along its lowest mode"),
-    "RecoverSinglepointSCF": lambda s: (
-        "singlepoint SCF failure: MaxIter 500 and a level shift; from attempt 3 also Normal SCF and SlowConv"),
-    "RaiseOverlapThreshold": lambda s: (
-        "electron count off an integer (opt-in per state): %scf Sthresh 1e-6"),
-    "IncreaseMP2ResponseMemory": lambda s: (
-        "NMR MP2 response short of memory: %maxcore raised by what it lacked (1.5x without a number); "
-        "--mem keeps the previous job's margin, 25 % more after a SLURM OOM"),
-}
 
 
 def _row(value, source: str) -> dict:
@@ -70,7 +51,7 @@ def _block_convergence(text: str, block: str) -> Optional[str]:
 
 def describe(header_text: str, stage: str) -> dict:
     """*header_text*'s setting per Advanced key of *stage*, found in the text or the ORCA default."""
-    tokens = [t for line in _keyword_lines(header_text) for t in line.lstrip()[1:].split()]
+    tokens = [t for line in keyword_lines(header_text) for t in line.lstrip()[1:].split()]
     masked = "\n".join(line.partition("#")[0] for line in header_text.splitlines())
     found: dict = {}
     for token in tokens:
@@ -101,7 +82,7 @@ def describe(header_text: str, stage: str) -> dict:
         solvent = re.search(r"\bSMDsolvent\s+\"([^\"]+)\"", cpcm.group(1), re.IGNORECASE)
         if solvent:
             found["solvent"] = solvent.group(1)
-    nprocs, maxcore = _parse_resources_from_header(header_text)
+    nprocs, maxcore = parse_resources_from_header(header_text)
     found.update({k: v for k, v in (("nprocs", nprocs), ("maxcore", maxcore)) if v is not None})
     return {key: _row(found[key], "header") if key in found else _default(key) for key in STAGE_KEYS[stage]}
 
@@ -201,10 +182,10 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     """One input per (task type, job charge and multiplicity, ESD role) present among *states*."""
     picks: dict[tuple, dict] = {}
     for state in states:
-        role = _esd_role(state)
+        role = esd_role(state)
         for task_type, task_id in newest.get(state.id, {}).items():
             try:
-                charge, multiplicity = _get_job_charge_multiplicity(task_type, state)
+                charge, multiplicity = get_job_charge_multiplicity(task_type, state)
             except ValueError:
                 charge, multiplicity = state.charge, state.multiplicity
             pick = picks.setdefault((task_type, multiplicity, charge, role),
@@ -252,11 +233,7 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
         stage = getattr(settings.pipeline, name)
         stages[name] = {"time_limit": stage.time_limit, "default_nprocs": stage.default_nprocs,
                         "default_mem_per_core": stage.default_mem_per_core}
-    retry = {}
-    for strategy in build_strategies(settings):
-        name = type(strategy).__name__
-        effect = _RETRY_EFFECTS.get(name)
-        retry[name] = effect(strategy) if effect else (type(strategy).__doc__ or "").strip().splitlines()[0]
+    retry = {type(strategy).__name__: strategy.describe() for strategy in build_strategies(settings)}
     return {
         "max_attempts": settings.pipeline.max_attempts,
         "retry": retry,

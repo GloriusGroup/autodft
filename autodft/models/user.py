@@ -83,7 +83,7 @@ def normalise_username(raw: str) -> str:
     return candidate
 
 
-def validate_project_name(raw: str) -> str:
+def validate_bare_project_name(raw: str) -> str:
     """Check a *bare* project name (no owner prefix).
 
     Raises:
@@ -101,7 +101,7 @@ def validate_project_name(raw: str) -> str:
 
 def qualify(username: str, project: str) -> str:
     """Build the stored project identifier, ``owner/project``."""
-    return f"{normalise_username(username)}/{validate_project_name(project)}"
+    return f"{normalise_username(username)}/{validate_bare_project_name(project)}"
 
 
 def split_qualified(qualified: str) -> tuple[str, str]:

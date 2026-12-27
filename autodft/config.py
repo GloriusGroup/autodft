@@ -460,3 +460,22 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
 def load_cli_settings(config_path: str | Path | None) -> Settings:
     """load_settings for a CLI command's --config; None means REPO_CONFIG."""
     return load_settings(REPO_CONFIG if config_path is None else config_path)
+
+
+# The settings of the running controller or CLI command; set once at startup.
+_active_settings: Optional[Settings] = None
+
+
+def set_active_settings(settings: Optional[Settings]) -> None:
+    global _active_settings
+    _active_settings = settings
+
+
+def get_active_settings() -> Settings:
+    """The registered settings; with none registered, default.toml with a warning."""
+    global _active_settings
+    if _active_settings is None:
+        _active_settings = load_settings()
+        logger.warning("No active settings registered; using default.toml (data_path %s)",
+                       _active_settings.data_path)
+    return _active_settings
