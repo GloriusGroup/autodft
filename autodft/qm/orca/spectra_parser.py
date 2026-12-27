@@ -23,8 +23,30 @@ _ABS_ROW_6 = re.compile(
 )
 # ORCA 5: "   3   48573.5    205.9   0.240844161 ..."
 _ABS_ROW_5 = re.compile(r"^\s*(\d+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([-\d.eE+]+)\s")
+_IR_TITLE = "IR SPECTRUM"
 # "  6:    245.98   0.000004    0.02  0.000005  ( ... )"
 _IR_ROW = re.compile(r"^\s*(\d+):\s+(-?[\d.]+)\s+[-\d.eE+]+\s+([-\d.eE+]+)\s")
+
+
+def last_float(pattern: re.Pattern, content: str) -> Optional[float]:
+    """The first group of *pattern*'s last match in *content*, as a float; None without a match."""
+    found = pattern.findall(content)
+    return float(found[-1]) if found else None
+
+
+def _after_title(content: str, title: str, last: bool = True) -> Optional[list[str]]:
+    """The lines after the last (or first) line that is exactly *title*; None when there is none."""
+    lines = content.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == title]
+    if not starts:
+        return None
+    return lines[(starts[-1] if last else starts[0]) + 1:]
+
+
+def _atom_count_agrees(content: str, rows: list) -> list:
+    """*rows*, or ``[]`` when ORCA's printed atom count says some are missing."""
+    count = _ATOM_COUNT_RE.search(content)
+    return [] if count is not None and len(rows) != int(count.group(1)) else rows
 
 
 @dataclass(frozen=True)
@@ -45,14 +67,13 @@ class IRMode:
 
 def parse_absorption(content: str) -> list[Transition]:
     """Transitions from the first plain electric-dipole absorption table."""
-    lines = content.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == _ABS_TITLE), None)
-    if start is None:
+    table = _after_title(content, _ABS_TITLE, last=False)
+    if table is None:
         return []
 
     rows: list[Transition] = []
     seen_row = False
-    for line in lines[start + 1:]:
+    for line in table:
         match6 = _ABS_ROW_6.match(line)
         if match6:
             seen_row = True
@@ -73,13 +94,8 @@ def parse_absorption(content: str) -> list[Transition]:
 
 def parse_ir(content: str) -> list[IRMode]:
     """Modes from the last IR SPECTRUM table."""
-    lines = content.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.strip() == "IR SPECTRUM"]
-    if not starts:
-        return []
-
     modes: list[IRMode] = []
-    for line in lines[starts[-1] + 1:]:
+    for line in _after_title(content, _IR_TITLE) or []:
         match = _IR_ROW.match(line)
         if match:
             modes.append(IRMode(int(match.group(1)), float(match.group(2)), float(match.group(3))))
@@ -108,13 +124,8 @@ def parse_shieldings(content: str) -> list[Shielding]:
     Double hybrids print three -- SCF, unrelaxed and relaxed MP2 -- and the
     last is the final result.
     """
-    lines = content.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.strip() == _SHIELDING_TITLE]
-    if not starts:
-        return []
-
     rows: list[Shielding] = []
-    for line in lines[starts[-1] + 1:]:
+    for line in _after_title(content, _SHIELDING_TITLE) or []:
         match = _SHIELDING_ROW.match(line)
         if match:
             rows.append(Shielding(
@@ -191,13 +202,12 @@ def parse_natural_charges(content: str) -> list[NaturalCharge]:
     printed and disagrees with what was parsed, ``[]`` is returned instead
     of a silently truncated list.
     """
-    lines = content.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == _NPA_TITLE), None)
-    if start is None:
+    table = _after_title(content, _NPA_TITLE, last=False)
+    if table is None:
         return []
 
     rows: list[NaturalCharge] = []
-    for line in lines[start + 1:]:
+    for line in table:
         if line.strip().startswith("===="):
             break
         match = _NPA_ROW.match(line)
@@ -206,10 +216,7 @@ def parse_natural_charges(content: str) -> list[NaturalCharge]:
             rows.append(NaturalCharge(
                 int(atom_no) - 1, element, float(charge), float(spin) if spin is not None else None,
             ))
-    count_match = _ATOM_COUNT_RE.search(content)
-    if count_match is not None and len(rows) != int(count_match.group(1)):
-        return []
-    return rows
+    return _atom_count_agrees(content, rows)
 
 
 _HIRSHFELD_TITLE = "HIRSHFELD ANALYSIS"
@@ -252,13 +259,12 @@ class AtomCharge:
 
 def parse_hirshfeld(content: str) -> list[AtomCharge]:
     """Atoms from the last Hirshfeld table; ``[]`` when ORCA's atom count disagrees."""
-    lines = content.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.strip() == _HIRSHFELD_TITLE]
-    if not starts:
+    table = _after_title(content, _HIRSHFELD_TITLE)
+    if table is None:
         return []
 
     rows: list[AtomCharge] = []
-    for line in lines[starts[-1] + 1:]:
+    for line in table:
         if line.strip().startswith("TOTAL"):
             break
         match = _HIRSHFELD_ROW.match(line)
@@ -266,22 +272,19 @@ def parse_hirshfeld(content: str) -> list[AtomCharge]:
             rows.append(AtomCharge(
                 int(match.group(1)), match.group(2), float(match.group(3)), float(match.group(4)),
             ))
-    count_match = _ATOM_COUNT_RE.search(content)
-    if count_match is not None and len(rows) != int(count_match.group(1)):
-        return []
-    return rows
+    return _atom_count_agrees(content, rows)
 
 
 def parse_polarizability(content: str) -> Optional[dict]:
     """The last static dipole polarizability (a.u.): ``isotropic`` and the 3x3 ``tensor`` (None if cut short)."""
-    found = _POLAR_ISO_RE.findall(content)
-    if not found:
+    isotropic = last_float(_POLAR_ISO_RE, content)
+    if isotropic is None:
         return None
     start = content.rfind(_POLAR_TITLE)
     match = _POLAR_TENSOR_RE.search(content, start) if start >= 0 else None
     values = [float(v) for v in match.groups()] if match else None
     tensor = [values[0:3], values[3:6], values[6:9]] if values else None
-    return {"isotropic": float(found[-1]), "tensor": tensor}
+    return {"isotropic": isotropic, "tensor": tensor}
 
 
 def parse_quadrupole(content: str) -> Optional[dict]:
@@ -309,14 +312,13 @@ def parse_wiberg(content: str) -> Optional[list[tuple[int, int, float]]]:
     Reads the first NAO-basis matrix -- the total density's; open shell
     prints alpha and beta matrices after it.
     """
-    lines = content.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == _WIBERG_TITLE), None)
-    if start is None:
+    table = _after_title(content, _WIBERG_TITLE, last=False)
+    if table is None:
         return None
 
     pairs: list[tuple[int, int, float]] = []
     columns: list[int] = []
-    for line in lines[start + 1:]:
+    for line in table:
         header = _WIBERG_COLS.match(line)
         if header:
             columns = [int(c) for c in header.group(1).split()]
@@ -338,10 +340,8 @@ def parse_stability(content: str) -> Optional[dict]:
     verdicts = _STABLE_RE.findall(content)
     if not verdicts:
         return None
-    lines = content.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.strip() == _STAB_EIGEN_TITLE]
     eigenvalues: list[float] = []
-    for line in lines[starts[-1] + 1:] if starts else []:
+    for line in _after_title(content, _STAB_EIGEN_TITLE) or []:
         match = _STAB_EIGEN_ROW.match(line)
         if not match:
             break
@@ -354,5 +354,4 @@ def parse_stability(content: str) -> Optional[dict]:
 
 def parse_s2(content: str) -> Optional[float]:
     """The last <S**2>; ORCA prints it for open shell only."""
-    found = _S2_RE.findall(content)
-    return float(found[-1]) if found else None
+    return last_float(_S2_RE, content)
