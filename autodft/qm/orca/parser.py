@@ -319,9 +319,14 @@ class OrcaParser:
         conformer_energies: Optional[list[float]] = None
         conformer_degeneracies: Optional[list[int]] = None
         if task_type == "confsearch":
-            conformers = self.extract_conformer_ensemble(job_path, content)
-            conformer_energies = self.extract_conformer_ensemble_energies(content)
-            conformer_degeneracies = self.extract_conformer_ensemble_degeneracies(content)
+            rows = self._kept_rows(content)
+            if rows is None:
+                logger.warning("No conformers found in the output file.")
+            else:
+                # One filtered table, so geometries, energies and degeneracies stay index-aligned.
+                conformers = self.extract_conformer_ensemble(job_path, rows)
+                conformer_energies = [row[2] for row in rows]
+                conformer_degeneracies = [row[3] for row in rows]
 
         return QMResult(
             success=success,
@@ -600,81 +605,24 @@ class OrcaParser:
     # ------------------------------------------------------------------
 
     @classmethod
-    def extract_conformer_ensemble(
-        cls,
-        job_path: Path,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[str]]:
-        """Extract conformers from a GOAT-type calculation.
-
-        Parses the ``# Final ensemble info #`` table in the output and
-        reads the corresponding structures from
-        ``input.finalensemble.xyz``.
-
-        Args:
-            job_path: Directory containing the output files.
-            content: Full text of ``output.out``.
-            max_conformers: Upper limit on returned conformers.
-
-        Returns:
-            List of XYZ-format strings, or ``None`` if no ensemble data
-            was found.
-        """
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            logger.warning("No conformers found in the output file.")
+    def _kept_rows(cls, content: str, max_conformers: int = MAX_CONFORMERS) -> Optional[list[list]]:
+        """Energy-sorted table rows above :data:`MIN_CONFORMER_PERCENT`, at most *max_conformers*; None: no table."""
+        table = cls._parse_ensemble_table(content)
+        if not table:
             return None
+        return [row for row in table if row[1] > MIN_CONFORMER_PERCENT][:max_conformers]
 
-        used = [c[0] for c in cls._kept(contributions, max_conformers)]
-
+    @classmethod
+    def extract_conformer_ensemble(cls, job_path: Path, rows: list[list]) -> list[str]:
+        """The XYZ blocks of *rows* (from :meth:`_kept_rows`) read from ``input.finalensemble.xyz``."""
         ensemble_file = job_path / "input.finalensemble.xyz"
-        conformers: list[str] = []
-        for conf_index in used:
-            conformers.append(
-                cls._get_conformer_from_ensemble(ensemble_file, conf_index)
-            )
-        return conformers
-
-    @classmethod
-    def extract_conformer_ensemble_energies(
-        cls,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[float]]:
-        """Per-conformer energies matching :meth:`extract_conformer_ensemble`.
-
-        Same table, same sort and same >0.1 % contribution filter, so the
-        returned list is index-aligned with the conformer XYZ blocks.
-        """
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            return None
-        return [c[2] for c in cls._kept(contributions, max_conformers)]
-
-    @classmethod
-    def extract_conformer_ensemble_degeneracies(
-        cls,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[Optional[int]]]:
-        """GOAT's per-conformer degeneracy (``Degen.``), index-aligned like the energies."""
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            return None
-        return [c[3] for c in cls._kept(contributions, max_conformers)]
-
-    @staticmethod
-    def _kept(contributions: list[list], max_conformers: int) -> list[list]:
-        """The energy-sorted table rows above :data:`MIN_CONFORMER_PERCENT`, at most *max_conformers*."""
-        return [c for c in contributions if c[1] > MIN_CONFORMER_PERCENT][:max_conformers]
+        return [cls._get_conformer_from_ensemble(ensemble_file, row[0]) for row in rows]
 
     @staticmethod
     def _parse_ensemble_table(content: str) -> list[list]:
         """Parse the ``# Final ensemble info #`` table into [index, %total, energy, degeneracy].
 
-        Sorted by energy ascending. Shared by the geometry and energy
-        extractors so the two can never drift out of alignment.
+        Sorted by energy ascending.
         """
         contributions: list[list] = []
         lines = iter(content.splitlines())

@@ -242,7 +242,7 @@ class TestConformerEnsemble:
         ensemble_file.write_text("\n".join(lines) + "\n")
 
         conformers = OrcaParser.extract_conformer_ensemble(
-            tmp_path, CONFORMER_ENSEMBLE_OUTPUT, max_conformers=20
+            tmp_path, OrcaParser._kept_rows(CONFORMER_ENSEMBLE_OUTPUT, max_conformers=20)
         )
 
         assert conformers is not None
@@ -250,10 +250,7 @@ class TestConformerEnsemble:
         assert len(conformers) == 3
 
     def test_no_ensemble_data(self, tmp_path: Path):
-        conformers = OrcaParser.extract_conformer_ensemble(
-            tmp_path, "no ensemble info", max_conformers=20
-        )
-        assert conformers is None
+        assert OrcaParser._kept_rows("no ensemble info", max_conformers=20) is None
 
     def test_max_conformers_limit(self, tmp_path: Path):
         """Ensure max_conformers caps the result count."""
@@ -271,7 +268,7 @@ class TestConformerEnsemble:
         ensemble_file.write_text("\n".join(lines) + "\n")
 
         conformers = OrcaParser.extract_conformer_ensemble(
-            tmp_path, CONFORMER_ENSEMBLE_OUTPUT, max_conformers=2
+            tmp_path, OrcaParser._kept_rows(CONFORMER_ENSEMBLE_OUTPUT, max_conformers=2)
         )
 
         assert conformers is not None
