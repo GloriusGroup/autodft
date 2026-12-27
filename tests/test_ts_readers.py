@@ -118,7 +118,17 @@ def _export_files(env) -> dict:
     settings = env["settings"]
     PipelineExtractor(PROJECT).export_tree(settings.export_data_path, False, False)
     root = settings.export_data_path / "nho" / "p"
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {p.relative_to(root).as_posix(): _content(p) for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _content(path):
+    """File bytes; an xlsx as its cell values, since its zip carries a creation timestamp."""
+    if path.suffix != ".xlsx":
+        return path.read_bytes()
+    from openpyxl import load_workbook
+
+    book = load_workbook(path)
+    return {ws.title: [list(row) for row in ws.iter_rows(values_only=True)] for ws in book.worksheets}
 
 
 def _in_session(read) -> str:
