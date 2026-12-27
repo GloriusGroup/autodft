@@ -322,6 +322,13 @@ def _entry_metadata(entry: CalculationEntrypoint) -> dict:
         return {}
 
 
+def entry_project(entry: CalculationEntrypoint, default: Optional[str] = None) -> Optional[str]:
+    """The project an entrypoint lands in, from its metadata JSON (entrypoints have no project column)."""
+    metadata = _entry_metadata(entry)
+    name = metadata.get("project_name", default) if isinstance(metadata, dict) else None
+    return name if isinstance(name, str) else None
+
+
 # ----------------------------------------------------------------------
 # Bootstrap and migration
 # ----------------------------------------------------------------------
@@ -375,8 +382,8 @@ def migrate_projects_to_admin(
     # not by the campaign: processed rows are deleted.
     entry_names: dict[str, int] = {}
     for entry in session.exec(select(CalculationEntrypoint)).all():
-        name = _entry_metadata(entry).get("project_name")
-        if isinstance(name, str) and name and "/" not in name:
+        name = entry_project(entry)
+        if name and "/" not in name:
             entry_names[name] = entry_names.get(name, 0) + 1
 
     names = sorted(unqualified | set(entry_names))

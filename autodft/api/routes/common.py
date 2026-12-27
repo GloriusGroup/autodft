@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import select
 
-from autodft import accounts, paths
+from autodft import paths
 from autodft.api.identity import Identity, current_identity, resolve_project
 from autodft.db import get_session
 from autodft.models import Molecule
@@ -43,15 +43,6 @@ def project_is_archived(session, name: str) -> Optional[bool]:
     if not rows:
         return None
     return all(bool(r) for r in rows)
-
-
-def may_see_project(session, identity: Identity, qualified_name: str) -> bool:
-    """Whether *identity* may read data for *qualified_name*."""
-    if identity.is_admin:
-        return True
-
-    owner = accounts.owner_of(session, qualified_name)
-    return owner is not None and owner.id == identity.user_id
 
 
 def confirmation_error(expected: str, got: str) -> JSONResponse:

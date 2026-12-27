@@ -189,12 +189,7 @@ def scope_tasks(statement, session: Session, identity: Identity):
     names = visible_projects(session, identity)
     if names is None:
         return statement
-    return (
-        statement
-        .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
-        .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
-        .where(col(Molecule.project_name).in_(names or [""]))
-    )
+    return _tasks_within(statement, names)
 
 
 def scope_jobs(statement, session: Session, identity: Identity):
@@ -202,29 +197,19 @@ def scope_jobs(statement, session: Session, identity: Identity):
     names = visible_projects(session, identity)
     if names is None:
         return statement
+    return _tasks_within(
+        statement.join(ComputationTask, col(ComputationTask.id) == col(ComputationJob.task_id)), names,
+    )
+
+
+def _tasks_within(statement, names: list[str]):
+    """*statement* (on ``computation_tasks``) restricted to the projects *names*."""
     return (
         statement
-        .join(ComputationTask, col(ComputationTask.id) == col(ComputationJob.task_id))
         .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
         .where(col(Molecule.project_name).in_(names or [""]))
     )
-
-
-def entrypoint_project(entry) -> Optional[str]:
-    """The project an entrypoint will land in, from its metadata JSON.
-
-    Entrypoints have no project column -- the name lives inside
-    ``request_metadata`` -- so queue visibility is filtered in Python.
-    """
-    import json
-
-    try:
-        metadata = json.loads(entry.request_metadata) if entry.request_metadata else {}
-    except (ValueError, TypeError):
-        return None
-    name = metadata.get("project_name")
-    return name if isinstance(name, str) else None
 
 
 def visible_entrypoints(entries, session: Session, identity: Identity) -> list:
@@ -233,7 +218,7 @@ def visible_entrypoints(entries, session: Session, identity: Identity) -> list:
     if names is None:
         return list(entries)
     allowed = set(names)
-    return [e for e in entries if entrypoint_project(e) in allowed]
+    return [e for e in entries if accounts.entry_project(e) in allowed]
 
 
 def resolve_project(session: Session, identity: Identity, name: str) -> str:
@@ -249,16 +234,17 @@ def resolve_project(session: Session, identity: Identity, name: str) -> str:
             else's project exists.
     """
     qualified = _candidate(session, identity, name)
-    if qualified is None:
-        raise HTTPException(status_code=404, detail=f"No project named {name!r}.")
-
-    if identity.is_admin:
-        return qualified
-
-    owner = accounts.owner_of(session, qualified)
-    if owner is None or owner.id != identity.user_id:
+    if qualified is None or not may_see_project(session, identity, qualified):
         raise HTTPException(status_code=404, detail=f"No project named {name!r}.")
     return qualified
+
+
+def may_see_project(session: Session, identity: Identity, qualified_name: str) -> bool:
+    """Whether *identity* may read data for *qualified_name*."""
+    if identity.is_admin:
+        return True
+    owner = accounts.owner_of(session, qualified_name)
+    return owner is not None and owner.id == identity.user_id
 
 
 def _candidate(session: Session, identity: Identity, name: str) -> Optional[str]:
@@ -296,11 +282,6 @@ def _candidate(session: Session, identity: Identity, name: str) -> Optional[str]
 def require_molecule(session: Session, identity: Identity, molecule_id: int) -> Molecule:
     """Fetch a molecule the caller may see, or raise 404."""
     molecule = session.get(Molecule, molecule_id)
-    if molecule is None:
-        raise HTTPException(status_code=404, detail=f"Molecule {molecule_id} not found")
-    if identity.is_admin:
-        return molecule
-    owner = accounts.owner_of(session, molecule.project_name)
-    if owner is None or owner.id != identity.user_id:
+    if molecule is None or not may_see_project(session, identity, molecule.project_name):
         raise HTTPException(status_code=404, detail=f"Molecule {molecule_id} not found")
     return molecule

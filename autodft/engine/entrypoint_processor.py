@@ -17,7 +17,7 @@ from typing import Collection, Optional, Tuple
 from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
-from autodft import categories
+from autodft import accounts, categories
 from autodft.config import Settings
 from autodft.engine import circuit_breaker, conformer_selection, nmr_references, s0_seed
 from autodft.models.entrypoint import CalculationEntrypoint
@@ -529,21 +529,11 @@ def _get_next_entrypoint(
     while True:
         page = session.exec(statement.offset(offset).limit(_ENTRYPOINT_PAGE)).all()
         for entry in page:
-            if circuit_breaker.project_owner(_entry_project(entry)) not in blocked_owners:
+            if circuit_breaker.project_owner(accounts.entry_project(entry, "default")) not in blocked_owners:
                 return entry
         if len(page) < _ENTRYPOINT_PAGE:
             return None
         offset += _ENTRYPOINT_PAGE
-
-
-def _entry_project(entry: CalculationEntrypoint) -> Optional[str]:
-    """The project an entrypoint expands into, as _get_or_create_molecule reads it."""
-    try:
-        metadata = json.loads(entry.request_metadata) if entry.request_metadata else {}
-    except ValueError:
-        return None
-    name = metadata.get("project_name", "default") if isinstance(metadata, dict) else None
-    return name if isinstance(name, str) else None
 
 
 def _get_or_create_molecule(
@@ -745,8 +735,6 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
 
 def _submitted_by_user(session: Session, metadata: dict) -> bool:
     """Whether the entrypoint's author is an account other than admin."""
-    from autodft import accounts
-
     user = accounts.get_user_by_username(session, metadata.get("project_author") or "")
     return user is not None and not user.is_admin
 

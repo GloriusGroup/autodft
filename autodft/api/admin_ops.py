@@ -48,6 +48,7 @@ from typing import Optional
 from sqlmodel import Session, col, delete, func, select, update
 
 from autodft.models.enums import TERMINAL_SLURM_STATES, TRANSIENT_SLURM_STATES, TaskStatus, TaskType
+from autodft import accounts
 from autodft.api import project_jobs
 from autodft.config import Settings
 from autodft.db import get_session
@@ -833,13 +834,7 @@ def _queued_entrypoint_ids(session: Session, name: str) -> list[int]:
     """
     out: list[int] = []
     for entry in session.exec(select(CalculationEntrypoint)).all():
-        if entry.id is None:
-            continue
-        try:
-            meta = json.loads(entry.request_metadata) if entry.request_metadata else {}
-        except (ValueError, TypeError):
-            continue
-        if meta.get("project_name") == name:
+        if entry.id is not None and accounts.entry_project(entry) == name:
             out.append(entry.id)
     return out
 
