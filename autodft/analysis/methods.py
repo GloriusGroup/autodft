@@ -19,6 +19,7 @@ from autodft.engine.state_machine import (
 )
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
@@ -250,7 +251,7 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
         .where(Molecule.project_name == project).order_by(col(MoleculeState.id))
     ).all()
-    metas = {s.id: json.loads(s.metadata_json) if s.metadata_json else {} for s in states}
+    metas = {s.id: state_metadata(s) for s in states}
     newest: dict[int, dict] = {}
     for state_id, task_type, task_id in session.exec(_project_rows(
             select(ComputationTask.state_id, ComputationTask.task_type, func.max(ComputationTask.id)), project)

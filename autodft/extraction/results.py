@@ -21,6 +21,7 @@ from autodft.db import get_session
 from autodft.extraction import connectivity
 from autodft.models import ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
 from autodft.models.result import JobResult
+from autodft.models.state import state_metadata
 from autodft.qm.orca import esd_parser
 from autodft.qm.orca.esd_parser import Rate
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD, IMAGINARY_FREQ_THRESHOLD_S1, OrcaParser
@@ -403,7 +404,7 @@ def exclusion(session: Session, opt_task: ComputationTask, state: MoleculeState)
 
 def imaginary_cutoff(state: MoleculeState) -> float:
     """The mode (cm-1) below which *state*'s optimisations fail and exports leave them out."""
-    metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+    metadata = state_metadata(state)
     if "imag_freq_tolerance" in metadata:
         return float(metadata["imag_freq_tolerance"])
     # States from before the tolerance keep the old rule.
@@ -579,7 +580,7 @@ def _wants_ir(session: Session, task_type: str, state_id: int) -> bool:
     if task_type != "optimization":
         return False
     state = session.get(MoleculeState, state_id)
-    metadata = json.loads(state.metadata_json) if state is not None and state.metadata_json else {}
+    metadata = state_metadata(state)
     return categories.IR in categories.requested(metadata)
 
 

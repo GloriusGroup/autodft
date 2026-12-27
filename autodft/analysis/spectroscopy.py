@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
 from autodft import categories
@@ -24,6 +23,7 @@ from autodft.analysis.units import BOLTZMANN_HARTREE
 from autodft.db import get_session
 from autodft.extraction import results
 from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
+from autodft.models.state import metadata_value, state_metadata
 from autodft.paths import safe_subdirectory
 from autodft.qm.orca.spectra_parser import IRMode
 
@@ -234,7 +234,6 @@ def pending_nmr_references(project_name: str, settings=None) -> list[str]:
     A frozen molecule is never re-analysed, so its reference must be in
     before it can be archived. Unflagged projects pay one cheap query.
     """
-    meta = MoleculeState.metadata_json
     with get_session() as session:
         flagged = session.exec(
             select(MoleculeState.id)
@@ -242,7 +241,7 @@ def pending_nmr_references(project_name: str, settings=None) -> list[str]:
             .where(
                 Molecule.project_name == project_name,
                 MoleculeState.description == "S0",
-                case((func.json_valid(meta), func.json_extract(meta, "$.request_spec_nmr"))) == 1,
+                metadata_value("request_spec_nmr") == 1,
             )
         ).first()
     if flagged is None:
@@ -268,7 +267,7 @@ def _molecule_entries(session: Session, mol: Molecule, detail: bool, nmr_referen
         )
     ).all()
     for state in states:
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         wanted = categories.requested(metadata) & {
             categories.UVVIS, categories.IR, categories.NMR, categories.ESD,
         }

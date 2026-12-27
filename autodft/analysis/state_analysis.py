@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +50,7 @@ from autodft.models import (
 )
 from autodft.models.geometry import MoleculeGeometry
 from autodft.models.result import JobResult
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header
 
 logger = logging.getLogger(__name__)
@@ -444,7 +444,7 @@ def _family_index(data: _Project, states: list[MoleculeState]) -> None:
 
 def _mecn(state: MoleculeState, headers: dict) -> tuple[bool, bool]:
     """(opt, SP) in MeCN, each header read as rendered with the state's Advanced settings."""
-    metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+    metadata = state_metadata(state)
     return tuple(
         hid in headers and solvation.is_mecn(effective_header(headers[hid].header_text, metadata, stage))
         for hid, stage in ((state.optimization_header_id, "optimization"),

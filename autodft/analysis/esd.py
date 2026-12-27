@@ -18,6 +18,7 @@ from autodft.analysis.units import BOLTZMANN_EV, CM_TO_EV, HARTREE_TO_EV
 from autodft.engine import photophysics
 from autodft.extraction import results
 from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskStatus, TaskType
+from autodft.models.state import state_metadata
 from autodft.qm.orca import esd_inputs
 
 # ORCA warns above this: the geometries are far apart and harmonic rates unreliable.
@@ -52,7 +53,7 @@ def molecule_esd(session: Session, s0: MoleculeState, detail: bool) -> dict:
     t1 = photophysics.partner(session, s0, "T1")
     if s1 is None or t1 is None:
         return {"status": "waiting", "reason": "The S1 and T1 states do not exist yet.", "rates": {}, "flags": []}
-    metadata = json.loads(s1.metadata_json) if s1.metadata_json else {}
+    metadata = state_metadata(s1)
     settings = categories.esd_settings(metadata)
     out: dict = {
         "status": "waiting",

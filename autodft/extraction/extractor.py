@@ -17,7 +17,7 @@ from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.models.enums import TaskStatus, TaskType
 from autodft.models.molecule import Molecule
-from autodft.models.state import MoleculeState
+from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.entrypoint import CalculationEntrypoint
 
@@ -500,7 +500,7 @@ class PipelineExtractor:
         picked = self.pick_reported_conformer(extracted)
         reported = picked.opt_task_id if picked else (valid[0].id if valid else None)
         written = {t.id for t in valid if all_conformers or t.id == reported}
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         cubes = bool(metadata.get(categories.DENSITIES))
 
         copies: list[_TreeJob] = []

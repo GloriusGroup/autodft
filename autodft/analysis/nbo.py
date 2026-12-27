@@ -6,7 +6,6 @@ one energy singlepoint per conformer, its npa_charges the property weighed.
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict
 from typing import Optional
 
@@ -16,6 +15,7 @@ from autodft import categories
 from autodft.analysis.spectroscopy import Conformer, conformer_pool, ensemble, follow_up_status, split_pool
 from autodft.extraction import results
 from autodft.models import MoleculeState, TaskType
+from autodft.models.state import state_metadata
 
 _STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
 
@@ -43,7 +43,7 @@ def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
 
     out_states = []
     for state in states:
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         if not metadata.get(categories.NBO) or not metadata.get("request_singlepoint", True):
             continue
         out_states.append(_state_nbo(session, state, detail))
