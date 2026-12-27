@@ -164,13 +164,12 @@ def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
     return list(groups.values())
 
 
-def _render(session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
-            multiplicity: int) -> str:
+def _render(session: Session, settings: Settings, task: ComputationTask, state: MoleculeState) -> str:
     # An unsaved copy: render_job_input reads it and nothing persists it.
     fresh = ComputationTask(task_type=task.task_type, state_id=task.state_id, header_id=task.header_id,
                             inputs_json=task.inputs_json, task_path=task.task_path)
     try:
-        return render_job_input(session, settings, fresh, state, multiplicity)[0]
+        return render_job_input(session, settings, fresh, state)[0]
     except Exception as exc:  # shown in place of the input, never fails the page
         return f"Cannot render: {exc}"
 
@@ -201,7 +200,7 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
             "multiplicity": multiplicity,
             "charge": charge,
             "states": sorted(pick["states"]),
-            "input": _render(session, settings, task, pick["state"], multiplicity),
+            "input": _render(session, settings, task, pick["state"]),
             "retried_jobs": sum(n for (state_id, t), n in retried.items() if t == task_type and state_id in ids),
         })
     return out

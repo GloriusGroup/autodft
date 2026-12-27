@@ -129,7 +129,7 @@ def test_a_text_edit_of_a_used_header_is_saved_as_a_new_header(client, via):
         task = session.get(ComputationTask, task_id)
         if via == "state":
             task.header_id = old_id
-        inp, _ = render_job_input(session, Settings(), task, session.get(MoleculeState, task.state_id), 1)
+        inp, _ = render_job_input(session, Settings(), task, session.get(MoleculeState, task.state_id))
     assert inp.startswith(OLD_TEXT.rstrip())
 
 

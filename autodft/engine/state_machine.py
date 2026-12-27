@@ -1413,21 +1413,15 @@ def _xyz_atoms(xyz_data: str) -> Optional[list[str]]:
     return [r[0] for r in rows]
 
 
-class JobInputError(ValueError):
-    """Why a job's input cannot be built."""
-
-
 class TaskCannotRun(Exception):
     """A job build that would fail the same way on every attempt; its task fails at once."""
-
-
-class RetryWouldRepeat(TaskCannotRun):
-    """A retry would rerun the failed job unchanged; its task fails at once."""
 
 
 class _RenderedJob(NamedTuple):
     input_text: str
     submit_text: str
+    charge: int
+    multiplicity: int
     # The %maxcore --mem was sized from: the header's, else the stage's.
     mem_per_core: int
     # A rate job's inputs_json record and Hessians (file name -> source); None otherwise.
@@ -1436,32 +1430,32 @@ class _RenderedJob(NamedTuple):
 
 
 def render_job_input(
-    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
+    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
     *, job: Optional[ComputationJob] = None, qm_engine: Optional[OrcaParser] = None,
 ) -> tuple[str, str]:
     """(input.inp, submit.cmd) a fresh job of *task* gets; writes nothing.
 
     Without *job* the submit script names a placeholder job directory.
-    Raises :class:`JobInputError` when the input cannot be built.
+    Raises :class:`TaskCannotRun` when the input cannot be built.
     """
-    rendered = _render_job(session, settings, task, state, multiplicity, job, qm_engine)
+    rendered = _render_job(session, settings, task, state, job, qm_engine)
     return rendered.input_text, rendered.submit_text
 
 
 def _render_job(
-    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
+    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
     job: Optional[ComputationJob], qm_engine: Optional[OrcaParser],
 ) -> _RenderedJob:
     """*task*'s input and submit script from its header, state metadata and stage config."""
     qm_engine = qm_engine or OrcaParser(settings.orca)
+    try:
+        charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
+    except ValueError as exc:
+        raise TaskCannotRun(f"Cannot resolve charge/multiplicity: {exc}") from exc
     header = session.get(ComputationHeader, task.header_id)
     if header is None:
-        raise JobInputError(f"Header {task.header_id} not found")
+        raise TaskCannotRun(f"Header {task.header_id} not found")
     header_text = header.header_text
-    try:
-        charge, _ = get_job_charge_multiplicity(task.task_type, state)
-    except ValueError as exc:
-        raise JobInputError(f"Cannot resolve charge/multiplicity: {exc}") from exc
 
     metadata = state_metadata(state)
     if "advanced" in metadata:
@@ -1484,7 +1478,7 @@ def _render_job(
             header_text, record, hessians = rate_job_input(session, task, state, header_text)
         except (OSError, KeyError, ValueError) as exc:  # EsdInputError is a ValueError
             detail = str(exc) if isinstance(exc, EsdInputError) else f"{type(exc).__name__}: {exc}"
-            raise JobInputError(f"ESD inputs: {detail}") from exc
+            raise TaskCannotRun(f"ESD inputs: {detail}") from exc
     else:
         # Category tasks add their own blocks; every other type runs the
         # header verbatim.
@@ -1493,13 +1487,13 @@ def _render_job(
         if _runs_nbo(state, task):
             unavailable = categories.nbo_unavailable(settings)
             if unavailable:
-                raise JobInputError(unavailable)
+                raise TaskCannotRun(unavailable)
         try:
             header_text = compose_header(
                 task.task_type.value, header_text, metadata, multiplicity=multiplicity,
             )
         except HeaderConflict as exc:
-            raise JobInputError(str(exc)) from exc
+            raise TaskCannotRun(str(exc)) from exc
 
     trailer = ""
     if task.task_type == TaskType.singlepoint_nmr:
@@ -1538,7 +1532,7 @@ def _render_job(
         keep_esd_files=task.task_type.value.startswith("esd_"),
         extra_inputs=list(hessians) if hessians is not None else None,
     )
-    return _RenderedJob(input_text, submit_text, mem_per_core, record, hessians)
+    return _RenderedJob(input_text, submit_text, charge, multiplicity, mem_per_core, record, hessians)
 
 
 def _generate_job_files(
@@ -1560,14 +1554,7 @@ def _generate_job_files(
     state = session.get(MoleculeState, task.state_id)
     if state is None:
         raise TaskCannotRun(f"State {task.state_id} not found")
-    try:
-        charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
-    except ValueError as exc:
-        raise TaskCannotRun(f"Cannot resolve charge/multiplicity: {exc}") from exc
-    try:
-        rendered = _render_job(session, settings, task, state, multiplicity, job, qm_engine)
-    except JobInputError as exc:
-        raise TaskCannotRun(str(exc)) from exc
+    rendered = _render_job(session, settings, task, state, job, qm_engine)
 
     geom = session.get(MoleculeGeometry, task.input_geometry_id)
     if geom is None:
@@ -1596,7 +1583,7 @@ def _generate_job_files(
     if attempt > 1 and previous_failed_job is not None:
         _apply_retry_modifications(
             session, job_path, task, previous_failed_job, attempt,
-            charge, multiplicity, settings, default_maxcore=rendered.mem_per_core,
+            rendered.charge, rendered.multiplicity, settings, default_maxcore=rendered.mem_per_core,
         )
 
 
@@ -1713,7 +1700,7 @@ def _apply_retry_modifications(
     """Rewrite the job's generated input/submit files with the retry strategies of its run's failures.
 
     *default_maxcore* is the %maxcore that sized --mem for an input without one.
-    Raises :class:`RetryWouldRepeat` when the result would rerun a failure unchanged again.
+    Raises :class:`TaskCannotRun` when the result would rerun a failure unchanged again.
     """
     from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, apply_retry_strategies, build_strategies
 
@@ -1763,7 +1750,7 @@ def _apply_retry_modifications(
         ran = _job_dir_resources(latest.job_path)
         if (_job_resources(input_content, submit_content) == ran if ran is not None
                 else (input_content, submit_content) == unchanged):
-            raise RetryWouldRepeat(MP2_CAP_REACHED)
+            raise TaskCannotRun(MP2_CAP_REACHED)
     if perturbations:
         input_content, submit_content = apply_retry_strategies(
             task_type, failure(latest), input_content, submit_content, strategies=perturbations,
@@ -1772,7 +1759,7 @@ def _apply_retry_modifications(
     # No strategy for this failure: one unchanged rerun, then the task fails.
     xyz = (job_path / "input.xyz").read_text(encoding="utf-8") if (job_path / "input.xyz").exists() else ""
     if _repeats_unchanged(prior_failures, _rerun_key(input_content, submit_content, xyz)):
-        raise RetryWouldRepeat(f"{latest.fail_reason} again after an unchanged rerun")
+        raise TaskCannotRun(f"{latest.fail_reason} again after an unchanged rerun")
 
     input_file.write_text(input_content, encoding="utf-8")
     submit_file.write_text(submit_content, encoding="utf-8")

@@ -334,9 +334,7 @@ def _render_case(tmp_path, name: str, metadata_extra: dict, headers: dict):
         job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser(settings.orca))
         assert job.success is not False, job.fail_reason
         path = Path(job.job_path)
-        from autodft.engine.state_machine import get_job_charge_multiplicity
-        _, mult = get_job_charge_multiplicity(task.task_type, state)
-        return render_job_input(session, settings, task, state, mult, job=job), (
+        return render_job_input(session, settings, task, state, job=job), (
             (path / "input.inp").read_text(), (path / "submit.cmd").read_text())
 
 
@@ -361,7 +359,7 @@ def test_render_job_input_writes_nothing(tmp_path):
         state = _state(session, mol, "S0", 1, {}, ids)
         task = ComputationTask(task_type=TaskType.optimization, state_id=state.id,
                                header_id=ids["optimization_header_id"], task_path=str(tmp_path / "t"))
-        inp, submit = render_job_input(session, Settings(), task, state, 1)
+        inp, submit = render_job_input(session, Settings(), task, state)
         assert inp.startswith(LEGACY_HEADERS["optimization"].rstrip())
         assert "#SBATCH" in submit
         assert not (tmp_path / "t").exists()
