@@ -144,11 +144,10 @@ class SlurmScheduler(Scheduler):
         nice_val = nice if nice is not None else self.nice
         script_path = Path(script_path)
         cmd = self._command(["sbatch", f"--nice={nice_val}", str(script_path)])
-        env = os.environ.copy()
 
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, check=True, env=env,
+                cmd, capture_output=True, text=True, check=True,
                 cwd=str(script_path.parent),
             )
             # Output: "Submitted batch job 12345\n"
@@ -200,7 +199,6 @@ class SlurmScheduler(Scheduler):
         for argv in queries:
             result = subprocess.run(
                 self._command(argv), capture_output=True, text=True, check=True,
-                env=os.environ.copy(),
             )
             for line in result.stdout.splitlines():
                 job_id, sep, job_dir = line.strip().partition("|")
@@ -252,14 +250,13 @@ class SlurmScheduler(Scheduler):
         if not job_ids:
             return out
 
-        env = os.environ.copy()
         absent: list[str] = []
         for start in range(0, len(job_ids), self._SACCT_CHUNK):
             chunk = [str(j) for j in job_ids[start:start + self._SACCT_CHUNK]]
             cmd = self._command(["sacct", "-j", ",".join(chunk), *self._SACCT_ARGS])
             try:
                 result = subprocess.run(
-                    cmd, capture_output=True, text=True, check=True, env=env,
+                    cmd, capture_output=True, text=True, check=True,
                 )
             except subprocess.CalledProcessError as exc:
                 logger.error("Batched sacct query failed: %s", exc.stderr)
@@ -295,13 +292,12 @@ class SlurmScheduler(Scheduler):
     def _squeue(self, job_ids: list[str]) -> Optional[dict[str, tuple[str, str]]]:
         """``{job_id: (state, reason)}`` for the *job_ids* slurmctld holds; None if squeue fails."""
         out: dict[str, tuple[str, str]] = {}
-        env = os.environ.copy()
         for start in range(0, len(job_ids), self._SACCT_CHUNK):
             chunk = [str(j) for j in job_ids[start:start + self._SACCT_CHUNK]]
             cmd = self._command(["squeue", "-h", "-t", "all", "-j", ",".join(chunk), "-o", "%i|%T|%r"])
             try:
                 result = subprocess.run(
-                    cmd, capture_output=True, text=True, check=True, env=env,
+                    cmd, capture_output=True, text=True, check=True,
                 )
             except subprocess.CalledProcessError as exc:
                 # A lone id slurmctld does not hold is an error rather than empty output.
@@ -347,7 +343,6 @@ class SlurmScheduler(Scheduler):
 
         Returns ``(-1, -1)`` if squeue could not be queried.
         """
-        env = os.environ.copy()
         user = getpass.getuser()
         # %r is the pending reason. `-h` suppresses the header.
         cmd = self._command([
@@ -357,7 +352,7 @@ class SlurmScheduler(Scheduler):
 
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, check=True, env=env,
+                cmd, capture_output=True, text=True, check=True,
             )
         except (subprocess.CalledProcessError, ValueError) as exc:
             logger.error("Failed to query SLURM queue length: %s", exc)
@@ -395,11 +390,10 @@ class SlurmScheduler(Scheduler):
 
     def cancel(self, job_id: str) -> bool:
         """Cancel a SLURM job via ``scancel``."""
-        env = os.environ.copy()
         cmd = ["scancel", str(job_id)]
 
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True, env=env)
+            subprocess.run(cmd, capture_output=True, text=True, check=True)
             logger.info("Cancelled SLURM job %s", job_id)
             return True
         except subprocess.CalledProcessError as exc:
@@ -418,10 +412,9 @@ class SlurmScheduler(Scheduler):
         """
         if not job_ids:
             return 0
-        env = os.environ.copy()
         cmd = ["scancel", *(str(j) for j in job_ids)]
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True, env=env, timeout=timeout)
+            subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=timeout)
             logger.warning("Cancelled %d SLURM job(s)", len(job_ids))
             return len(job_ids)
         except subprocess.CalledProcessError as exc:
