@@ -488,7 +488,7 @@ def existing_conflict(
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
     """
-    from autodft.models.header import ComputationHeader
+    from autodft.models.header import header_ids_for
     from autodft.models.molecule import Molecule
     from autodft.models.state import MoleculeState, state_metadata
 
@@ -502,10 +502,7 @@ def existing_conflict(
         return None
 
     # Only states at these headers would be reused (and the new settings dropped).
-    header_ids = tuple(session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
-                       if text else None for text in headers)
-    if any(text and hid is None for text, hid in zip(headers, header_ids)):
-        header_ids = None
+    header_ids = header_ids_for(session, headers)
     have: set[str] = set()
     stored_metadata: dict = {}
     settings_conflict = None

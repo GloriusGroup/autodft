@@ -22,7 +22,7 @@ from autodft.config import Settings
 from autodft.engine import circuit_breaker, conformer_selection, nmr_references, s0_seed
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.geometry import MoleculeGeometry
-from autodft.models.header import ComputationHeader
+from autodft.models.header import ComputationHeader, header_ids_for
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState, state_metadata
@@ -715,9 +715,8 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     the optimisation one setting what Advanced owns."""
     if not (headers[1] and advanced.is_legacy_header(headers[1])):
         return False
-    ids = [session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
-           if text else None for text in headers]
-    if any(text and hid is None for text, hid in zip(headers, ids)):
+    ids = header_ids_for(session, headers)
+    if ids is None:
         return False
     rows = session.exec(
         select(MoleculeState.metadata_json).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(

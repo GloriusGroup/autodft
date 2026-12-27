@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, SQLModel, select
 
 
 class ComputationHeader(SQLModel, table=True):
@@ -31,3 +31,10 @@ class ComputationHeader(SQLModel, table=True):
     # dropdowns but stay in the table so historical tasks/states keep
     # their FK references intact.
     deleted: bool = Field(default=False, index=True)
+
+
+def header_ids_for(session, texts: tuple) -> Optional[tuple]:
+    """The ids of the header *texts* (None for an empty one); None when a text has no header row."""
+    ids = tuple(session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
+                if text else None for text in texts)
+    return None if any(text and hid is None for text, hid in zip(texts, ids)) else ids
