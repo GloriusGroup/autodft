@@ -152,6 +152,17 @@ class TestValidateSmiles:
         assert "radical centres" in result["warning"]
 
 
+def _openbabel_available() -> bool:
+    """The OpenBabel fallback of _generate_initial_xyz: pybel, else obabel on PATH."""
+    import shutil
+
+    try:
+        from openbabel import pybel  # noqa: F401
+        return True
+    except Exception:  # noqa: BLE001 - a broken wheel raises OSError/ImportError on its X11 libs
+        return shutil.which("obabel") is not None
+
+
 class TestInitialGeometry:
     """The embedded geometry must match the multiplicity we assign it.
 
@@ -172,7 +183,12 @@ class TestInitialGeometry:
         "smiles",
         [
             "c1ccc(O)cc1",                                  # closed shell
-            "FS(F)(F)(F)(F)C[C]c1ccccc1",                   # [C] monoradical
+            pytest.param(                                   # [C] monoradical; RDKit cannot embed SF5
+                "FS(F)(F)(F)(F)C[C]c1ccccc1",
+                marks=pytest.mark.skipif(not _openbabel_available(), reason=(
+                    "OpenBabel is not installed (extra 'openbabel' or obabel on PATH), "
+                    "and RDKit alone cannot embed SF5")),
+            ),
             "C[N]([O])C",                                   # nitroxide
             "CO[C](SC1N(C(C)=O)C2=CC=CC=C2[C]1)C3=CC4=CC=CC=C4C=C3",  # diradical
         ],

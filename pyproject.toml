@@ -28,6 +28,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Fallback 3-D embedding for SMILES RDKit cannot embed (e.g. SF5); needs libXrender on the host.
+openbabel = ["openbabel-wheel>=3.1.1"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
