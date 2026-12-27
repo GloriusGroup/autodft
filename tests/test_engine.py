@@ -25,7 +25,7 @@ from autodft.engine.entrypoint_processor import (
     invalid_smiles,
     validate_smiles,
 )
-from autodft.engine.scheduler import SubmitResult
+from autodft.engine.scheduler import Scheduler, SubmitResult
 from autodft.engine.state_machine import (
     _followups_were_expected,
     create_retry_jobs,
@@ -476,7 +476,7 @@ class _StubEngine:
         return self.result
 
 
-class _StubScheduler:
+class _StubScheduler(Scheduler):
     """*queues* models whether SLURM makes submitted jobs wait.
 
     False is an idle partition: every job starts at once, so the waiting
@@ -490,13 +490,16 @@ class _StubScheduler:
         self.queues = queues
         self.submitted = 0
 
-    def get_queue_length(self):
+    def get_pending_breakdown(self):
         if self.queue_length < 0:
-            return -1
-        return self.queue_length + (self.submitted if self.queues else 0)
+            return -1, -1
+        return self.queue_length + (self.submitted if self.queues else 0), 0
 
     def get_status(self, job_id):
         return SlurmStatus.RUNNING
+
+    def cancel(self, job_id):
+        return True
 
     def submit(self, script):
         self.submitted += 1
@@ -804,9 +807,6 @@ class TestPriorityThrottle:
             def get_pending_breakdown(self):
                 return 0, self.submitted
 
-            def get_queue_length(self):
-                return 0
-
         scheduler = _JustSubmitted()
         submit_pending_jobs(session, scheduler, Settings())
 
@@ -823,38 +823,10 @@ class TestPriorityThrottle:
             def get_pending_breakdown(self):
                 return self.submitted, 0
 
-            def get_queue_length(self):
-                return self.submitted
-
         scheduler = _ClusterFull()
         submit_pending_jobs(session, scheduler, Settings())
 
         assert 10 <= scheduler.submitted <= 15
-
-    def test_a_scheduler_without_a_breakdown_still_works(
-        self, session, sample_task, tmp_path,
-    ):
-        """LocalScheduler and any third-party one only expose a count."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=5)
-
-        class _CountOnly:
-            submitted = 0
-
-            def get_queue_length(self):
-                return 0
-
-            def submit(self, script):
-                _CountOnly.submitted += 1
-
-                class _R:
-                    success = True
-                    job_id = "1"
-                    error = None
-                return _R()
-
-        scheduler = _CountOnly()
-        submit_pending_jobs(session, scheduler, Settings())
-        assert _CountOnly.submitted == 5
 
     def test_unknown_queue_length_defers_rather_than_floods(
         self, session, sample_task, tmp_path,

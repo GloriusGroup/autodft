@@ -13,6 +13,7 @@ from sqlmodel import select
 import autodft.config
 from autodft.cli import admin as cli_admin
 from autodft.config import Settings
+from autodft.engine.scheduler import Scheduler
 from autodft.engine.state_machine import (
     create_retry_jobs,
     start_followup_tasks,
@@ -454,11 +455,17 @@ def test_a_reset_during_a_submission_tick_neither_orphans_nor_doubles(tmp_path, 
             jobs[name] = job.id
         reset_id = reset.id
 
-    class _Scheduler:
+    class _Scheduler(Scheduler):
         calls: list[str] = []
 
-        def get_queue_length(self):
-            return 0
+        def get_pending_breakdown(self):
+            return 0, 0
+
+        def get_status(self, job_id):
+            return "RUNNING"
+
+        def cancel(self, job_id):
+            return True
 
         def submit(self, script):
             self.calls.append(Path(script).parent.name)

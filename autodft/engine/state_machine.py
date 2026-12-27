@@ -880,19 +880,6 @@ def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_
 _QUEUE_RECHECK_EVERY = 5
 
 
-def _pending_breakdown(scheduler: Scheduler) -> tuple[int, int]:
-    """``(waiting_for_the_cluster, awaiting_the_scheduler)`` from *scheduler*.
-
-    Falls back to treating every pending job as waiting for schedulers that
-    cannot distinguish the two -- the conservative reading, and what the
-    local test scheduler does.
-    """
-    getter = getattr(scheduler, "get_pending_breakdown", None)
-    if getter is None:
-        return scheduler.get_queue_length(), 0
-    return getter()
-
-
 def submit_pending_jobs(
     session: Session, scheduler: Scheduler, settings: Settings,
     blocked_owners: Collection[str] = (),
@@ -926,7 +913,7 @@ def submit_pending_jobs(
         return
 
     # Our own waiting (PD) jobs only: the cap bounds the backlog, not what runs.
-    queue_len, unscheduled = _pending_breakdown(scheduler)
+    queue_len, unscheduled = scheduler.get_pending_breakdown()
     if queue_len < 0:
         # squeue failed; submitting blind would flood the partition.
         logger.warning("Queue length unknown; deferring submissions to the next tick")
@@ -954,7 +941,7 @@ def submit_pending_jobs(
 
         if since_poll >= _QUEUE_RECHECK_EVERY:
             since_poll = 0
-            fresh, unscheduled = _pending_breakdown(scheduler)
+            fresh, unscheduled = scheduler.get_pending_breakdown()
             if fresh >= 0:
                 queue_len = fresh
 

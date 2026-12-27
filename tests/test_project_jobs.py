@@ -41,6 +41,7 @@ from autodft.models import (
     TaskType,
 )
 from autodft.engine import state_machine
+from autodft.engine.scheduler import Scheduler
 from tests.test_export_paths import _seed_result
 from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
@@ -332,11 +333,17 @@ class TestTickPause:
             names = [f"job_{task.id}" for task in tasks]
         owner_id = env["owner_id"]
 
-        class _Scheduler:
+        class _Scheduler(Scheduler):
             calls: list[str] = []
 
-            def get_queue_length(self):
-                return 0
+            def get_pending_breakdown(self):
+                return 0, 0
+
+            def get_status(self, job_id):
+                return "RUNNING"
+
+            def cancel(self, job_id):
+                return True
 
             def submit(self, script):
                 self.calls.append(Path(script).parent.name)
@@ -474,12 +481,18 @@ class TestQuiescence:
 class TestPossiblySent:
     """A job whose sbatch reported failure may be in SLURM; the archive waits for the lookup."""
 
-    class _Scheduler:
+    class _Scheduler(Scheduler):
         def __init__(self, found):
             self.found = found
 
-        def get_queue_length(self):
-            return 0
+        def get_pending_breakdown(self):
+            return 0, 0
+
+        def get_status(self, job_id):
+            return "RUNNING"
+
+        def cancel(self, job_id):
+            return True
 
         def find_submitted(self, script):
             if isinstance(self.found, Exception):
