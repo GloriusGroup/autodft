@@ -75,11 +75,6 @@ _ORCA_MEMORY_SIGNATURES: tuple[str, ...] = (
 MEMORY_TAIL_LINES = 200
 
 
-def _tail(text: str, lines: int) -> str:
-    """The last *lines* lines of *text*."""
-    return "\n".join(text.splitlines()[-lines:])
-
-
 def _previous_output(failure: "FailureInfo") -> Optional[str]:
     """The lower-cased ``output.out`` of the failed attempt; None when it cannot be read."""
     if not failure.previous_job_path:
@@ -213,7 +208,7 @@ class IncreaseResources(RetryStrategy):
         out = _previous_output(failure)
         if out is None:
             return False
-        tail = _tail(out, MEMORY_TAIL_LINES)
+        tail = "\n".join(out.splitlines()[-MEMORY_TAIL_LINES:])
         return any(sig in tail for sig in _ORCA_MEMORY_SIGNATURES)
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
