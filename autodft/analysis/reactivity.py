@@ -15,8 +15,8 @@ from sqlmodel import Session, col, select
 
 from autodft import categories
 from autodft.db import get_session
-from autodft.extraction import results
-from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+from autodft.extraction import extractor, results
+from autodft.extraction.extractor import ConformerResult
 from autodft.models import ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
 from autodft.models.state import state_metadata
 
@@ -58,12 +58,11 @@ def reactivity_rows(project_name: str, all_conformers: bool = False) -> dict[str
     """``{molecular, atomic, wiberg}`` rows of every Reactivity state."""
     from autodft.engine.state_machine import get_job_charge_multiplicity
 
-    extractor = PipelineExtractor(project_name)
     # Planned under a short session, outputs parsed with none open (see db.py).
     plans = []
     with get_session() as session:
         for mol, state in _flagged_states(session, project_name):
-            for conformer in _conformers(extractor, session, mol, state, all_conformers):
+            for conformer in _conformers(session, mol, state, all_conformers):
                 tasks = session.exec(
                     select(ComputationTask).where(
                         ComputationTask.depends_on_task_id == conformer.opt_task_id,
@@ -94,7 +93,7 @@ def reactivity_rows(project_name: str, all_conformers: bool = False) -> dict[str
 
 
 def _conformers(
-    extractor: PipelineExtractor, session: Session, mol: Molecule, state: MoleculeState, all_conformers: bool,
+    session: Session, mol: Molecule, state: MoleculeState, all_conformers: bool,
 ) -> list[ConformerResult]:
     """The reported conformer, or every one not excluded."""
     found = extractor.extract_state_results(session, mol, state)

@@ -149,151 +149,9 @@ class PipelineExtractor:
                 ).all()
 
                 for state in states:
-                    state_results = self._extract_state_results(
-                        session, mol, state, all_conformers,
-                    )
-                    results.extend(state_results)
+                    results.extend(extract_state_results(session, mol, state))
 
-        return results
-
-    def _extract_state_results(
-        self,
-        session: Session,
-        mol: Molecule,
-        state: MoleculeState,
-        all_conformers: bool,
-    ) -> list[ConformerResult]:
-        """Extract results for one molecule state."""
-        # Get successful optimization tasks, ordered by task ID (stable conformer ordering)
-        opt_tasks = session.exec(
-            select(ComputationTask).where(
-                ComputationTask.state_id == state.id,
-                ComputationTask.task_type == TaskType.optimization,
-                ComputationTask.status == TaskStatus.successful,
-            ).order_by(ComputationTask.id.asc())  # type: ignore[union-attr]
-        ).all()
-
-        numbers = stored.conformer_numbers(opt_tasks)
-        results: list[ConformerResult] = []
-        for opt_task in opt_tasks:
-            result = self._extract_conformer_energies(
-                session, mol, state, opt_task, numbers[opt_task.id],
-            )
-            if result is not None:
-                results.append(result)
-
-        # Keep the genuinely lowest-energy conformer, not the first one.
-        # Selecting opt_tasks[0] (ordered by task id) picked the conformer
-        # that GOAT ranked lowest at xTB level, which is frequently not the
-        # lowest after DFT optimisation -- on real project data this shifted
-        # a reported oxidation potential by ~100 mV. The comparison uses
-        # e_combined (electronic + thermal correction), falling back to the
-        # bare singlepoint when no correction is available.
-        if not all_conformers and results:
-            picked = self.pick_reported_conformer(results)
-            results = [picked] if picked is not None else []
-
-        return results
-
-    @staticmethod
-    def pick_reported_conformer(
-        results: list[ConformerResult],
-    ) -> Optional[ConformerResult]:
-        """Return the lowest-energy conformer not excluded, ranking on a single scale.
-
-        ``e_combined = e_singlepoint + (G - E_el)`` and that correction is
-        positive and large (~0.1-0.2 Ha), so ranking a mixed pool by
-        "e_combined, else e_singlepoint" lets any conformer *missing* a
-        thermal correction -- truncated output, an optimisation header
-        without Freq -- beat every properly corrected one unconditionally.
-        Prefer the corrected pool; fall back to bare electronic energies only
-        when nothing has a correction.
-        """
-        results = [r for r in results if not stored.excludes(r.note)]
-        if not results:
-            return None
-        corrected = [r for r in results if r.e_combined is not None]
-        if corrected:
-            return min(corrected, key=lambda r: r.e_combined)
-        bare = [r for r in results if r.e_singlepoint is not None]
-        if bare:
-            return min(bare, key=lambda r: r.e_singlepoint)
-        return results[0]
-
-    def extract_state_results(
-        self, session: Session, mol: Molecule, state: MoleculeState,
-    ) -> list[ConformerResult]:
-        """Every conformer of one state, in conformer order."""
-        return self._extract_state_results(session, mol, state, all_conformers=True)
-
-    def successful_job_path(self, session: Session, task_id: int) -> Optional[Path]:
-        """Directory of the task's latest successful job, or None."""
-        job = stored.latest_successful_job(session, task_id)
-        return Path(job.job_path) if job is not None and job.job_path else None
-
-    def _extract_conformer_energies(
-        self,
-        session: Session,
-        mol: Molecule,
-        state: MoleculeState,
-        opt_task: ComputationTask,
-        conf_idx: int,
-    ) -> Optional[ConformerResult]:
-        """Extract all energies for a single conformer."""
-        # Get the successful job for optimization
-        job = stored.latest_successful_job(session, opt_task.id)
-        if job is None or not job.job_path:
-            return None
-
-        # Free energy correction from the optimization's record
-        record = stored.for_job(session, job, opt_task.task_type.value, require=("imaginary",))
-        e_correction = record["free_energy_correction"] if record else None
-
-        # Get dependent tasks
-        dep_tasks = session.exec(
-            select(ComputationTask).where(
-                ComputationTask.depends_on_task_id == opt_task.id,
-                ComputationTask.status == TaskStatus.successful,
-            )
-        ).all()
-
-        e_sp = self._get_energy_from_task(session, dep_tasks, TaskType.singlepoint)
-        e_vert_ox = self._get_energy_from_task(session, dep_tasks, TaskType.singlepoint_vert_ox)
-        e_vert_red = self._get_energy_from_task(session, dep_tasks, TaskType.singlepoint_vert_red)
-        e_vert_spin = self._get_energy_from_task(session, dep_tasks, TaskType.singlepoint_vert_spin_change)
-
-        e_combined = None
-        if e_sp is not None and e_correction is not None:
-            e_combined = e_sp + e_correction
-
-        return ConformerResult(
-            molecule_id=mol.id,  # type: ignore[arg-type]
-            smiles=mol.smiles,
-            state=state.description,
-            conformer_index=conf_idx,
-            opt_task_id=opt_task.id,  # type: ignore[arg-type]
-            e_singlepoint=e_sp,
-            e_correction=e_correction,
-            e_combined=e_combined,
-            e_vert_spin_change=e_vert_spin,
-            e_vert_ox=e_vert_ox,
-            e_vert_red=e_vert_red,
-            note=stored.record_exclusion(record, state),
-            state_id=state.id,
-        )
-
-    def _get_energy_from_task(
-        self,
-        session: Session,
-        dep_tasks: list[ComputationTask],
-        task_type: TaskType,
-    ) -> Optional[float]:
-        """Find a dependent task by type and extract its electronic energy."""
-        task = next((t for t in dep_tasks if t.task_type == task_type), None)
-        if task is None:
-            return None
-        record = stored.for_task(session, task)
-        return record["energy"] if record else None
+        return results if all_conformers else _reported(results)
 
     # ------------------------------------------------------------------
     # Export: CSV / JSON
@@ -347,7 +205,7 @@ class PipelineExtractor:
         if results is None:
             results = self.extract_results(all_conformers=all_conformers)
         elif not all_conformers:
-            results = [r for rs in _by_state(results).values() if (r := self.pick_reported_conformer(rs))]
+            results = _reported(results)
         family = bool(stored.shared_descriptions(states.values()))
         rows = []
         for r in results:
@@ -486,7 +344,7 @@ class PipelineExtractor:
         opts = [t for t in tasks if t.task_type == TaskType.optimization]
         notes = {t.id: stored.exclusion(session, t, state) for t in opts}
         valid = [t for t in opts if not stored.excludes(notes[t.id])]
-        picked = self.pick_reported_conformer(extracted)
+        picked = pick_reported_conformer(extracted)
         reported = picked.opt_task_id if picked else (valid[0].id if valid else None)
         written = {t.id for t in valid if all_conformers or t.id == reported}
         metadata = state_metadata(state)
@@ -579,6 +437,101 @@ class PipelineExtractor:
                 m.archived = True
                 session.add(m)
             session.commit()
+
+
+def extract_state_results(session: Session, mol: Molecule, state: MoleculeState) -> list[ConformerResult]:
+    """Every conformer of one state, in conformer order."""
+    opt_tasks = session.exec(
+        select(ComputationTask).where(
+            ComputationTask.state_id == state.id,
+            ComputationTask.task_type == TaskType.optimization,
+            ComputationTask.status == TaskStatus.successful,
+        ).order_by(ComputationTask.id.asc())  # type: ignore[union-attr]
+    ).all()
+    numbers = stored.conformer_numbers(opt_tasks)
+    results = (_conformer_energies(session, mol, state, opt, numbers[opt.id]) for opt in opt_tasks)
+    return [r for r in results if r is not None]
+
+
+def pick_reported_conformer(results: list[ConformerResult]) -> Optional[ConformerResult]:
+    """Return the lowest-energy conformer not excluded, ranking on a single scale.
+
+    ``e_combined = e_singlepoint + (G - E_el)`` and that correction is
+    positive and large (~0.1-0.2 Ha), so ranking a mixed pool by
+    "e_combined, else e_singlepoint" lets any conformer *missing* a
+    thermal correction -- truncated output, an optimisation header
+    without Freq -- beat every properly corrected one unconditionally.
+    Prefer the corrected pool; fall back to bare electronic energies only
+    when nothing has a correction.
+    """
+    results = [r for r in results if not stored.excludes(r.note)]
+    if not results:
+        return None
+    corrected = [r for r in results if r.e_combined is not None]
+    if corrected:
+        return min(corrected, key=lambda r: r.e_combined)
+    bare = [r for r in results if r.e_singlepoint is not None]
+    if bare:
+        return min(bare, key=lambda r: r.e_singlepoint)
+    return results[0]
+
+
+def _reported(results: list[ConformerResult]) -> list[ConformerResult]:
+    """The reported conformer of each state in *results*, in state order."""
+    return [r for rs in _by_state(results).values() if (r := pick_reported_conformer(rs))]
+
+
+def successful_job_path(session: Session, task_id: int) -> Optional[Path]:
+    """Directory of the task's latest successful job, or None."""
+    job = stored.latest_successful_job(session, task_id)
+    return Path(job.job_path) if job is not None and job.job_path else None
+
+
+def _conformer_energies(
+    session: Session, mol: Molecule, state: MoleculeState, opt_task: ComputationTask, conf_idx: int,
+) -> Optional[ConformerResult]:
+    """Extract all energies for a single conformer."""
+    job = stored.latest_successful_job(session, opt_task.id)
+    if job is None or not job.job_path:
+        return None
+
+    record = stored.for_job(session, job, opt_task.task_type.value, require=("imaginary",))
+    e_correction = record["free_energy_correction"] if record else None
+    dep_tasks = session.exec(
+        select(ComputationTask).where(
+            ComputationTask.depends_on_task_id == opt_task.id,
+            ComputationTask.status == TaskStatus.successful,
+        )
+    ).all()
+    e_sp = _energy_of(session, dep_tasks, TaskType.singlepoint)
+    e_combined = None
+    if e_sp is not None and e_correction is not None:
+        e_combined = e_sp + e_correction
+
+    return ConformerResult(
+        molecule_id=mol.id,  # type: ignore[arg-type]
+        smiles=mol.smiles,
+        state=state.description,
+        conformer_index=conf_idx,
+        opt_task_id=opt_task.id,  # type: ignore[arg-type]
+        e_singlepoint=e_sp,
+        e_correction=e_correction,
+        e_combined=e_combined,
+        e_vert_spin_change=_energy_of(session, dep_tasks, TaskType.singlepoint_vert_spin_change),
+        e_vert_ox=_energy_of(session, dep_tasks, TaskType.singlepoint_vert_ox),
+        e_vert_red=_energy_of(session, dep_tasks, TaskType.singlepoint_vert_red),
+        note=stored.record_exclusion(record, state),
+        state_id=state.id,
+    )
+
+
+def _energy_of(session: Session, dep_tasks: list[ComputationTask], task_type: TaskType) -> Optional[float]:
+    """The electronic energy of the dependent task of *task_type*, if any."""
+    task = next((t for t in dep_tasks if t.task_type == task_type), None)
+    if task is None:
+        return None
+    record = stored.for_task(session, task)
+    return record["energy"] if record else None
 
 
 def _by_state(results: list[ConformerResult]) -> dict[Optional[int], list[ConformerResult]]:

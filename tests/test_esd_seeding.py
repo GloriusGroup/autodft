@@ -11,7 +11,8 @@ from sqlmodel import select
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine import photophysics
-from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+from autodft.extraction import extractor
+from autodft.extraction.extractor import ConformerResult
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
     TaskStatus, TaskType,
@@ -66,13 +67,13 @@ def esd(session, monkeypatch, tmp_path):
         opts.append(opt)
     energies = {opts[0].id: (-10.0, -9.90), opts[1].id: (-10.001, -9.92)}  # (E_sp, G)
 
-    def results(self, session, mol, state):
+    def results(session, mol, state):
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0",
                                 conformer_index=i, opt_task_id=o.id,
                                 e_singlepoint=energies[o.id][0], e_combined=energies[o.id][1])
                 for i, o in enumerate(opts, 1)]
 
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", results)
+    monkeypatch.setattr(extractor, "extract_state_results", results)
     return {"s0": s0, "s1": s1, "t1": t1, "opts": opts, "energies": energies}
 
 
@@ -134,7 +135,7 @@ def test_failed_conformers_do_not_block(session, esd):
 
 
 def test_no_usable_conformer_is_recorded_once(session, esd, monkeypatch):
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", lambda *a: [])
+    monkeypatch.setattr(extractor, "extract_state_results", lambda *a: [])
     photophysics.advance_photophysics(session, Settings())
     assert "error" in json.loads(esd["s1"].metadata_json)["esd_seed"]
     assert _tasks(session, esd["s1"]) == [] and _tasks(session, esd["t1"]) == []
@@ -178,13 +179,13 @@ def _with_notes(monkeypatch, esd, notes, energies=None):
     """S0 conformers as the extractor reports them, with exclusion notes."""
     energies = energies or esd["energies"]
 
-    def reported(self, session, mol, state):
+    def reported(session, mol, state):
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0", conformer_index=i,
                                 opt_task_id=o.id, e_singlepoint=energies[o.id][0],
                                 e_combined=energies[o.id][1], note=note)
                 for i, (o, note) in enumerate(zip(esd["opts"], notes), 1)]
 
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", reported)
+    monkeypatch.setattr(extractor, "extract_state_results", reported)
 
 
 def test_an_excluded_s0_conformer_is_never_s0_star(session, esd, monkeypatch):
@@ -274,14 +275,14 @@ def test_one_molecules_file_error_does_not_stop_the_rest(session, monkeypatch, t
 
     bad_id = molecules["bad"]["mol"].id
 
-    def results(self, session, mol, state):
+    def results(session, mol, state):
         if mol.id == bad_id:
             raise OSError("stale NFS handle")
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0", conformer_index=1,
                                 opt_task_id=molecules["good"]["opt"].id, e_singlepoint=-10.0,
                                 e_combined=-9.9)]
 
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", results)
+    monkeypatch.setattr(extractor, "extract_state_results", results)
     photophysics.advance_photophysics(session, Settings())
 
     assert _tasks(session, molecules["good"]["s1"]) != []

@@ -1231,7 +1231,7 @@ class TestConformerRankingScale:
     def test_never_compares_corrected_against_uncorrected(self):
         """e_combined = e_singlepoint + (G - E_el), and that correction is
         positive and large, so a conformer missing it would win every time."""
-        from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+        from autodft.extraction.extractor import ConformerResult, pick_reported_conformer
 
         corrected = ConformerResult(
             molecule_id=1, smiles="CCO", state="S0", conformer_index=1, opt_task_id=1,
@@ -1242,17 +1242,17 @@ class TestConformerRankingScale:
             e_singlepoint=-500.48, e_correction=None, e_combined=None,
         )
 
-        picked = PipelineExtractor.pick_reported_conformer([corrected, uncorrected])
+        picked = pick_reported_conformer([corrected, uncorrected])
         assert picked is corrected
 
     def test_falls_back_to_singlepoint_only_when_nothing_is_corrected(self):
-        from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+        from autodft.extraction.extractor import ConformerResult, pick_reported_conformer
 
         a = ConformerResult(molecule_id=1, smiles="CCO", state="S0", conformer_index=1,
                             opt_task_id=1, e_singlepoint=-500.20)
         b = ConformerResult(molecule_id=1, smiles="CCO", state="S0", conformer_index=2,
                             opt_task_id=2, e_singlepoint=-500.60)
-        assert PipelineExtractor.pick_reported_conformer([a, b]) is b
+        assert pick_reported_conformer([a, b]) is b
 
 
 class TestRetryReplayOrdering:

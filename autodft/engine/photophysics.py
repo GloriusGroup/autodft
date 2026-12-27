@@ -20,8 +20,7 @@ from sqlmodel import Session, col, select
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine.state_machine import create_singlepoint_task, paused_project_names
-from autodft.extraction import connectivity, results
-from autodft.extraction.extractor import PipelineExtractor
+from autodft.extraction import connectivity, extractor, results
 from autodft.models import (
     ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
@@ -96,7 +95,7 @@ def _seed(
         mark(session, s1, esd_seed={"error": error})
         logger.warning("Molecule %d: no S0 conformer to seed ESD from", molecule.id)
         return
-    folder = PipelineExtractor(molecule.project_name).successful_job_path(session, opt.id)
+    folder = extractor.successful_job_path(session, opt.id)
     if folder is None or not (folder / "input.hess").exists():
         # Every rate job copies it: stop here, not after days of S1 and T1 work.
         mark(session, s1, esd_seed={
@@ -149,7 +148,6 @@ def s0_star(
     session: Session, molecule: Molecule, s0: MoleculeState,
 ) -> tuple[Optional[ComputationTask], Optional[MoleculeGeometry], Optional[str]]:
     """S0's lowest intact conformer (S0*): its optimisation and geometry, or why there is none."""
-    extractor = PipelineExtractor(molecule.project_name)
     conformers = extractor.extract_state_results(session, molecule, s0)
     broken = results.connectivity_by_task(session, [c.opt_task_id for c in conformers])
     intact = [c for c in conformers if not connectivity.breaks(broken.get(c.opt_task_id))]
@@ -305,8 +303,6 @@ def rate_job_input(
     """
     stored = json.loads(task.inputs_json or "{}")
     roles = {name: stored[name] for name in ("S0", "S1", "T1") if name in stored}
-    molecule = session.get(Molecule, state.molecule_id)
-    extractor = PipelineExtractor(molecule.project_name if molecule is not None else "")
     data = _rate_data(session, roles)
     _, _, hessians = esd_inputs.RATES[task.task_type.value]
     sources = {}
