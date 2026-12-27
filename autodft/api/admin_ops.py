@@ -1537,8 +1537,8 @@ def reset_database(
     removal = _remove_in_background("database reset", targets, background=background)
 
     if not keep_headers:
-        from autodft.db import _seed_default_headers, get_engine
-        _seed_default_headers(get_engine())
+        from autodft.db import _ensure_default_headers, get_engine
+        _ensure_default_headers(get_engine())
 
     logger.warning("DATABASE RESET: %s, headers_dropped=%d, %d job(s) cancelled",
                    counts, headers_dropped, cancelled)
