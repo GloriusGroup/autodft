@@ -16,7 +16,7 @@ from typing import Optional
 EV_TO_CM = 8065.543937
 
 _ABS_TITLE = "ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"
-# ORCA 6: "  0-1A  ->  3-1A    6.022348   48573.5   205.9   0.240844161 ..."
+# ORCA 6 and 7: "  0-1A  ->  3-1A    6.022348   48573.5   205.9   0.240844161 ..."
 # Groups: initial multiplicity, final root, final multiplicity, eV, cm-1, nm, fosc.
 _ABS_ROW_6 = re.compile(
     r"^\s*\d+-(\d+)\w*\s+->\s+(\d+)-(\d+)\w*\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([-\d.eE+]+)"

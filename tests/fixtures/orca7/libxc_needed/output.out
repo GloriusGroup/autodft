@@ -1,0 +1,33 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 7.0.0  -  RELEASE   -
+[fixture: 92 lines trimmed]
+  Tobias Risthaus               : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 30 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Warning: RI is on but no J-basis has been assigned. Assigning Def2/J (nothing to worry about!)
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+WARNING: Third functional derivative of a B88 exchange-containing functional requested.
+[file orca_main/main_input_check.cpp, line 1013]:          This is currently not available natively with ORCA. Please, use the LibXC version.
+

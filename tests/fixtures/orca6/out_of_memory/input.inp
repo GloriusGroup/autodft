@@ -1,0 +1,4 @@
+!RI-MP2 def2-TZVP def2-TZVP/C
+%maxcore 3
+
+*xyzfile 0 1 input.xyz

@@ -1,0 +1,14 @@
+!GOAT XTB
+%xtb
+  XTBInputString "--gxtb"
+end
+%GOAT
+MAXEN 10.0
+ENDIFF 0.2
+RMSD 0.15
+FREEZECISTRANS TRUE
+CONFDEGEN AUTO
+END
+%maxcore 1000
+%pal nprocs 16 end
+*xyzfile 0 1 input.xyz

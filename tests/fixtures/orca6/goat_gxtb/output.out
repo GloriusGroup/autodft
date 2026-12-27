@@ -1,0 +1,536 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 86 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the semiempirical GFN2-xTB method
+Please cite in your paper:
+Bannwarth, C.; Ehlert S.; Grimme, S. J. Chem. Theory Comput. 2019, 15, 1652.
+   
+
+================================================================================
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+================================================================================
+ STARTING AUTOMATIC FRAGMENTATION: 
+================================================================================
+
+WARNING: Geometry Optimization
+  ===> : Switching off AutoStart
+         For restart on a previous wavefunction, please use MOREAD
+
+WARNING: Found dipole moment calculation with XTB calculation
+  ===> : Switching off dipole moment calculation
+
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !GOAT XTB
+|  2> %xtb
+|  3>   XTBInputString "--gxtb"
+|  4> end
+|  5> %GOAT
+|  6> MAXEN 10.0
+|  7> ENDIFF 0.2
+|  8> RMSD 0.15
+|  9> FREEZECISTRANS TRUE
+| 10> CONFDEGEN AUTO
+| 11> END
+| 12> %maxcore 1000
+| 13> %pal nprocs 16 end
+| 14> *xyzfile 0 1 input.xyz
+| 15> 
+| 16>                          ****END OF INPUT****
+================================================================================
+
+                       *****************************
+                       * Geometry Optimization Run *
+                       *****************************
+
+
+                       *********************************
+                       *              GOAT             *
+                       * Global Optimization Algorithm *
+                       *********************************
+
+Geometry optimization settings:
+Update method            Update   .... BFGS
+Choice of coordinates    CoordSys .... (2022) Redundant Internals
+Initial Hessian          InHess   .... Almloef's Model
+Max. no of cycles        MaxIter  .... 50
+
+Convergence Tolerances:
+Energy Change            TolE     ....  5.0000e-06 Eh
+Max. Gradient            TolMAXG  ....  3.0000e-04 Eh/bohr
+RMS Gradient             TolRMSG  ....  1.0000e-04 Eh/bohr
+Max. Displacement        TolMAXD  ....  4.0000e-03 bohr
+RMS Displacement         TolRMSD  ....  2.0000e-03 bohr
+Strict Convergence                .... True
+
+[fixture: 16 lines trimmed]
+    -----------------------------------------------------------------
+         Definition                    Initial Value    Approx d2E/dq
+    -----------------------------------------------------------------
+      1. B(C   1,C   0)                  1.4988         0.418869   
+      2. B(O   2,C   1)                  1.2053         1.103042   
+      3. B(C   3,C   1)                  1.5051         0.409292   
+      4. B(C   4,C   3)                  1.5081         0.404877   
+      5. B(H   5,C   0)                  1.0885         0.362135   
+      6. B(H   6,C   0)                  1.0885         0.362124   
+      7. B(H   7,C   0)                  1.0848         0.367038   
+      8. B(H   8,C   3)                  1.0900         0.360109   
+      9. B(H   9,C   3)                  1.0900         0.360154   
+     10. B(H  10,C   4)                  1.0888         0.361657   
+     11. B(H  11,C   4)                  1.0881         0.362622   
+     12. B(H  12,C   4)                  1.0881         0.362601   
+     13. A(H   5,C   0,H   6)          107.3097         0.291354   
+     14. A(H   6,C   0,H   7)          109.3734         0.291970   
+     15. A(C   1,C   0,H   5)          110.0547         0.330802   
+     16. A(C   1,C   0,H   7)          110.6093         0.331539   
+     17. A(H   5,C   0,H   7)          109.3713         0.291972   
+     18. A(C   1,C   0,H   6)          110.0569         0.330800   
+     19. A(O   2,C   1,C   3)          122.6145         0.443913   
+     20. A(C   0,C   1,O   2)          122.2649         0.445776   
+     21. A(C   0,C   1,C   3)          115.1206         0.376430   
+     22. A(C   4,C   3,H   9)          110.6866         0.328652   
+     23. A(C   1,C   3,H   9)          108.0202         0.329241   
+     24. A(C   4,C   3,H   8)          110.6692         0.328645   
+     25. A(C   1,C   3,H   8)          107.9700         0.329234   
+     26. A(H   8,C   3,H   9)          105.9542         0.290847   
+     27. A(C   1,C   3,C   4)          113.2270         0.374228   
+     28. A(H  11,C   4,H  12)          107.4424         0.291475   
+     29. A(H  10,C   4,H  12)          108.9749         0.291353   
+     30. A(C   3,C   4,H  12)          110.2526         0.329019   
+     31. A(H  10,C   4,H  11)          108.9764         0.291356   
+     32. A(C   3,C   4,H  11)          110.2531         0.329023   
+     33. A(C   3,C   4,H  10)          110.8608         0.328878   
+     34. D(C   3,C   1,C   0,H   5)     59.1099         0.012976   
+     35. D(O   2,C   1,C   0,H   7)      0.0600         0.012976   
+     36. D(C   3,C   1,C   0,H   6)    -58.9550         0.012976   
+     37. D(O   2,C   1,C   0,H   5)   -120.9055         0.012976   
+     38. D(O   2,C   1,C   0,H   6)    121.0296         0.012976   
+     39. D(C   4,C   3,C   1,O   2)      0.2125         0.012409   
+     40. D(C   4,C   3,C   1,C   0)   -179.8031         0.012409   
+     41. D(H   9,C   3,C   1,C   0)    -56.8569         0.012409   
+     42. D(H   8,C   3,C   1,O   2)   -122.6754         0.012409   
+     43. D(H   8,C   3,C   1,C   0)     57.3091         0.012409   
+     44. D(H  11,C   4,C   3,C   1)    -59.2765         0.012995   
+     45. D(H  10,C   4,C   3,H   9)     58.4985         0.012995   
+     46. D(H  10,C   4,C   3,H   8)    -58.6615         0.012995   
+     47. D(H  11,C   4,C   3,H   8)     62.1046         0.012995   
+     48. D(H  10,C   4,C   3,C   1)    179.9574         0.012995   
+     49. D(H  11,C   4,C   3,H   9)    179.2646         0.012995   
+    -----------------------------------------------------------------
+
+Number of atoms                         .... 13
+Number of degrees of freedom            .... 49
+
+
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   1            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C     1.935930   -0.129503    0.373445
+  C     0.626448   -0.385409   -0.309427
+  O     0.528606   -1.122960   -1.257654
+  C    -0.552551    0.345105    0.275183
+  C    -1.847504    0.053400   -0.440611
+  H     1.872896   -0.417065    1.421345
+  H     2.171657    0.932695    0.342711
+  H     2.732272   -0.688857   -0.105895
+  H    -0.332091    1.412320    0.252025
+  H    -0.626377    0.077236    1.329131
+  H    -2.672902    0.599651    0.013117
+  H    -1.770326    0.335321   -1.488717
+  H    -2.066058   -1.011935   -0.404655
+
+[fixture: 121 lines trimmed]
+           -------------------------------------------------
+          |                Calculation Setup                |
+           -------------------------------------------------
+
+          program call               : /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb input_XTB.xyz --grad -c 0 -u 0 -P 16 --namespace input --input input_XTB.input.tmp --acc 0.200000 --gxtb
+          hostname                   : worker.additive_7
+          calculation namespace      : input
+          coordinate file            : input_XTB.xyz
+          omp threads                :                    16
+
+core increment energy         -2.0889713729550E+02 Eh
+dispersion energy              6.0001617601387E-04 Eh
+molecular charge               0.0000000000000E+00 e
+number of electrons            2.9999999999750E+01 e
+number of unpaired electrons   0.0000000000000E+00 e
+wavefunction                   unrestricted
+integral cutoff                2.6907767250513E+01 bohr
+energy convergence             2.0000000000000E-07 Eh
+density convergence            4.0000000000000E-06 e
+
+------------------------------------------------------------
+  cycle        total energy    energy error   density error
+------------------------------------------------------------
+      1     -232.3361415033  -2.3439604E+01   0.0000000E+00
+      2     -232.3781157455  -4.1974242E-02   4.6933462E-02
+      3     -232.4038653394  -2.5749594E-02   3.8442139E-02
+      4     -232.4510884254  -4.7223086E-02   3.1448426E-02
+      5     -232.4528501932  -1.7617678E-03   4.2901511E-03
+      6     -232.4528885430  -3.8349784E-05   5.6343587E-04
+      7     -232.4528917241  -3.1811757E-06   1.4284384E-04
+      8     -232.4528918570  -1.3285592E-07   2.0911528E-05
+      9     -232.4528918617  -4.7319624E-09   4.0427773E-06
+     10     -232.4528918622  -4.5111648E-10   1.1595824E-06
+------------------------------------------------------------
+
+electronic energy             -2.3556354582850E+01 Eh
+total energy                  -2.3245289186217E+02 Eh
+
+Post processing:
+ | Mayer-Wiberg bond orders
+ | Molecular Multipole Moments
+
+ total:                                   0.060 sec
+ - increment                              0.000 sec (  0%)
+ - repulsion                              0.000 sec (  0%)
+ - dispersion                             0.001 sec (  0%)
+ - coulomb                                0.000 sec (  0%)
+ - exchange                               0.000 sec (  0%)
+ - hamiltonian                            0.002 sec (  3%)
+ - acp                                    0.001 sec (  0%)
+ - spin polarization                      0.000 sec (  0%)
+ - post processing                        0.000 sec (  0%)
+ - scc                                    0.049 sec ( 81%)
+ - coulomb gradient                       0.000 sec (  0%)
+ - dispersion gradient                    0.000 sec (  0%)
+ - exchange gradient                      0.000 sec (  0%)
+ - repulsion gradient                     0.000 sec (  0%)
+ - acp gradient                           0.002 sec (  2%)
+ - hamiltonian gradient                   0.001 sec (  2%)
+ - gradient                               0.004 sec (  7%)
+
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         ::                     SUMMARY                     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         :: total energy            -232.452891862174 Eh    ::
+         :: gradient norm              0.000145365692 Eh/a0 ::
+         :: HOMO-LUMO gap              9.789226101638 eV    ::
+         ::.................................................::
+         :: add. restraining           0.000000000000 Eh    ::
+         :: total charge               0.000000000000 e     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+
+Property printout bound to 'properties.out'
+
+           -------------------------------------------------
+          | TOTAL ENERGY             -232.452891862174 Eh   |
+          | GRADIENT NORM               0.000145365692 Eh/α |
+           -------------------------------------------------
+
+------------------------------------------------------------------------
+ * finished run on 2026/12/27 at 12:12:38.880     
+------------------------------------------------------------------------
+ total:
+ * wall-time:     0 d,  0 h,  0 min,  0.680 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  5.025 sec
+ * ratio c/w:     7.390 speedup
+ SCF:
+ * wall-time:     0 d,  0 h,  0 min,  0.062 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.934 sec
+ * ratio c/w:    15.073 speedup
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -232.452891862170
+-------------------------   --------------------
+
+
+-------------
+DIPOLE MOMENT
+-------------
+                                X             Y             Z
+Total Dipole Moment    :      0.00000       0.00000       0.00000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.00000
+Magnitude (Debye)      :      0.00000
+
+
+[fixture: 40 lines trimmed]
+Number of atoms                         ....  13
+[fixture: 114 lines trimmed]
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C     1.935926   -0.129489    0.373335
+  C     0.626390   -0.385369   -0.309362
+  O     0.528471   -1.123007   -1.257528
+  C    -0.552604    0.345113    0.275291
+  C    -1.847474    0.053420   -0.440640
+  H     1.873015   -0.417184    1.421214
+  H     2.171593    0.932731    0.342749
+  H     2.732329   -0.688695   -0.106065
+  H    -0.332098    1.412322    0.252293
+  H    -0.626432    0.077115    1.329211
+  H    -2.672937    0.599842    0.012761
+  H    -1.770033    0.335082   -1.488793
+  H    -2.066146   -1.011882   -0.404470
+
+[fixture: 121 lines trimmed]
+           -------------------------------------------------
+          |                Calculation Setup                |
+           -------------------------------------------------
+
+          program call               : /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb input_XTB.xyz --grad -c 0 -u 0 -P 16 --namespace input --input input_XTB.input.tmp --acc 0.200000 --gxtb
+          hostname                   : worker.additive_7
+          calculation namespace      : input
+          coordinate file            : input_XTB.xyz
+          omp threads                :                    16
+
+Wavefunction read from restart file
+core increment energy         -2.0889713729550E+02 Eh
+dispersion energy              6.0002709563813E-04 Eh
+molecular charge               0.0000000000000E+00 e
+number of electrons            2.9999999999750E+01 e
+number of unpaired electrons   0.0000000000000E+00 e
+wavefunction                   unrestricted
+integral cutoff                2.6907767250513E+01 bohr
+energy convergence             2.0000000000000E-07 Eh
+density convergence            4.0000000000000E-06 e
+
+------------------------------------------------------------
+  cycle        total energy    energy error   density error
+------------------------------------------------------------
+      1     -232.4528919001  -2.3556355E+01   0.0000000E+00
+      2     -232.4528919006  -4.0822101E-10   1.4020320E-06
+------------------------------------------------------------
+
+electronic energy             -2.3556354632150E+01 Eh
+total energy                  -2.3245289190055E+02 Eh
+
+Post processing:
+ | Mayer-Wiberg bond orders
+ | Molecular Multipole Moments
+
+ total:                                   0.012 sec
+ - increment                              0.000 sec (  0%)
+ - repulsion                              0.000 sec (  0%)
+ - dispersion                             0.000 sec (  2%)
+ - coulomb                                0.000 sec (  1%)
+ - exchange                               0.000 sec (  0%)
+ - hamiltonian                            0.002 sec ( 16%)
+ - acp                                    0.000 sec (  3%)
+ - spin polarization                      0.000 sec (  0%)
+ - post processing                        0.000 sec (  1%)
+ - scc                                    0.004 sec ( 29%)
+ - coulomb gradient                       0.000 sec (  3%)
+ - dispersion gradient                    0.000 sec (  1%)
+ - exchange gradient                      0.000 sec (  2%)
+ - repulsion gradient                     0.000 sec (  1%)
+ - acp gradient                           0.002 sec ( 14%)
+ - hamiltonian gradient                   0.001 sec ( 12%)
+ - gradient                               0.004 sec ( 34%)
+
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         ::                     SUMMARY                     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         :: total energy            -232.452891900555 Eh    ::
+         :: gradient norm              0.000081941747 Eh/a0 ::
+         :: HOMO-LUMO gap              9.789253681756 eV    ::
+         ::.................................................::
+         :: add. restraining           0.000000000000 Eh    ::
+         :: total charge               0.000000000000 e     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+
+Property printout bound to 'properties.out'
+
+           -------------------------------------------------
+          | TOTAL ENERGY             -232.452891900555 Eh   |
+          | GRADIENT NORM               0.000081941747 Eh/α |
+           -------------------------------------------------
+
+------------------------------------------------------------------------
+ * finished run on 2026/12/27 at 12:12:42.364     
+------------------------------------------------------------------------
+ total:
+ * wall-time:     0 d,  0 h,  0 min,  1.568 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  4.196 sec
+ * ratio c/w:     2.676 speedup
+ SCF:
+ * wall-time:     0 d,  0 h,  0 min,  0.013 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.209 sec
+ * ratio c/w:    15.798 speedup
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -232.452891900550
+-------------------------   --------------------
+
+
+-------------
+DIPOLE MOMENT
+-------------
+                                X             Y             Z
+Total Dipole Moment    :      0.00000       0.00000       0.00000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.00000
+Magnitude (Debye)      :      0.00000
+
+                                *** OPTIMIZATION RUN DONE ***
+
+		     ------------------------------
+			                   _   
+			                  | |  
+			  __ _  ___   __ _| |_ 
+			 / _` |/ _ \ / _` | __|
+			| (_| | (_) | (_| | |_ 
+			 \__, |\___/ \__,_|\__|
+			 __/ |                
+			|___/                 
+
+		      A Global Optimizer Algorithm
+		     ------------------------------
+
+Global parameters
+-----------------
+  GOAT version                               ... default
+  Minimum global steps                       ... 3
+  Number of base workers                     ... 4
+  Split workers by                           ... 3
+  Final number of workers                    ... 12
+  Number of available CPUs                   ... 16
+  Parameter list (worker : temperature)      ...  0 : 2903.97,  1 : 1451.98, 
+                                                  2 :  725.99,  3 :  363.00, 
+                                                  4 : 2903.97,  5 : 1451.98, 
+                                                  6 :  725.99,  7 :  363.00, 
+                                                  8 : 2903.97,  9 : 1451.98, 
+                                                 10 :  725.99, 11 :  363.00 
+  GradComp (mean : sigma)                    ... 1.00 : 0.50
+  Number of fragments                        ... 1
+  Number of atoms                            ... 13
+  Flexibility parameter                      ... 1.00
+  Optimizations per global step              ... 180
+  Optimizations per worker                   ... 15
+
+Filtering criteria
+------------------
+  RMSD                                       ... 0.150 Angs (atom. pos.)
+  EnDiff                                     ... 0.200 kcal/mol
+  RotConst                                   ... 1.00-2.50 %
+  Maximum Conf. Energy                       ... 10.000 kcal/mol
+
+Thermodynamics
+--------------
+  Ensemble temperature                       ... 298.15 K
+  Degeneracy of conformers                   ... auto
+
+------------------------------------------------------------------------------
+   Iter  MinTemp     MaxEn       GradComp    NOpt   NProcs    Output
+------------------------------------------------------------------------------
+List of participating nodes    ...  input.goat.0.hostnames
+
+   7      363.00     39.00    1.00 : 0.50      15        1    input.goat.0.7.out
+   9     1451.98     39.00    1.00 : 0.50      15        1    input.goat.0.9.out
+   2      725.99     39.00    1.00 : 0.50      15        1    input.goat.0.2.out
+   6      725.99     39.00    1.00 : 0.50      15        1    input.goat.0.6.out
+   1     1451.98     39.00    1.00 : 0.50      15        1    input.goat.0.1.out
+   4     2903.97     39.00    1.00 : 0.50      15        1    input.goat.0.4.out
+  11      363.00     39.00    1.00 : 0.50      15        1    input.goat.0.11.out
+   3      363.00     39.00    1.00 : 0.50      15        1    input.goat.0.3.out
+   5     1451.98     39.00    1.00 : 0.50      15        1    input.goat.0.5.out
+  10      725.99     39.00    1.00 : 0.50      15        1    input.goat.0.10.out
+   0     2903.97     39.00    1.00 : 0.50      15        1    input.goat.0.0.out
+   8     2903.97     39.00    1.00 : 0.50      15        1    input.goat.0.8.out
+
+			     GOAT Global Iter 1
+		Iter    Min En       Sconf       Gconf   
+		        Hartree      cal/(molK)  kcal/mol
+		=========================================
+
+		   1    -232.452930   2.388       -0.589
+
+List of participating nodes    ...  input.goat.1.hostnames
+
+   5     1451.98     39.00    1.00 : 0.50      15        1    input.goat.1.5.out
+   4     2903.97     39.00    1.00 : 0.50      15        1    input.goat.1.4.out
+   1     1451.98     39.00    1.00 : 0.50      15        1    input.goat.1.1.out
+   3      363.00     39.00    1.00 : 0.50      15        1    input.goat.1.3.out
+   0     2903.97     39.00    1.00 : 0.50      15        1    input.goat.1.0.out
+  11      363.00     39.00    1.00 : 0.50      15        1    input.goat.1.11.out
+  10      725.99     39.00    1.00 : 0.50      15        1    input.goat.1.10.out
+   9     1451.98     39.00    1.00 : 0.50      15        1    input.goat.1.9.out
+   2      725.99     39.00    1.00 : 0.50      15        1    input.goat.1.2.out
+   6      725.99     39.00    1.00 : 0.50      15        1    input.goat.1.6.out
+   8     2903.97     39.00    1.00 : 0.50      15        1    input.goat.1.8.out
+   7      363.00     39.00    1.00 : 0.50      15        1    input.goat.1.7.out
+
+			     GOAT Global Iter 2
+		Iter    Min En       Sconf       Gconf   
+		        Hartree      cal/(molK)  kcal/mol
+		=========================================
+
+		   1    -232.452930   2.388       -0.589
+		   2    -232.452930   2.892       -0.718
+
+List of participating nodes    ...  input.goat.2.hostnames
+
+   1     1451.98     39.00    1.00 : 0.50      15        1    input.goat.2.1.out
+   3      363.00     39.00    1.00 : 0.50      15        1    input.goat.2.3.out
+   5     1451.98     39.00    1.00 : 0.50      15        1    input.goat.2.5.out
+   4     2903.97     39.00    1.00 : 0.50      15        1    input.goat.2.4.out
+   2      725.99     39.00    1.00 : 0.50      15        1    input.goat.2.2.out
+   7      363.00     39.00    1.00 : 0.50      15        1    input.goat.2.7.out
+  10      725.99     39.00    1.00 : 0.50      15        1    input.goat.2.10.out
+   8     2903.97     39.00    1.00 : 0.50      15        1    input.goat.2.8.out
+   9     1451.98     39.00    1.00 : 0.50      15        1    input.goat.2.9.out
+   0     2903.97     39.00    1.00 : 0.50      15        1    input.goat.2.0.out
+  11      363.00     39.00    1.00 : 0.50      15        1    input.goat.2.11.out
+   6      725.99     39.00    1.00 : 0.50      15        1    input.goat.2.6.out
+
+			     GOAT Global Iter 3
+		Iter    Min En       Sconf       Gconf   
+		        Hartree      cal/(molK)  kcal/mol
+		=========================================
+
+		   1    -232.452930   2.388       -0.589
+		   2    -232.452930   2.892       -0.718
+		   3    -232.452930   2.892       -0.709
+
+		Global minimum found!
+		Writing structure to input.globalminimum.xyz
+
+		# Final ensemble info #
+		Conformer     Energy     Degen.   % total   % cumul.  
+		              (kcal/mol)
+		------------------------------------------------------
+		        0     0.000	    20      59.41      59.41
+		        1     0.312	    18      31.55      90.96
+		        2     0.473	     2       2.67      93.63
+		        3     0.590	     5       5.49      99.12
+		        4     1.133	     2       0.88     100.00
+
+		Conformers below 3 kcal/mol: 5
+		Lowest energy conformer    : -232.452930 Eh
+		Sconf at 298.15 K          :  2.89 cal/(molK)
+		Gconf at 298.15 K          : -0.71 kcal/mol
+
+		Writing final ensemble to input.finalensemble.xyz
+
+[fixture: 86 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

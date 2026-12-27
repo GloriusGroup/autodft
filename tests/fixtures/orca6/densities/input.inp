@@ -1,0 +1,13 @@
+!B3LYP def2-SVP TightSCF KeepDens
+%maxcore 1000
+%pal nprocs 8 end
+%plots
+  dim1 40
+  dim2 40
+  dim3 40
+  Format Gaussian_Cube
+  ElDens("ElDens.cube");
+  SpinDens("SpinDens.cube");
+end
+
+*xyzfile 0 2 input.xyz

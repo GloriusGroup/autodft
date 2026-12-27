@@ -254,6 +254,12 @@ on one line, and the polarizability's "raw Cartesian tensor");
 versions (`tests/fixtures/orca6`, `orca7`, trimmed by
 `tests/fixtures/trim_orca.py`).
 
+Results are not interchangeable: on the same inputs 7.0.0 gives the same
+energies, spectra, shieldings and charges as 6.1.1 to a few µEh, but SOC matrix
+elements differ by up to 8 %, revDSD-PBEP86-D4/2021 (double-hybrid NMR) SCF
+energies by 3 mEh, and soft modes (and so G − E(el)) of flat surfaces visibly.
+That is why a molecule, its Extend and its NMR references stay on one version.
+
 ---
 
 ## Initialise

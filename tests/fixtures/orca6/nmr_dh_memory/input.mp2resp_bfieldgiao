@@ -1,0 +1,21 @@
+[file orca_mp2/mp2rinmr.cpp, line 1881, Process 5]: Error (RI-MP2-RESPONSE): not enough memory to treat a single MO (need  10.0 MB more)
+Memory devoted to MP2                     ... 60 MB
+  Memory available                     ...  37.6 MB
+  Memory needed per pair               ...   0.0 MB
+  Memory available                     ...  37.8 MB
+  Memory needed per pair               ...   0.0 MB
+  Memory available                     ...  38.0 MB
+  Memory needed per pair               ...   0.0 MB
+  Memory available                     ...  38.3 MB
+  Memory needed per pair               ...   0.0 MB
+  Memory available                     ...  36.6 MB
+  Memory needed per orbital            ...   1.9 MB
+  Memory available                     ...  36.8 MB
+  Memory needed per orbital            ...   1.9 MB
+  Memory available                     ...  37.0 MB
+  Memory needed per orbital            ...   1.9 MB
+  Memory available                     ...  37.2 MB
+  Memory needed per orbital            ...   1.9 MB
+  Memory available             ...     33.1 MB
+  Memory needed per MO         ...      1.9 MB
+[file orca_mp2/mp2rinmr.cpp, line 1881, Process 0]: Error (RI-MP2-RESPONSE): not enough memory to treat a single MO (need  10.0 MB more)

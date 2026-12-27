@@ -1,0 +1,453 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 86 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+based on EEQ partial charges (D4)
+
+
+
+Information: The global flag for NMR shieldings has been found
+             ==>> will calculate the shieldings for all atoms in the system
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: pcSseg-3
+   F. Jensen, J. Chem. Theory Comput. 11, 132 (2015).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxC basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxJK basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+----- AuxX basis set information -----
+Your calculation utilizes the AutoAux generation procedure.
+  G. L. Stoychev, A. A. Auer, F. Neese, J. Chem. Theory Comput. 13, 554 (2017)
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: MP2 level second derivatives have been requested.
+    ===> Will calculate the relaxed density
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF CPCM(MeCN)
+|  2> %maxcore 60
+|  3> %pal nprocs 8 end
+|  4> 
+|  5> *xyzfile 0 1 input.xyz
+|  6> 
+|  7>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.000000    0.000000    0.000000
+  F      0.000000    0.000000    1.383000
+  H      1.027000    0.000000   -0.363000
+  H     -0.513500    0.889400   -0.363000
+  H     -0.513500   -0.889400   -0.363000
+
+[fixture: 133 lines trimmed]
+Number of atoms                             ...      5
+[fixture: 54 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 243 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 106 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 32.4 MB
+[fixture: 104 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.2 sec)
+Making the grid                                    ... done (   0.7 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     17.997699988
+     EX              =    -15.968410202
+     EC              =      0.029407671
+     EX+EC           =    -15.939002531
+Transforming the Hamiltonian                       ... done (   0.1 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.1 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   1.3 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   2.7 sec
+Maximum memory used throughout the entire GUESS-calculation: 17.0 MB
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 49 lines trimmed]
+               *           SCF CONVERGED AFTER   9 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -139.37231914645963 Eh           -3792.51361 eV
+
+Components:
+Nuclear Repulsion  :         37.35257653583200 Eh            1016.41528 eV
+Electronic Energy  :       -176.71963707542534 Eh           -4808.78580 eV
+One Electron Energy:       -266.49683473945851 Eh           -7251.74754 eV
+Two Electron Energy:         89.77719766403318 Eh            2442.96175 eV
+CPCM Dielectric    :         -0.00525318156252 Eh              -0.14295 eV
+
+Virial components:
+Potential Energy   :       -278.46958768428618 Eh           -7577.54272 eV
+Kinetic Energy     :        139.09726853782655 Eh            3785.02910 eV
+Virial Ratio       :          2.00197739762631
+
+DFT components:
+N(Alpha)           :        9.000026335943 electrons
+N(Beta)            :        9.000026335943 electrons
+N(Total)           :       18.000052671886 electrons
+E(X)               :       -5.042302570216 Eh       
+E(C)               :       -0.277249637835 Eh       
+E(XC)              :       -5.319552208051 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.01092673744892
+Corrected charge        :         -0.00000000000000
+Outlying charge corr.   :          0.00001343092898 Eh               0.00037 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    6.9714e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    1.1444e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    1.0577e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    2.8399e-03  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    8.1824e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    8.2627e-06  Tolerance :   1.0000e-05
+
+
+[fixture: 323 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 19.1 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      5
+[fixture: 1 lines trimmed]
+Max core memory                           ...     60 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 24 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 34.4 MB
+[fixture: 7 lines trimmed]
+------------------------------------------------------------------------------
+                                ORCA  MP2 
+------------------------------------------------------------------------------
+
+
+---------------------
+RI-MP2 ENERGY+DENSITY
+---------------------
+Dimension of the orbital basis            ...  243
+Dimension of the AuxC basis               ... 1083
+Memory devoted to MP2                     ...   60 MB   
+Data format for matrix containers         ... DOUBLE
+Compression type for matrix containers    ... UNCOMPRESSED
+Scaling for aa/bb pairs                   ...   5.660e-02
+Scaling for ab pairs                      ...   5.935e-01
+Overall scaling of the MP2 energy         ...   1.000e+00
+
+-----------------------
+SHARK RI TRANSFORMATION
+-----------------------
+
+Number of basis functions                ...    243
+Number of aux functions                  ...   1083
+Number of operators                      ...      1
+Generation of IJK                        ... YES
+Generation of IAK                        ... YES
+Generation of ABK                        ... NO
+Orbital Range Operator  0:    0-   8 to    9- 242
+
+Aux basis identifier                     ...   AUXC
+Contraction scheme used                  ... SEGMENTED
+Do orthogonalization                     ... YES
+All operator combinations                ... NO
+Transpose (ia|K)                         ... NO
+Integral generator used                  ... LIBINT
+Starting integral generation + trafo... 
+Half trafo (segmented) done. Total time = 19.1 sec. integrals=  0.1 sec trafo= 17.4 sec
+Integral generation and half transformation done ( 19.1 sec)
+
+Reading or making V^(-1/2)          ... done (  0.0 sec)
+Sorting IJK integrals               ... done (  2.6 sec)
+Sorting IAK integrals               ... done (  4.0 sec)
+
+SHARK RI integral transformation done. Total time = 23.1 sec.
+
+Opening buffers                              ... done
+
+Starting loop over batches of integrals:
+
+Operator 0  - window                       ... (  0-  8)x(  9-242)
+Operator 0  - Memory available             ...    60 MB
+Operator 0  - Memory needed per MO         ...   1.9 MB
+Operator 0  - Number of orbitals per batch ... 2
+Operator 0  - Number of batches            ... 1
+
+OPERATOR  0   PASS   0:  MOs     0 ...    1 +    2 ...    3 +    4 ...    5 +    6 ...    7
+                            +    8 ...    8
+  Reading integrals       ... ok
+Closing buffer GIPV ( 0.02 GB; CompressionRatio= 1.00)
+Time spent in pair loops =     2.224 sec
+
+-----------------------------------------------
+ RI-MP2 CORRELATION ENERGY:     -0.299602610 Eh
+-----------------------------------------------
+
+
+---------------------
+MP2 DENSITY FORMATION
+---------------------
+
+Completing the external part of the density      ... done
+Storing the unrelaxed density                    ... done
+
+Re-sorting 3-index density container for op 0    ... done
+Computing external part of the Lagrangian        ... done
+Calculating the xc-kernel                        ... done
+Calculating G(D)                                 ... done
+Completing the Lagrangian                        ... done
+Solving the Z-vector equations                   ... Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+-------------------
+SHARK CP-SCF DRIVER
+-------------------
+
+Dimension of the orbital basis          ...    243
+Dimension of the CPSCF-problem          ...   2106
+Number of operators                     ...      1
+Max. number of iterations               ...    128
+Convergence Tolerance                   ... 1.0e-04
+Number of perturbations                 ...      1
+Perturbation type                       ... REAL
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   3.3539e-02 (   1.0 sec)
+  ITERATION   1:   ||err||_max =   4.8710e-03 (   1.7 sec)
+  ITERATION   2:   ||err||_max =   1.8988e-03 (   1.3 sec)
+  ITERATION   3:   ||err||_max =   3.1470e-04 (   2.0 sec)
+  ITERATION   4:   ||err||_max =   6.8796e-05 (   1.3 sec)
+done
+Finalizing the relaxed density                   ... done
+Transforming P to the AO basis                   ... done
+Storing the relaxed density                      ... done
+
+                *********************************************
+                * UNRELAXED MP2 DENSITY POPULATION ANALYSIS *
+                *********************************************
+
+------------------------------------------------------------------------------
+                           ORCA POPULATION ANALYSIS
+------------------------------------------------------------------------------
+Input electron density              ... input.pmp2ur
+BaseName (.gbw .S,...)              ... input
+
+[fixture: 256 lines trimmed]
+                *******************************************
+                * RELAXED MP2 DENSITY POPULATION ANALYSIS *
+                *******************************************
+
+------------------------------------------------------------------------------
+                           ORCA POPULATION ANALYSIS
+------------------------------------------------------------------------------
+Input electron density              ... input.pmp2re
+BaseName (.gbw .S,...)              ... input
+
+[fixture: 277 lines trimmed]
+---------------------------------------
+MP2 TOTAL ENERGY:     -139.671921757 Eh
+---------------------------------------
+
+Maximum memory used throughout the entire MP2-calculation: 44.8 MB
+
+
+-------------------------------------------------------------------------------
+                          DFT DISPERSION CORRECTION                            
+                                                                               
+                                DFTD4 V3.4.0                                   
+-------------------------------------------------------------------------------
+The REV-DSD-PBEP86-2021 functional is recognized
+A user input s6-coefficient scaling factor has been recognized
+A user input a1-coefficient scaling factor has been recognized
+A user input s8-coefficient scaling factor has been recognized
+A user input a2-coefficient scaling factor has been recognized
+A user input s9-coefficient scaling factor has been recognized
+Active option DFTDOPT                   ...         5   
+
+-------------------------   ----------------
+Dispersion correction           -0.000836793
+-------------------------   ----------------
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -139.672758549874
+-------------------------   --------------------
+
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      5
+Number of basis functions               ...    243
+Max core memory                         ...     60 MB
+
+Electric field perturbation             ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ... YES
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     1.397959
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ...  NO (  15 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations      ...      0
+Total number of imaginary perturbations ...      3
+Total number of triplet perturbations   ...      0
+Total number of SOC perturbations       ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                              ***************************
+                              * IMAGINARY PERTURBATIONS *
+                              ***************************
+
+
+
+-------------------
+SHARK CP-SCF DRIVER
+-------------------
+
+Dimension of the orbital basis          ...    243
+Dimension of the CPSCF-problem          ...   2106
+Number of operators                     ...      1
+Max. number of iterations               ...    128
+Convergence Tolerance                   ... 1.0e-04
+Number of perturbations                 ...      3
+Perturbation type                       ... IMAGINARY
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   2.0498e-01 (   1.2 sec   0/  3 done)
+  ITERATION   1:   ||err||_max =   8.4080e-03 (   1.0 sec   0/  3 done)
+  ITERATION   2:   ||err||_max =   1.4367e-03 (   1.0 sec   0/  3 done)
+  ITERATION   3:   ||err||_max =   2.4607e-04 (   1.0 sec   1/  3 done)
+  ITERATION   4:   ||err||_max =   2.6372e-05 (   1.5 sec   3/  3 done)
+
+CP-SCF equations solved in   8.9 sec
+Response densities calculated in   0.6 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 24.3 MB
+
+
+           ************************************************************
+           *        Program running with 8 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+------------------------------------------------------------------------------
+                            ORCA MP2 RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      5
+Number of basis functions               ...    243
+Max core memory                         ...     60 MB
+
+Electric field perturbation             ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ... YES
+Linear momentum (velocity) perturbation ...  NO
+SOMF integrals with MP2 density         ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     1.397959
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ...  NO (  15 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+
+Total number of real perturbations      ...      0
+Total number of imaginary perturbations ...      3
+
+
+Note: The output of the MP2 response module for each set of
+      perturbations will be redirected to a separate file.
+
+
+ORCA finished by error termination in MP2 RESPONSE
+Calling Command: mpirun -np 8 --bind-to none /mnt/share/public/software/orca-6.1.1-gxtb/orca_mp2_mpi --response input.mp2respinp.tmp input 
+[file orca_tools/qcmsg.cpp, line 394]: 
+  .... aborting the run
+

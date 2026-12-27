@@ -1,0 +1,15 @@
+! ESD(ISC) NOITER
+%maxcore 1500
+%esd
+  ISCISHESS "initial.hess"
+  ISCFSHESS "final.hess"
+  DELE 3631.1
+  SOCME 0.0, 4.0e-06
+  USEJ TRUE
+  DOHT FALSE
+  LINES GAUSS
+  INLINEW 100
+  TEMP 298.15
+end
+
+*xyzfile 0 1 input.xyz

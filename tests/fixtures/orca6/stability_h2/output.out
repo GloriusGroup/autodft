@@ -1,0 +1,359 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 86 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 14 lines trimmed]
+***************************************
+The coordinates will be read from file: h2.xyz
+***************************************
+
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = h2_6.inp
+|  1> !UHF HF def2-SVP
+|  2> %scf
+|  3>   Convergence Tight
+|  4>   STABPerform true
+|  5> end
+|  6> *xyzfile 0 1 h2.xyz
+|  7> 
+|  8>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  H      0.000000    0.000000    0.000000
+  H      0.000000    0.000000    2.500000
+
+[fixture: 28 lines trimmed]
+------------------------------------------------------------------------------
+                             ORCA STARTUP CALCULATIONS
+------------------------------------------------------------------------------
+------------------------------------------------------------------------------
+                   ___                                                        
+                  /   \      - P O W E R E D   B Y -                         
+                 /     \                                                     
+                 |  |  |   _    _      __       _____    __    __             
+                 |  |  |  | |  | |    /  \     |  _  \  |  |  /  |          
+                  \  \/   | |  | |   /    \    | | | |  |  | /  /          
+                 / \  \   | |__| |  /  /\  \   | |_| |  |  |/  /          
+                |  |  |   |  __  | /  /__\  \  |    /   |      \           
+                |  |  |   | |  | | |   __   |  |    \   |  |\   \          
+                \     /   | |  | | |  |  |  |  | |\  \  |  | \   \       
+                 \___/    |_|  |_| |__|  |__|  |_| \__\ |__|  \__/        
+                                                                              
+                      - O R C A' S   B I G   F R I E N D -                    
+                                      &                                       
+                       - I N T E G R A L  F E E D E R -                       
+                                                                              
+ v1 FN, 2020, v2 2021, v3 2022-2024                                           
+------------------------------------------------------------------------------
+
+
+[fixture: 4 lines trimmed]
+Number of atoms                             ...      2
+[fixture: 33 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 10 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 34 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 4.0 MB
+[fixture: 83 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.2 sec)
+Making the grid                                    ... done (   0.0 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+Transforming the Hamiltonian                       ... done (   0.0 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.1 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   0.6 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (h2_6.en.tmp) ****
+Finished Guess after   1.3 sec
+Maximum memory used throughout the entire GUESS-calculation: 2.0 MB
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+----------------------------------------D-I-I-S--------------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     DIISErr   Damp  Time(sec)
+-------------------------------------------------------------------------------------------
+               ***  Starting incremental Fock matrix formation  ***
+    1     -0.8631127980169961     0.00e+00  1.40e-03  4.27e-03  1.19e-02  0.700   1.0
+    2     -0.8636388316527659    -5.26e-04  1.33e-03  4.06e-03  9.58e-03  0.700   1.2
+                               ***Turning on AO-DIIS***
+    3     -0.8640662997720707    -4.27e-04  1.21e-03  3.71e-03  7.37e-03  0.700   0.9
+    4     -0.8643920401039202    -3.26e-04  3.10e-03  9.54e-03  5.36e-03  0.000   0.8
+                              *** Initializing SOSCF ***
+---------------------------------------S-O-S-C-F--------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     MaxGrad    Time(sec)
+--------------------------------------------------------------------------------------
+    5     -0.8652611836306254    -8.69e-04  1.01e-04  3.19e-04  2.17e-04     1.2
+               *** Restarting incremental Fock matrix formation ***
+    6     -0.8652618417716575    -6.58e-07  2.40e-05  7.57e-05  1.17e-04     1.0
+    7     -0.8652618753273904    -3.36e-08  5.28e-06  1.67e-05  2.12e-05     0.9
+    8     -0.8652618764562103    -1.13e-09  3.73e-09  1.12e-08  7.41e-08     1.0
+                 **** Energy Check signals convergence ****
+
+               *****************************************************
+               *                     SUCCESS                       *
+               *           SCF CONVERGED AFTER   8 CYCLES          *
+               *****************************************************
+
+             **** ENERGY FILE WAS UPDATED (h2_6.en.tmp) ****
+
+-------------------------------------------------------------------------------------------
+                               WAVEFUNCTION STABILITY ANALYSIS
+-------------------------------------------------------------------------------------------
+
+
+                       ****Iteration    0****
+   Lowest Energy          :    -0.306159277384
+   Maximum Energy change  :     0.537458528330 (vector 2)
+   Maximum residual norm  :     0.000604277737
+
+                       ****Iteration    1****
+   Lowest Energy          :    -0.306178231080
+   Maximum Energy change  :     0.000441523848 (vector 1)
+   Maximum residual norm  :     0.000000000000
+
+      *** CONVERGENCE OF RESIDUAL NORM REACHED ***
+The eigenvalues of the stability matrix:
+   E( 0) =  -0.30617823 Eh
+   E( 1) =   0.37416057 Eh
+   E( 2) =   0.53745800 Eh
+
+The stability analysis indicates that the wavefunction is unstable
+Restart requested: Orbitals will be transformed and reconvergence attempted
+Orbitals have been transformed and reconvergence is now attempted
+
+                  **************************************************
+                  * The wavefunction in try  1/ 5 is unstable.     *
+                  *         Trying to re-converging now            *
+                  **************************************************
+
+----------------------------------------D-I-I-S--------------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     DIISErr   Damp  Time(sec)
+-------------------------------------------------------------------------------------------
+               ***  Starting incremental Fock matrix formation  ***
+    1     -0.9144751215616675     0.00e+00  5.32e-03  1.85e-02  6.52e-02  0.700   1.1
+    2     -0.9243180896098129    -9.84e-03  4.91e-03  1.72e-02  6.46e-02  0.700   1.1
+                               ***Turning on AO-DIIS***
+    3     -0.9351594732210784    -1.08e-02  5.54e-03  2.05e-02  6.20e-02  0.700   0.9
+    4     -0.9462665666879908    -1.11e-02  2.73e-02  1.18e-01  5.57e-02  0.000   1.5
+    5     -0.9986947630401879    -5.24e-02  4.03e-03  1.73e-02  9.87e-03  0.000   1.0
+                              *** Initializing SOSCF ***
+---------------------------------------S-O-S-C-F--------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     MaxGrad    Time(sec)
+--------------------------------------------------------------------------------------
+    6     -0.9993139423723232    -6.19e-04  9.83e-04  4.65e-03  2.47e-03     1.4
+               *** Restarting incremental Fock matrix formation ***
+    7     -0.9993617598763673    -4.78e-05  4.65e-05  2.42e-04  2.88e-04     1.1
+    8     -0.9993621551557479    -3.95e-07  2.69e-05  1.36e-04  1.05e-04     1.1
+    9     -0.9993622180514663    -6.29e-08  2.46e-06  1.36e-05  9.73e-06     1.1
+   10     -0.9993622182973625    -2.46e-10  1.34e-06  7.25e-06  3.46e-06     1.1
+                 **** Energy Check signals convergence ****
+
+               *****************************************************
+               *                     SUCCESS                       *
+               *           SCF CONVERGED AFTER  10 CYCLES          *
+               *****************************************************
+
+             **** ENERGY FILE WAS UPDATED (h2_6.en.tmp) ****
+
+-------------------------------------------------------------------------------------------
+                               WAVEFUNCTION STABILITY ANALYSIS
+-------------------------------------------------------------------------------------------
+
+
+                       ****Iteration    0****
+   Lowest Energy          :     0.360094547062
+   Maximum Energy change  :     0.699389641885 (vector 2)
+   Maximum residual norm  :     0.000891918041
+
+                       ****Iteration    1****
+   Lowest Energy          :     0.359779386415
+   Maximum Energy change  :     0.000658572289 (vector 1)
+   Maximum residual norm  :     0.000001195861
+
+      *** CONVERGENCE OF RESIDUAL NORM REACHED ***
+The eigenvalues of the stability matrix:
+   E( 0) =   0.35977939 Eh
+   E( 1) =   0.37655929 Eh
+   E( 2) =   0.69883170 Eh
+
+The stability analysis shows that the wavefunction is stable
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :         -0.99936221833218 Eh             -27.19403 eV
+
+Components:
+Nuclear Repulsion  :          0.21167088332000 Eh               5.75986 eV
+Electronic Energy  :         -1.21103310165218 Eh             -32.95389 eV
+One Electron Energy:         -1.42385496270709 Eh             -38.74506 eV
+Two Electron Energy:          0.21282186105491 Eh               5.79118 eV
+
+Virial components:
+Potential Energy   :         -1.99159174941483 Eh             -54.19397 eV
+Kinetic Energy     :          0.99222953108265 Eh              26.99994 eV
+Virial Ratio       :          2.00718854561984
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    2.4590e-10  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    7.2491e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    1.3372e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    2.4687e-03  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    3.4616e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    4.9107e-06  Tolerance :   1.0000e-05
+
+
+----------------------
+UHF SPIN CONTAMINATION
+----------------------
+
+Expectation value of <S**2>     :     0.977701
+Ideal value S*(S+1) for S=0.0   :     0.000000
+Deviation                       :     0.977701
+
+[fixture: 146 lines trimmed]
+SCF Stability Analysis      ....       3.206 sec  ( 25.2%)
+[fixture: 2 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 3.6 MB
+[fixture: 2 lines trimmed]
+FINAL SINGLE POINT ENERGY        -0.999362218332
+[fixture: 3 lines trimmed]
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... h2_6.gbw
+Number of atoms                         ...      2
+Number of basis functions               ...     10
+Max core memory                         ...   4096 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     2.362158
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ...  NO
+IR spectrum                             ...  NO
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :    -0.9993622183321833 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:     -0.000000000       0.000000000       0.000000000
+Nuclear contribution   :      0.000000000       0.000000000       0.000000000
+                        -----------------------------------------
+Total Dipole Moment    :     -0.000000000       0.000000000       0.000000000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.000000000
+Magnitude (Debye)      :      0.000000000
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             0.000000             5.351629             5.351629 
+Rotational constants in MHz :             0.000000        160437.790474        160437.790474 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.000000     0.000000    -0.000000 
+x,y,z [Debye]:     0.000000     0.000000    -0.000000 
+
+ 
+
+Dipole moment calculation done in   0.0 sec 
+
+Maximum memory used throughout the entire PROP-calculation: 0.8 MB
+
+[fixture: 78 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

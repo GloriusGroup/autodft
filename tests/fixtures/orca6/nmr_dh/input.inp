@@ -1,0 +1,5 @@
+!revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF CPCM(MeCN)
+%maxcore 3000
+%pal nprocs 8 end
+
+*xyzfile 0 1 input.xyz

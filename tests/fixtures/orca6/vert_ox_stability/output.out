@@ -1,0 +1,816 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 86 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+with the zero-damping scheme (D30)
+
+
+XCFun DFT library Copyright 2009-2010 Ulf Ekstrom and contributors.
+See http://admol.org/xcfun for more information.
+This is free software; see the source code for copying conditions.
+There is ABSOLUTELY NO WARRANTY; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+For details see the documentation.
+Scientific users of this library should cite U. Ekstrom, L. Visscher, R. Bast, A. J. Thorvaldsen and K. Ruud;
+J.Chem.Theor.Comp. 2010, DOI: 10.1021/ct100117s
+XCFun Version 0.99 
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: your system is open-shell and RHF/RKS was chosen
+  ===> : WILL SWITCH to UHF/UKS
+
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !wB97X-D3 def2-SVP Hirshfeld NBO
+|  2> ! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)
+|  3> %maxcore 1500
+|  4> %pal nprocs 4 end
+|  5> %scf
+|  6>   STABPerform true
+|  7>   Convergence Tight
+|  8> end
+|  9> %elprop
+| 10>   Dipole true
+| 11>   Quadrupole true
+| 12>   Polar true
+| 13> end
+| 14> %nbo
+| 15>   NBOKEYLIST = "$NBO BNDIDX ARCHIVE $END"
+| 16> end
+| 17> 
+| 18> *xyzfile 1 2 input.xyz
+| 19> 
+| 20> 
+| 21>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.957572   -0.124978    0.383269
+  C      0.633278   -0.373663   -0.290899
+  O      0.545735   -1.130152   -1.256852
+  C     -0.561260    0.358690    0.292074
+  C     -1.852055    0.051766   -0.445368
+  H      1.901486   -0.440018    1.428115
+  H      2.206023    0.937375    0.321815
+  H      2.740762   -0.700615   -0.117833
+  H     -0.359238    1.433844    0.244504
+  H     -0.661521    0.066646    1.342639
+  H     -2.687107    0.597623    0.004362
+  H     -1.781518    0.341613   -1.498994
+  H     -2.082156   -1.018132   -0.406834
+
+[fixture: 131 lines trimmed]
+Number of atoms                             ...     13
+[fixture: 45 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 110 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 34.1 MB
+[fixture: 104 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.2 sec)
+Making the grid                                    ... done (   0.3 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     39.995914930
+     EX              =    -30.930227124
+     EC              =     -1.295439016
+     EX+EC           =    -32.225666140
+Transforming the Hamiltonian                       ... done (   0.1 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.1 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   7.1 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after  10.1 sec
+Maximum memory used throughout the entire GUESS-calculation: 7.6 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 55 lines trimmed]
+               *           SCF CONVERGED AFTER  15 CYCLES          *
+[fixture: 9 lines trimmed]
+-------------------------------------------------------------------------------------------
+                               WAVEFUNCTION STABILITY ANALYSIS
+-------------------------------------------------------------------------------------------
+
+
+                       ****Iteration    0****
+   Lowest Energy          :     0.106458123793
+   Maximum Energy change  :     0.130134640723 (vector 2)
+   Maximum residual norm  :     0.007089822582
+
+                       ****Iteration    1****
+   Lowest Energy          :     0.089850928947
+   Maximum Energy change  :     0.016607194846 (vector 0)
+   Maximum residual norm  :     0.003073146221
+
+                       ****Iteration    2****
+   Lowest Energy          :     0.086886028343
+   Maximum Energy change  :     0.003135206730 (vector 2)
+   Maximum residual norm  :     0.001112185516
+
+                       ****Iteration    3****
+   Lowest Energy          :     0.086730630081
+   Maximum Energy change  :     0.003361334193 (vector 2)
+   Maximum residual norm  :     0.001799920869
+
+                       ****Iteration    4****
+   Lowest Energy          :     0.086723852450
+   Maximum Energy change  :     0.002379884268 (vector 1)
+   Maximum residual norm  :     0.000845577227
+
+                       ****Iteration    5****
+   Lowest Energy          :     0.086723199312
+   Maximum Energy change  :     0.001195020763 (vector 1)
+   Maximum residual norm  :     0.000339325107
+
+                       ****Iteration    6****
+   Lowest Energy          :     0.086723065814
+   Maximum Energy change  :     0.000416253082 (vector 1)
+   Maximum residual norm  :     0.000113545802
+
+                       ****Iteration    7****
+   Lowest Energy          :     0.086723054276
+   Maximum Energy change  :     0.000153040982 (vector 1)
+   Maximum residual norm  :     0.000049591807
+
+      *** CONVERGENCE OF RESIDUAL NORM REACHED ***
+The eigenvalues of the stability matrix:
+   E( 0) =   0.08672305 Eh
+   E( 1) =   0.10978318 Eh
+   E( 2) =   0.11408792 Eh
+
+The stability analysis shows that the wavefunction is stable
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :       -231.97651567598086 Eh           -6312.40191 eV
+
+Components:
+Nuclear Repulsion  :        176.07287026450402 Eh            4791.18638 eV
+Electronic Energy  :       -407.95437473788940 Eh          -11101.00290 eV
+One Electron Energy:       -651.88534671143316 Eh          -17738.70210 eV
+Two Electron Energy:        243.93097197354376 Eh            6637.69920 eV
+CPCM Dielectric    :         -0.09501293899281 Eh              -2.58543 eV
+
+Virial components:
+Potential Energy   :       -461.45279809197808 Eh          -12556.76901 eV
+Kinetic Energy     :        229.47628241599722 Eh            6244.36710 eV
+Virial Ratio       :          2.01089538855023
+
+DFT components:
+N(Alpha)           :       20.000000497860 electrons
+N(Beta)            :       19.000000517578 electrons
+N(Total)           :       39.000001015438 electrons
+E(XC)              :      -22.469955244271 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -1.01057799819658
+Corrected charge        :         -1.00000000000000
+Outlying charge corr.   :          0.00000928749068 Eh               0.00025 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    3.8099e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    5.7502e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    5.4029e-07  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    2.8907e-03  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    3.0098e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    1.7675e-05  Tolerance :   1.0000e-05
+
+
+----------------------
+UHF SPIN CONTAMINATION
+----------------------
+
+Warning: in a DFT calculation there is little theoretical justification to 
+         calculate <S**2> as in Hartree-Fock theory. We will do it anyways
+         but you should keep in mind that the values have only limited relevance
+
+Expectation value of <S**2>     :     0.757546
+Ideal value S*(S+1) for S=0.5   :     0.750000
+Deviation                       :     0.007546
+
+[fixture: 525 lines trimmed]
+------------------
+HIRSHFELD ANALYSIS
+------------------
+
+Total integrated alpha density =     20.000000498
+Total integrated beta density  =     19.000000518
+
+  ATOM     CHARGE      SPIN    
+   0 C    0.005793    0.099495
+   1 C    0.322900    0.049612
+   2 O    0.085100    0.718350
+   3 C    0.029899    0.097564
+   4 C   -0.056814    0.007209
+   5 H    0.102004    0.005144
+   6 H    0.101992    0.005139
+   7 H    0.079375    0.002757
+   8 H    0.095177    0.004481
+   9 H    0.095224    0.004476
+  10 H    0.055039    0.002833
+  11 H    0.042140    0.001471
+  12 H    0.042169    0.001471
+
+  TOTAL   0.999999    1.000000
+
+Now starting NBO....
+
+ *********************************** NBO 7.0 ***********************************
+             N A T U R A L   A T O M I C   O R B I T A L   A N D
+          N A T U R A L   B O N D   O R B I T A L   A N A L Y S I S
+ ************************** Felix Katzenburg (I102856) *************************
+  (c) Copyright 1996-2021 Board of Regents of the University of Wisconsin System
+      on behalf of the Theoretical Chemistry Institute.  All rights reserved.
+
+          Cite this program [NBO 7.0.10 (8-Feb-2021)] as:
+
+          NBO 7.0.  E. D. Glendening, J. K. Badenhoop, A. E. Reed,
+          J. E. Carpenter, J. A. Bohmann, C. M. Morales, P. Karafiloglou,
+          C. R. Landis, and F. Weinhold, Theoretical Chemistry Institute,
+          University of Wisconsin, Madison, WI (2018)
+
+       /ARCHIVE/ : Write the archive file to lfn47
+       /BNDIDX / : Print bond indices based on the NAO density matrix
+
+ Job title: ORCA Job: input
+
+ Warning: natural populations do not reflect Cs point group symmetry
+
+
+ NATURAL POPULATIONS:  Natural atomic orbital occupancies
+
+  NAO Atom No lang   Type(AO)    Occupancy     Spin
+ -----------------------------------------------------
+   1    C  1  s      Cor( 1s)     1.99994     0.00000
+   2    C  1  s      Val( 2s)     1.13872     0.00788
+   3    C  1  s      Ryd( 3s)     0.00082    -0.00009
+   4    C  1  px     Val( 2p)     1.04542     0.07364
+   5    C  1  px     Ryd( 3p)     0.00170     0.00001
+   6    C  1  py     Val( 2p)     1.27265     0.00934
+   7    C  1  py     Ryd( 3p)     0.00179     0.00007
+   8    C  1  pz     Val( 2p)     1.21736     0.03194
+   9    C  1  pz     Ryd( 3p)     0.00232     0.00013
+  10    C  1  dxy    Ryd( 3d)     0.00038     0.00002
+  11    C  1  dxz    Ryd( 3d)     0.00079     0.00015
+  12    C  1  dyz    Ryd( 3d)     0.00048     0.00001
+  13    C  1  dx2y2  Ryd( 3d)     0.00084     0.00014
+  14    C  1  dz2    Ryd( 3d)     0.00051    -0.00002
+
+  15    C  2  s      Cor( 1s)     1.99996     0.00000
+  16    C  2  s      Val( 2s)     0.89238    -0.01634
+  17    C  2  s      Ryd( 3s)     0.00442    -0.00046
+  18    C  2  px     Val( 2p)     1.02899     0.00960
+  19    C  2  px     Ryd( 3p)     0.00338    -0.00078
+  20    C  2  py     Val( 2p)     0.66610    -0.02895
+  21    C  2  py     Ryd( 3p)     0.00711    -0.00032
+  22    C  2  pz     Val( 2p)     0.69729    -0.02537
+  23    C  2  pz     Ryd( 3p)     0.01098    -0.00054
+  24    C  2  dxy    Ryd( 3d)     0.00144     0.00059
+  25    C  2  dxz    Ryd( 3d)     0.00175     0.00101
+  26    C  2  dyz    Ryd( 3d)     0.00179     0.00001
+  27    C  2  dx2y2  Ryd( 3d)     0.00200     0.00011
+  28    C  2  dz2    Ryd( 3d)     0.00341    -0.00009
+
+  29    O  3  s      Cor( 1s)     1.99996     0.00000
+  30    O  3  s      Val( 2s)     1.71874     0.01290
+  31    O  3  s      Ryd( 3s)     0.00067    -0.00009
+  32    O  3  px     Val( 2p)     1.20186     0.72826
+  33    O  3  px     Ryd( 3p)     0.00207     0.00133
+  34    O  3  py     Val( 2p)     1.56792     0.05272
+  35    O  3  py     Ryd( 3p)     0.00039     0.00000
+  36    O  3  pz     Val( 2p)     1.59522     0.02375
+  37    O  3  pz     Ryd( 3p)     0.00029    -0.00003
+  38    O  3  dxy    Ryd( 3d)     0.00069     0.00017
+  39    O  3  dxz    Ryd( 3d)     0.00105     0.00028
+  40    O  3  dyz    Ryd( 3d)     0.00258     0.00004
+  41    O  3  dx2y2  Ryd( 3d)     0.00113     0.00000
+  42    O  3  dz2    Ryd( 3d)     0.00266    -0.00002
+
+  43    C  4  s      Cor( 1s)     1.99994     0.00000
+  44    C  4  s      Val( 2s)     1.06179     0.00732
+  45    C  4  s      Ryd( 3s)     0.00120    -0.00002
+  46    C  4  px     Val( 2p)     1.01028     0.05930
+  47    C  4  px     Ryd( 3p)     0.00215     0.00010
+  48    C  4  py     Val( 2p)     1.19997     0.03167
+  49    C  4  py     Ryd( 3p)     0.00161    -0.00005
+  50    C  4  pz     Val( 2p)     1.20356     0.02446
+  51    C  4  pz     Ryd( 3p)     0.00205     0.00003
+  52    C  4  dxy    Ryd( 3d)     0.00102     0.00017
+  53    C  4  dxz    Ryd( 3d)     0.00077     0.00011
+  54    C  4  dyz    Ryd( 3d)     0.00053     0.00002
+  55    C  4  dx2y2  Ryd( 3d)     0.00060     0.00001
+  56    C  4  dz2    Ryd( 3d)     0.00083     0.00000
+
+  57    C  5  s      Cor( 1s)     1.99994     0.00000
+  58    C  5  s      Val( 2s)     1.09606    -0.00080
+  59    C  5  s      Ryd( 3s)     0.00062     0.00005
+  60    C  5  px     Val( 2p)     1.10262     0.00441
+  61    C  5  px     Ryd( 3p)     0.00269     0.00041
+  62    C  5  py     Val( 2p)     1.24145    -0.00003
+  63    C  5  py     Ryd( 3p)     0.00233     0.00033
+  64    C  5  pz     Val( 2p)     1.20120    -0.00108
+  65    C  5  pz     Ryd( 3p)     0.00198     0.00029
+  66    C  5  dxy    Ryd( 3d)     0.00046     0.00000
+  67    C  5  dxz    Ryd( 3d)     0.00060    -0.00001
+  68    C  5  dyz    Ryd( 3d)     0.00033     0.00000
+  69    C  5  dx2y2  Ryd( 3d)     0.00075     0.00000
+  70    C  5  dz2    Ryd( 3d)     0.00078     0.00000
+
+  71    H  6  s      Val( 1s)     0.69159    -0.00110
+  72    H  6  s      Ryd( 2s)     0.00048    -0.00003
+  73    H  6  px     Ryd( 2p)     0.00009     0.00000
+  74    H  6  py     Ryd( 2p)     0.00016     0.00001
+  75    H  6  pz     Ryd( 2p)     0.00102    -0.00001
+
+  76    H  7  s      Val( 1s)     0.69161    -0.00110
+  77    H  7  s      Ryd( 2s)     0.00048    -0.00003
+  78    H  7  px     Ryd( 2p)     0.00020    -0.00001
+  79    H  7  py     Ryd( 2p)     0.00099     0.00000
+  80    H  7  pz     Ryd( 2p)     0.00009     0.00001
+
+  81    H  8  s      Val( 1s)     0.71910    -0.00374
+  82    H  8  s      Ryd( 2s)     0.00102     0.00010
+  83    H  8  px     Ryd( 2p)     0.00064    -0.00001
+  84    H  8  py     Ryd( 2p)     0.00031    -0.00001
+  85    H  8  pz     Ryd( 2p)     0.00024    -0.00001
+
+  86    H  9  s      Val( 1s)     0.68774    -0.00195
+  87    H  9  s      Ryd( 2s)     0.00161    -0.00003
+  88    H  9  px     Ryd( 2p)     0.00006     0.00000
+  89    H  9  py     Ryd( 2p)     0.00119    -0.00001
+  90    H  9  pz     Ryd( 2p)     0.00007     0.00000
+
+  91    H 10  s      Val( 1s)     0.68767    -0.00195
+  92    H 10  s      Ryd( 2s)     0.00161    -0.00003
+  93    H 10  px     Ryd( 2p)     0.00009     0.00000
+  94    H 10  py     Ryd( 2p)     0.00013     0.00001
+  95    H 10  pz     Ryd( 2p)     0.00110    -0.00001
+
+  96    H 11  s      Val( 1s)     0.74405     0.00176
+  97    H 11  s      Ryd( 2s)     0.00080     0.00001
+  98    H 11  px     Ryd( 2p)     0.00064    -0.00001
+  99    H 11  py     Ryd( 2p)     0.00030     0.00000
+ 100    H 11  pz     Ryd( 2p)     0.00021     0.00000
+
+ 101    H 12  s      Val( 1s)     0.76086     0.00013
+ 102    H 12  s      Ryd( 2s)     0.00128     0.00007
+ 103    H 12  px     Ryd( 2p)     0.00008     0.00000
+ 104    H 12  py     Ryd( 2p)     0.00016     0.00000
+ 105    H 12  pz     Ryd( 2p)     0.00095     0.00000
+
+ 106    H 13  s      Val( 1s)     0.76081     0.00013
+ 107    H 13  s      Ryd( 2s)     0.00128     0.00007
+ 108    H 13  px     Ryd( 2p)     0.00015     0.00000
+ 109    H 13  py     Ryd( 2p)     0.00094     0.00000
+ 110    H 13  pz     Ryd( 2p)     0.00010     0.00000
+
+
+ Summary of Natural Population Analysis:
+
+                                     Natural Population                 Natural
+             Natural    ---------------------------------------------    Spin
+  Atom No    Charge        Core      Valence    Rydberg      Total      Density
+ -------------------------------------------------------------------------------
+    C  1   -0.68373      1.99994     4.67415    0.00964     6.68373     0.12321
+    C  2    0.67900      1.99996     3.28477    0.03627     5.32100    -0.06152
+    O  3   -0.09525      1.99996     6.08375    0.01154     8.09525     0.81930
+    C  4   -0.48632      1.99994     4.47562    0.01076     6.48632     0.12313
+    C  5   -0.65182      1.99994     4.64133    0.01055     6.65182     0.00357
+    H  6    0.30665      0.00000     0.69159    0.00176     0.69335    -0.00113
+    H  7    0.30663      0.00000     0.69161    0.00176     0.69337    -0.00113
+    H  8    0.27870      0.00000     0.71910    0.00220     0.72130    -0.00366
+    H  9    0.30933      0.00000     0.68774    0.00293     0.69067    -0.00198
+    H 10    0.30940      0.00000     0.68767    0.00293     0.69060    -0.00198
+    H 11    0.25400      0.00000     0.74405    0.00195     0.74600     0.00178
+    H 12    0.23668      0.00000     0.76086    0.00246     0.76332     0.00021
+    H 13    0.23672      0.00000     0.76081    0.00246     0.76328     0.00021
+ ===============================================================================
+ * Total *  1.00000      9.99974    28.90305    0.09721    39.00000     1.00000
+
+                                 Natural Population
+ ---------------------------------------------------------
+   Core                       9.99974 ( 99.9974% of   10)
+   Valence                   28.90305 ( 99.6657% of   29)
+   Natural Minimal Basis     38.90279 ( 99.7507% of   39)
+   Natural Rydberg Basis      0.09721 (  0.2493% of   39)
+ ---------------------------------------------------------
+
+    Atom No         Natural Electron Configuration
+ ----------------------------------------------------------------------------
+      C  1      [core]2s( 1.14)2p( 3.54)3p( 0.01)
+      C  2      [core]2s( 0.89)2p( 2.39)3p( 0.02)3d( 0.01)
+      O  3      [core]2s( 1.72)2p( 4.37)3d( 0.01)
+      C  4      [core]2s( 1.06)2p( 3.41)3p( 0.01)
+      C  5      [core]2s( 1.10)2p( 3.55)3p( 0.01)
+      H  6            1s( 0.69)
+      H  7            1s( 0.69)
+      H  8            1s( 0.72)
+      H  9            1s( 0.69)
+      H 10            1s( 0.69)
+      H 11            1s( 0.74)
+      H 12            1s( 0.76)
+      H 13            1s( 0.76)
+
+
+ Wiberg bond index matrix in the NAO basis:
+
+     Atom    1       2       3       4       5       6       7       8       9
+     ---- ------  ------  ------  ------  ------  ------  ------  ------  ------
+   1.  C  0.0000  0.9909  0.1007  0.0292  0.0066  0.8675  0.8675  0.9069  0.0023
+   2.  C  0.9909  0.0000  1.7062  0.9672  0.0113  0.0147  0.0147  0.0025  0.0149
+   3.  O  0.1007  1.7062  0.0000  0.0953  0.0107  0.0186  0.0186  0.0050  0.0176
+   4.  C  0.0292  0.9672  0.0953  0.0000  1.0280  0.0022  0.0022  0.0065  0.8506
+   5.  C  0.0066  0.0113  0.0107  1.0280  0.0000  0.0003  0.0003  0.0007  0.0051
+   6.  H  0.8675  0.0147  0.0186  0.0022  0.0003  0.0000  0.0017  0.0009  0.0006
+   7.  H  0.8675  0.0147  0.0186  0.0022  0.0003  0.0017  0.0000  0.0009  0.0004
+   8.  H  0.9069  0.0025  0.0050  0.0065  0.0007  0.0009  0.0009  0.0000  0.0002
+   9.  H  0.0023  0.0149  0.0176  0.8506  0.0051  0.0006  0.0004  0.0002  0.0000
+  10.  H  0.0023  0.0149  0.0176  0.8506  0.0051  0.0004  0.0006  0.0002  0.0018
+  11.  H  0.0003  0.0094  0.0049  0.0036  0.9139  0.0000  0.0000  0.0003  0.0014
+  12.  H  0.0002  0.0016  0.0006  0.0026  0.9280  0.0000  0.0000  0.0000  0.0010
+  13.  H  0.0002  0.0016  0.0006  0.0026  0.9279  0.0000  0.0000  0.0000  0.0109
+
+     Atom   10      11      12      13
+     ---- ------  ------  ------  ------
+   1.  C  0.0023  0.0003  0.0002  0.0002
+   2.  C  0.0149  0.0094  0.0016  0.0016
+   3.  O  0.0176  0.0049  0.0006  0.0006
+   4.  C  0.8506  0.0036  0.0026  0.0026
+   5.  C  0.0051  0.9139  0.9280  0.9279
+   6.  H  0.0004  0.0000  0.0000  0.0000
+   7.  H  0.0006  0.0000  0.0000  0.0000
+   8.  H  0.0002  0.0003  0.0000  0.0000
+   9.  H  0.0018  0.0014  0.0010  0.0109
+  10.  H  0.0000  0.0014  0.0109  0.0010
+  11.  H  0.0014  0.0000  0.0009  0.0009
+  12.  H  0.0109  0.0009  0.0000  0.0005
+  13.  H  0.0010  0.0009  0.0005  0.0000
+
+
+ Wiberg bond index, Totals by atom:
+
+     Atom    1
+     ---- ------
+   1.  C  3.7744
+   2.  C  3.7499
+   3.  O  1.9967
+   4.  C  3.8406
+   5.  C  3.8379
+   6.  H  0.9069
+   7.  H  0.9069
+   8.  H  0.9240
+   9.  H  0.9067
+  10.  H  0.9067
+  11.  H  0.9370
+  12.  H  0.9462
+  13.  H  0.9462
+
+
+ NBI: Natural Binding Index (NCU strength parameters)
+
+     Atom    1       2       3       4       5       6       7       8       9
+     ---- ------  ------  ------  ------  ------  ------  ------  ------  ------
+   1.  C  0.0000  0.9946  0.3040  0.1609  0.0796  0.9314  0.9314  0.9523  0.0466
+   2.  C  0.9946  0.0000  1.3037  0.9825  0.1061  0.1212  0.1212  0.0504  0.1221
+   3.  O  0.3040  1.3037  0.0000  0.2970  0.0959  0.1353  0.1353  0.0683  0.1320
+   4.  C  0.1609  0.9825  0.2970  0.0000  1.0139  0.0459  0.0458  0.0802  0.9223
+   5.  C  0.0796  0.1061  0.0959  1.0139  0.0000  0.0170  0.0170  0.0260  0.0713
+   6.  H  0.9314  0.1212  0.1353  0.0459  0.0170  0.0000  0.0408  0.0296  0.0242
+   7.  H  0.9314  0.1212  0.1353  0.0458  0.0170  0.0408  0.0000  0.0297  0.0183
+   8.  H  0.9523  0.0504  0.0683  0.0802  0.0260  0.0296  0.0297  0.0000  0.0129
+   9.  H  0.0466  0.1221  0.1320  0.9223  0.0713  0.0242  0.0183  0.0129  0.0000
+  10.  H  0.0466  0.1221  0.1320  0.9223  0.0713  0.0183  0.0242  0.0129  0.0422
+  11.  H  0.0168  0.0971  0.0607  0.0598  0.9560  0.0065  0.0065  0.0165  0.0367
+  12.  H  0.0126  0.0398  0.0252  0.0506  0.9633  0.0044  0.0063  0.0016  0.0310
+  13.  H  0.0126  0.0398  0.0252  0.0505  0.9633  0.0063  0.0043  0.0016  0.1045
+
+     Atom   10      11      12      13
+     ---- ------  ------  ------  ------
+   1.  C  0.0466  0.0168  0.0126  0.0126
+   2.  C  0.1221  0.0971  0.0398  0.0398
+   3.  O  0.1320  0.0607  0.0252  0.0252
+   4.  C  0.9223  0.0598  0.0506  0.0505
+   5.  C  0.0713  0.9560  0.9633  0.9633
+   6.  H  0.0183  0.0065  0.0044  0.0063
+   7.  H  0.0242  0.0065  0.0063  0.0043
+   8.  H  0.0129  0.0165  0.0016  0.0016
+   9.  H  0.0422  0.0367  0.0310  0.1045
+  10.  H  0.0000  0.0367  0.1045  0.0310
+  11.  H  0.0367  0.0000  0.0292  0.0292
+  12.  H  0.1045  0.0292  0.0000  0.0228
+  13.  H  0.0310  0.0292  0.0228  0.0000
+
+
+[fixture: 1795 lines trimmed]
+ Maximum scratch memory used by NBO was 414280 words (3.16 MB)
+[fixture: 29 lines trimmed]
+SCF Stability Analysis      ....      31.924 sec  ( 31.8%)
+[fixture: 2 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 18.5 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...     13
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1500 MB
+[fixture: 19 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 8.1 MB
+[fixture: 35 lines trimmed]
+FINAL SINGLE POINT ENERGY      -231.979311862176
+[fixture: 8 lines trimmed]
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...     13
+Number of basis functions               ...    110
+Max core memory                         ...   1500 MB
+
+Electric field perturbation             ... YES
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ...  NO
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.265598    -0.469435    -0.511351
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ...  NO (  39 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations      ...      3
+Total number of imaginary perturbations ...      0
+Total number of triplet perturbations   ...      0
+Total number of SOC perturbations       ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                                **********************
+                                * REAL PERTURBATIONS *
+                                **********************
+
+
+
+-------------------
+SHARK CP-SCF DRIVER
+-------------------
+
+Dimension of the orbital basis          ...    110
+Dimension of the CPSCF-problem          ...   3529
+Number of operators                     ...      2
+Max. number of iterations               ...    128
+Convergence Tolerance                   ... 1.0e-04
+Number of perturbations                 ...      3
+Perturbation type                       ... REAL
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   2.6141e+00 (   2.0 sec   0/  3 done)
+  ITERATION   1:   ||err||_max =   9.1439e-01 (   2.0 sec   0/  3 done)
+  ITERATION   2:   ||err||_max =   3.6517e-01 (   2.2 sec   0/  3 done)
+  ITERATION   3:   ||err||_max =   2.1204e-01 (   2.8 sec   0/  3 done)
+  ITERATION   4:   ||err||_max =   8.8208e-02 (   2.1 sec   0/  3 done)
+  ITERATION   5:   ||err||_max =   2.8459e-02 (   2.6 sec   0/  3 done)
+  ITERATION   6:   ||err||_max =   1.2410e-02 (   2.9 sec   0/  3 done)
+  ITERATION   7:   ||err||_max =   4.2215e-03 (   1.9 sec   0/  3 done)
+  ITERATION   8:   ||err||_max =   1.7585e-03 (   2.2 sec   0/  3 done)
+  ITERATION   9:   ||err||_max =   7.9307e-04 (   1.9 sec   0/  3 done)
+  ITERATION  10:   ||err||_max =   3.2918e-04 (   2.4 sec   0/  3 done)
+  ITERATION  11:   ||err||_max =   1.5922e-04 (   2.1 sec   0/  3 done)
+  ITERATION  12:   ||err||_max =   6.6297e-05 (   2.3 sec   3/  3 done)
+
+CP-SCF equations solved in  32.9 sec
+Response densities calculated in   0.5 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 13.5 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...     13
+Number of basis functions               ...    110
+Max core memory                         ...   1500 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ... YES
+Static polarizability (Dipole/Dipole)   ... YES
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.265598    -0.469435    -0.511351
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ...  NO
+IR spectrum                             ...  NO
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   2
+Irrep              :   0
+Energy             :  -231.9765156759808633 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:      2.594306005      -2.450723873      -2.336551934
+Nuclear contribution   :     -1.727435936       2.994425246       3.252647666
+                        -----------------------------------------
+Total Dipole Moment    :      0.866870069       0.543701373       0.916095731
+                        -----------------------------------------
+Magnitude (a.u.)       :      1.373428661
+Magnitude (Debye)      :      3.490978225
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:             0.315178             0.121032             0.092027 
+Rotational constants in MHz :          9448.807318          3628.434699          2758.914565 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.856967     1.073273     0.000335 
+x,y,z [Debye]:     2.178236     2.728043     0.000852 
+
+ 
+
+Dipole moment calculation done in   0.1 sec 
+
+-----------------
+QUADRUPOLE MOMENT
+-----------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   2
+Irrep              :   0
+Energy             :  -231.9765156759808633 Eh
+Basis              : AO
+
+                XX              YY              ZZ              XY              XZ              YZ
+  NUC      289.289326382    54.959627065    72.003585589   -35.714104409    30.493071051    37.448705103
+  EL      -303.202197267   -74.496332925   -91.164474906    35.286426264   -29.371310639   -37.083972541
+  TOT      -13.912870885   -19.536705860   -19.160889316    -0.427678145     1.121760413     0.364732562 (a.u.)
+           -18.713287161   -26.277537537   -25.772051433    -0.575241731     1.508806119     0.490577769 (Buckingham)
+
+diagonalized tensor:
+           -19.923995199   -19.023797670   -13.662673193 (a.u.)
+           -26.798454943   -25.587658480   -18.376762708 (Buckingham)
+            -9.632488698    -6.000099309    15.632588007 (traceless form in Buckingham)
+
+            -0.169801700     0.113995269    -0.978862841
+            -0.768494002    -0.637120635     0.059112316
+             0.616915190    -0.762287593    -0.195788847
+        
+Isotropic quadrupole :   -17.536822021
+
+Quadrupole moment calculation done in   0.0 sec (  0.0 sec for integrals)
+
+
+---------------------------------------------------
+STATIC POLARIZABILITY TENSOR (Dipole/Dipole)
+---------------------------------------------------
+
+Method             : SCF
+Type of density    : Electron Density
+Type of derivative : Electric Field (Direction=X)
+Multiplicity       :   2
+Irrep              :   0
+Basis              : AO
+
+The raw cartesian tensor (atomic units):
+      61.853440812        -2.410763732         2.039677971  
+      -2.410763732        51.311372556         9.026857259  
+       2.039677971         9.026857259        55.327202668  
+diagonalized tensor: 
+      43.528006895        62.364288094        62.599721047  
+
+Orientation: 
+       0.169764555        -0.913892193         0.368756092  
+       0.768320020         0.357067758         0.531212728  
+      -0.617142076         0.193141596         0.762779117  
+
+Isotropic polarizability :  56.16401
+
+
+Polarizability tensor calculation done in   0.1 sec 
+
+Maximum memory used throughout the entire PROP-calculation: 5.9 MB
+
+[fixture: 112 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]
