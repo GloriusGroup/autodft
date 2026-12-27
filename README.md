@@ -1090,8 +1090,8 @@ SLURM's `--mem` is cores × (`%maxcore` + 50 MB) on a first attempt. Every
 retry keeps the previous job's margin over that (its `--mem` ÷ its cores ×
 (`%maxcore` + 50)) and applies it to the new cores × (`%maxcore` + 50); an
 `OUT_OF_MEMORY` retry multiplies the margin by 1.25 first (1.25×, 1.5625×, …).
-NMR MP2-memory retries keep it too. `--mem` stays within the same ceiling
-(400 GB for an MP2-memory retry).
+NMR MP2-memory retries keep it too. `--mem` stays within the same ceiling,
+for MP2-memory retries too.
 
 An optimisation with an imaginary mode is retried with TightSCF and
 `%geom Convergence Tight` from the seed geometry; from the third attempt on,
