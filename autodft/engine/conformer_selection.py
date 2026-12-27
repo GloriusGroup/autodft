@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 # The metadata key holding the window in kcal/mol; absent means keep the N lowest.
 DIVERSITY_WINDOW = "conformer_diversity_window"
+# Conformers a state keeps without a max_conformers_<state> of its own.
+MAX_CONFORMERS_DEFAULT = 1
 
 
 def diverse(xyzs: list[str], energies: list[float], n: int, window: float) -> Optional[list[int]]:

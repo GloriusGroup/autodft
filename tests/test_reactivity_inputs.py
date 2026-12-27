@@ -10,8 +10,10 @@ import pytest
 
 from autodft import categories
 from autodft.config import Settings
-from autodft.engine.state_machine import _create_job_for_task, _keeps_wavefunction, _runs_nbo
-from autodft.models import ComputationTask, MoleculeState, TaskStatus, TaskType
+from sqlmodel import select
+
+from autodft.engine.state_machine import _build_job, _keeps_wavefunction, _runs_nbo
+from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca import blocks
 from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import _s0_with_opt
@@ -152,7 +154,8 @@ def _render(session, tmp_path, state, opt, task_type: str, nbo_exe="/path/to/nbo
     session.commit()
     settings = Settings()
     settings.orca.nbo_exe = nbo_exe
-    job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser(settings.orca))
+    _build_job(session, task, 1, settings, OrcaParser(settings.orca))
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
     if job.success is False:
         return job
     job_dir = tmp_path / task_type / f"job_{job.id}"
@@ -203,8 +206,10 @@ def test_reactivity_vertical_job(session, tmp_path):
 def test_reactivity_without_nbo_exe_fails_the_job(session, tmp_path):
     state, opt = _s0_with_opt(session, ON, header_text=LIB)
     job = _render(session, tmp_path, state, opt, "singlepoint_vert_red", nbo_exe=None)
-    assert job.success is False
+    assert job.success is False and job.job_path is None
     assert "nbo_exe" in job.fail_reason
+    # The same error would recur on every attempt: the task fails at once.
+    assert session.get(ComputationTask, job.task_id).status == TaskStatus.failed
 
 
 def test_snapshot():

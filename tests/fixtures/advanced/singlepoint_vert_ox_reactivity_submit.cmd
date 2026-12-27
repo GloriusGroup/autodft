@@ -35,13 +35,26 @@ orca input.inp > output.out
 ORCA_EXIT=$?
 
 
-# Copy results back to the shared job directory
+# Copy results back. output.out and the geometry decide the job: if either copy fails,
+# the scratch dir is kept and the marker tells the parser that the copy, not ORCA, failed.
+COPY_OK=1
+for f in output.out input.xyz; do
+    [ -f "$f" ] && { cp "$f" "$WORK_DIR"/ || COPY_OK=0; }
+done
+GLOBIGNORE=output.out:input.xyz
 cp *.out *.txt *.xyz "$WORK_DIR"/ 2>/dev/null || true
+unset GLOBIGNORE
 cp *.gbw                                "$WORK_DIR"/ 2>/dev/null || true
 cp input.finalensemble.xyz              "$WORK_DIR"/ 2>/dev/null || true
 
 cd /
-rm -rf "$TMP_DIR"
+if [ "$COPY_OK" -eq 1 ]; then
+    rm -rf "$TMP_DIR"
+else
+    printf '\nAUTODFT COPY-BACK FAILED: results kept in %s on %s\n' "$TMP_DIR" "$(hostname)" \
+        | tee -a "$WORK_DIR"/output.out >&2
+    ORCA_EXIT=74
+fi
 
 
 exit $ORCA_EXIT

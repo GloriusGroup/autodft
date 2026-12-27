@@ -19,12 +19,13 @@ from sqlmodel import Session, col, select
 
 from autodft import categories
 from autodft.config import Settings
-from autodft.engine.state_machine import _create_singlepoint_task, paused_project_names
+from autodft.engine.state_machine import create_singlepoint_task, paused_project_names
 from autodft.extraction import connectivity, results
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import (
     ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
+from autodft.models.state import metadata_value, state_metadata
 from autodft.qm.orca import advanced, blocks, esd_inputs
 
 logger = logging.getLogger(__name__)
@@ -41,13 +42,16 @@ def advance_photophysics(session: Session, settings: Settings) -> None:
     s1_states = session.exec(
         select(MoleculeState).where(
             MoleculeState.description == "S1",
-            col(MoleculeState.metadata_json).contains('"esd_role": "S1"'),
+            metadata_value("esd_role") == "S1",
+            metadata_value("esd_done").is_(None) | metadata_value("esd_skipped").is_not(None),
         )
     ).all()
     for s1 in s1_states:
-        metadata = _metadata(s1)
+        metadata = state_metadata(s1)
         if metadata.get("esd_done"):
-            continue
+            if not _skipped_input_reopened(session, metadata):
+                continue
+            _unmark(session, s1, "esd_done")
         molecule = session.get(Molecule, s1.molecule_id)
         if molecule is None or molecule.archived or molecule.project_name in paused:
             continue
@@ -79,7 +83,7 @@ def partner(session: Session, state: MoleculeState, description: str) -> Optiona
         MoleculeState.singlepoint_header_id == state.singlepoint_header_id,
     )
     if description == "T1":
-        query = query.where(col(MoleculeState.metadata_json).contains('"esd_role": "T1"'))
+        query = query.where(metadata_value("esd_role") == "T1")
     else:
         query = query.where(MoleculeState.description == description)
     return session.exec(query).first()
@@ -107,24 +111,29 @@ def _seed(
         return
 
     for state in (s1, t1):
-        seed = MoleculeGeometry(
-            state_id=state.id, xyz_data=geometry.xyz_data, label=f"seed_from_task_{opt.id}",
-        )
-        session.add(seed)
-        session.flush()
-        session.add(ComputationTask(
-            task_type=TaskType.optimization,
-            state_id=state.id,
-            header_id=state.optimization_header_id,
-            input_geometry_id=seed.id,
-            has_followups=True,
-            status=TaskStatus.created,
-        ))
-    _create_singlepoint_task(
+        seed_optimisation(session, state, geometry, opt)
+    create_singlepoint_task(
         session, s0.id, s0.singlepoint_header_id, geometry.id, opt.id, TaskType.singlepoint_soc,
     )
     _mark(session, s1, esd_seed={"task": opt.id})
     logger.info("Molecule %d: ESD seeded from S0 optimisation %d", molecule.id, opt.id)
+
+
+def seed_optimisation(
+    session: Session, state: MoleculeState, geometry: MoleculeGeometry, opt: ComputationTask,
+) -> None:
+    """Start *state*'s optimisation from S0*'s *geometry*; the label lets a rerun of *opt* remove it."""
+    seed = MoleculeGeometry(state_id=state.id, xyz_data=geometry.xyz_data, label=f"seed_from_task_{opt.id}")
+    session.add(seed)
+    session.flush()
+    session.add(ComputationTask(
+        task_type=TaskType.optimization,
+        state_id=state.id,
+        header_id=state.optimization_header_id,
+        input_geometry_id=seed.id,
+        has_followups=True,
+        status=TaskStatus.created,
+    ))
 
 
 def s0_finished(session: Session, s0: MoleculeState) -> bool:
@@ -176,7 +185,7 @@ def rate_inputs(
     session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeState,
 ) -> dict[str, tuple[Optional[ComputationTask], Optional[ComputationTask]]]:
     """Per state, its optimisation and SOC singlepoint (for S0, the seed conformer's)."""
-    seed = _metadata(s1).get("esd_seed", {}).get("task")
+    seed = state_metadata(s1).get("esd_seed", {}).get("task")
     out = {}
     for name, state in (("S0", s0), ("S1", s1), ("T1", t1)):
         if name == "S0":
@@ -216,11 +225,15 @@ def input_status(pair: tuple[Optional[ComputationTask], Optional[ComputationTask
 
 
 def _join(session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeState) -> None:
-    """Create each wanted rate task whose two states' inputs succeeded."""
-    if "task" not in _metadata(s1)["esd_seed"]:
+    """Create each wanted rate task whose two states' inputs succeeded.
+
+    A rate whose input failed, or whose geometry dissociated, is given up (``esd_skipped``) so the
+    molecule settles; a skipped input that is requeued reopens it.
+    """
+    if "task" not in state_metadata(s1)["esd_seed"]:
         _mark(session, s1, esd_done=True)
         return
-    wanted = wanted_rates(_metadata(s1))
+    wanted = wanted_rates(state_metadata(s1))
     states = {"S0": s0, "S1": s1, "T1": t1}
     inputs = rate_inputs(session, s0, s1, t1)
     existing = set(session.exec(
@@ -230,16 +243,20 @@ def _join(session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeSt
         )
     ).all())
     created = set(existing)
+    skipped: dict[str, list[int]] = {}
     for rate, (initial, final, _) in esd_inputs.RATES.items():
         task_type = TaskType(rate)
         if task_type in existing or rate not in wanted:
             continue
         status = {input_status(inputs[initial]), input_status(inputs[final])}
-        if status != {"successful"}:
-            # Failed or still open: skip it, unchanged, and re-check next tick.
+        if "failed" in status:
+            skipped[rate] = _failed_inputs(inputs[initial], inputs[final])
             continue
+        if status != {"successful"}:
+            continue  # still open: re-checked next tick
         if any(results.broken_bonds(session, inputs[name][0]) for name in (initial, final)):
-            continue  # a dissociated S1/T1 geometry gets no rates
+            skipped[rate] = []  # a dissociated S1/T1 geometry gets no rates
+            continue
         roles = {name: {"opt": inputs[name][0].id, "soc": inputs[name][1].id} for name in (initial, final)}
         plans = _part_plans(session, rate, states[initial], roles)
         stored = [{**roles, "part": k, "parts": len(plans), "plan": plan} for k, plan in enumerate(plans, 1)] \
@@ -258,8 +275,25 @@ def _join(session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeSt
         created.add(task_type)
         logger.info("Molecule %d: created %s (%d part%s)", s1.molecule_id, rate, len(stored),
                     "" if len(stored) == 1 else "s")
-    if {TaskType(rate) for rate in wanted} <= created:
+    if skipped:
+        _mark(session, s1, esd_skipped=skipped)
+    elif "esd_skipped" in state_metadata(s1):
+        _unmark(session, s1, "esd_skipped")
+    if {TaskType(rate) for rate in wanted} <= created | {TaskType(rate) for rate in skipped}:
         _mark(session, s1, esd_done=True)
+
+
+def _failed_inputs(*pairs: tuple[Optional[ComputationTask], Optional[ComputationTask]]) -> list[int]:
+    """Ids of the failed optimisations and SOC singlepoints among *pairs*."""
+    return [t.id for pair in pairs for t in pair if t is not None and t.status == TaskStatus.failed]
+
+
+def _skipped_input_reopened(session: Session, metadata: dict) -> bool:
+    """Whether a failed input a skipped rate was given up on has been requeued since."""
+    ids = [i for task_ids in metadata.get("esd_skipped", {}).values() for i in task_ids]
+    return bool(ids) and session.exec(
+        select(ComputationTask.id).where(col(ComputationTask.id).in_(ids), ComputationTask.status != TaskStatus.failed)
+    ).first() is not None
 
 
 def wanted_rates(metadata: dict) -> tuple[str, ...]:
@@ -292,7 +326,7 @@ def rate_job_input(
     rate = task.task_type.value
     ht_header = _ht_header(session, state)
     if "part" in stored:
-        split = esd_inputs.parts(rate, data, _metadata(state), sp_header, state.charge, ht_header)
+        split = esd_inputs.parts(rate, data, state_metadata(state), sp_header, state.charge, ht_header)
         if len(split) != stored["parts"]:
             raise esd_inputs.EsdInputError(
                 f"the rate now splits into {len(split)} parts, not the {stored['parts']} it was created with"
@@ -304,7 +338,7 @@ def rate_job_input(
             )
         roles = {**roles, **{key: stored[key] for key in ("part", "parts", "plan")}}
     else:
-        text, computed = esd_inputs.build(rate, data, _metadata(state), sp_header, state.charge, ht_header)
+        text, computed = esd_inputs.build(rate, data, state_metadata(state), sp_header, state.charge, ht_header)
     return text, {**roles, "computed": computed}, sources
 
 
@@ -342,7 +376,7 @@ def _part_plans(session: Session, rate: str, state: MoleculeState, roles: dict) 
     try:
         data = _rate_data(session, roles)
         split = esd_inputs.parts(
-            rate, data, _metadata(state), header.header_text, state.charge, _ht_header(session, state),
+            rate, data, state_metadata(state), header.header_text, state.charge, _ht_header(session, state),
         )
     except (OSError, KeyError, ValueError):  # EsdInputError is a ValueError
         return [[]]  # one task; its job build reports the problem
@@ -351,12 +385,12 @@ def _part_plans(session: Session, rate: str, state: MoleculeState, roles: dict) 
 
 def _ht_header(session: Session, state: MoleculeState) -> Optional[str]:
     """The optimisation header as a singlepoint, for HT jobs at ``esd_ht_method`` "opt"."""
-    if categories.esd_settings(_metadata(state))["esd_ht_method"] != "opt":
+    if categories.esd_settings(state_metadata(state))["esd_ht_method"] != "opt":
         return None
     header = session.get(ComputationHeader, state.optimization_header_id)
     if header is None:
         raise esd_inputs.EsdInputError(f"optimisation header {state.optimization_header_id} not found")
-    metadata = _metadata(state)
+    metadata = state_metadata(state)
     if "advanced" in metadata:
         return advanced.render_settings(
             header.header_text, metadata["advanced"]["optimization"], "optimization", as_singlepoint=True,
@@ -364,11 +398,13 @@ def _ht_header(session: Session, state: MoleculeState) -> Optional[str]:
     return blocks.singlepoint_of(header.header_text)
 
 
-def _metadata(state: MoleculeState) -> dict:
-    return json.loads(state.metadata_json) if state.metadata_json else {}
-
-
 def _mark(session: Session, state: MoleculeState, **values) -> None:
     """Record ESD progress in *state*'s metadata."""
-    state.metadata_json = json.dumps({**_metadata(state), **values})
+    state.metadata_json = json.dumps({**state_metadata(state), **values})
+    session.add(state)
+
+
+def _unmark(session: Session, state: MoleculeState, *keys: str) -> None:
+    """Drop *keys* from *state*'s ESD progress."""
+    state.metadata_json = json.dumps({k: v for k, v in state_metadata(state).items() if k not in keys})
     session.add(state)

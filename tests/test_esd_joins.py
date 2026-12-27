@@ -11,7 +11,7 @@ from sqlmodel import col, select
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine import photophysics
-from autodft.engine.state_machine import _create_job_for_task, create_retry_jobs
+from autodft.engine.state_machine import _build_job, _create_job_for_task, create_retry_jobs
 from autodft.extraction import results
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
@@ -168,14 +168,23 @@ def test_rates_wait_for_their_inputs(session, esd):
     assert "esd_done" not in _meta(esd["states"]["S1"])
 
 
-def test_a_failed_input_skips_its_rates_without_settling(session, esd):
+def test_a_failed_input_gives_its_rates_up_and_settles(session, esd):
     opt = esd["tasks"]["S1"][0]
     opt.status = TaskStatus.failed
     session.add(opt)
     session.commit()
     photophysics.advance_photophysics(session, Settings())
     assert set(_rates(session, esd)) == {TaskType.esd_isc_t1s0, TaskType.esd_phosp}
-    assert "esd_done" not in _meta(esd["states"]["S1"])
+    meta = _meta(esd["states"]["S1"])
+    assert meta["esd_done"] is True
+    assert meta["esd_skipped"] == {rate: [opt.id] for rate in ("esd_isc", "esd_ic", "esd_fluor", "esd_risc")}
+
+
+def test_a_settled_molecule_is_not_looked_at_again(session, esd, monkeypatch):
+    photophysics.advance_photophysics(session, Settings())
+    assert _meta(esd["states"]["S1"])["esd_done"] is True
+    monkeypatch.setattr(photophysics, "_join", lambda *a: pytest.fail("a settled molecule was joined again"))
+    photophysics.advance_photophysics(session, Settings())
 
 
 def test_a_recovered_input_gets_its_rates_after_the_latch_would_have_fired(session, esd):
@@ -187,6 +196,12 @@ def test_a_recovered_input_gets_its_rates_after_the_latch_would_have_fired(sessi
     session.commit()
     photophysics.advance_photophysics(session, Settings())
     assert set(_rates(session, esd)) == {TaskType.esd_isc, TaskType.esd_risc}
+    assert _meta(esd["states"]["S1"])["esd_done"] is True
+
+    soc.status = TaskStatus.pending  # requeued: the given-up rates wait for it again
+    session.add(soc)
+    session.commit()
+    photophysics.advance_photophysics(session, Settings())
     assert "esd_done" not in _meta(esd["states"]["S1"])
 
     soc.status = TaskStatus.successful
@@ -195,6 +210,7 @@ def test_a_recovered_input_gets_its_rates_after_the_latch_would_have_fired(sessi
     photophysics.advance_photophysics(session, Settings())
     assert set(_rates(session, esd)) == RATE_TYPES
     assert _meta(esd["states"]["S1"])["esd_done"] is True
+    assert "esd_skipped" not in _meta(esd["states"]["S1"])
 
 
 def test_a_seed_error_ends_the_molecule(session, esd):
@@ -297,11 +313,16 @@ class TestJobFiles:
         assert job.success is False
         assert job.fail_reason == "ESD inputs: OSError: stale NFS handle"
 
-    def test_a_missing_hessian_fails_the_job(self, session, esd):
+    def test_a_missing_hessian_fails_the_task(self, session, esd):
         (esd["tmp_path"] / "jobs" / "opt_T1" / "input.hess").unlink()
-        _, job, _ = self._job(session, esd, TaskType.esd_isc)
-        assert job.success is False
+        photophysics.advance_photophysics(session, Settings())
+        task = _rates(session, esd)[TaskType.esd_isc]
+        task.task_path = str(esd["tmp_path"] / "rates" / "esd_isc")
+        assert not _build_job(session, task, 1, Settings(), OrcaParser())
+        job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
+        assert job.success is False and job.job_path is None
         assert job.fail_reason.startswith("ESD inputs:") and "input.hess" in job.fail_reason
+        assert task.status == TaskStatus.failed
 
 
 def test_stored_records_build_the_same_rate_job_input(session, esd, tmp_path):
@@ -352,7 +373,8 @@ def test_a_broken_t1_geometry_gets_no_rates_and_says_why(session, esd):
     _flag_broken(session, t1_opt)
     photophysics.advance_photophysics(session, Settings())
     assert set(_rates(session, esd)) == {TaskType.esd_ic, TaskType.esd_fluor}
-    assert "esd_done" not in _meta(esd["states"]["S1"])
+    assert _meta(esd["states"]["S1"])["esd_skipped"] == {
+        rate: [] for rate in ("esd_isc", "esd_risc", "esd_isc_t1s0", "esd_phosp")}
 
     out = molecule_esd(session, PipelineExtractor("nho/p"), esd["states"]["S0"], detail=False)
     for name in ("isc", "risc", "isc_t1_s0", "phosphorescence"):
