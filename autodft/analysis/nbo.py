@@ -13,15 +13,14 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from autodft import categories
-from autodft.analysis.spectroscopy import Conformer, _OPEN, _follow_up, conformer_pool, ensemble, split_pool
+from autodft.analysis.spectroscopy import OPEN, Conformer, conformer_pool, ensemble, follow_up, split_pool
 from autodft.extraction import results
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import MoleculeState, TaskStatus, TaskType
 
 _STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
 
 
-def molecule_nbo(session: Session, extractor: PipelineExtractor, s0: MoleculeState, detail: bool) -> dict:
+def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
     """Natural charges of every NBO-flagged state in *s0*'s family, in state order.
 
     A family is *s0*'s molecule's states sharing its confsearch,
@@ -47,18 +46,18 @@ def molecule_nbo(session: Session, extractor: PipelineExtractor, s0: MoleculeSta
         metadata = json.loads(state.metadata_json) if state.metadata_json else {}
         if not metadata.get(categories.NBO) or not metadata.get("request_singlepoint", True):
             continue
-        out_states.append(_state_nbo(session, extractor, state, detail))
+        out_states.append(_state_nbo(session, state, detail))
     return {"states": out_states}
 
 
 def _npa(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
     """(status, data) for one conformer's natural charges, from the pool's own read."""
-    if conformer.opt.status in _OPEN:
+    if conformer.opt.status in OPEN:
         return "pending", None
-    task = _follow_up(session, conformer.opt, TaskType.singlepoint)
+    task = follow_up(session, conformer.opt, TaskType.singlepoint)
     if task is None:
         return ("pending" if conformer.opt.has_followups else "failed"), None
-    if task.status in _OPEN:
+    if task.status in OPEN:
         return "pending", None
     if task.status == TaskStatus.failed:
         return "failed", None
@@ -113,8 +112,8 @@ def _extremes(atoms: list[dict]) -> dict:
     }
 
 
-def _state_nbo(session: Session, extractor: PipelineExtractor, state: MoleculeState, detail: bool) -> dict:
-    pool, excluded = split_pool(conformer_pool(session, extractor, state, sp_require=("npa_charges",)))
+def _state_nbo(session: Session, state: MoleculeState, detail: bool) -> dict:
+    pool, excluded = split_pool(conformer_pool(session, state, sp_require=("npa_charges",)))
     items = _drop_inconsistent([(c, *_npa(session, c)) for c in pool])
 
     out = ensemble(items, True, excluded=excluded)

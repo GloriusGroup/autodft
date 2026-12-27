@@ -30,7 +30,10 @@ SP_TYPES = frozenset({
     TaskType.singlepoint, TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red,
     TaskType.singlepoint_vert_spin_change, TaskType.singlepoint_uvvis, TaskType.singlepoint_nmr,
 })
-# orca_plot's menu: plot type 2 = SCF electron density, 3 = SCF spin density.
+# orca_plot's interactive menu (ORCA 6.1.1): option 1 = plot type, then 2 = SCF electron
+# density or 3 = SCF spin density, "y" = the default SCF density file; 4 = grid points;
+# 11 = generate the cube; 12 = exit.
+_MENU_TYPE, _MENU_GRID, _MENU_GENERATE, _MENU_EXIT = 1, 4, 11, 12
 _PLOT_TYPE = {"eldens": 2, "spindens": 3}
 PLOT_TIMEOUT_S = 300
 # orca_plot runs on the controller host: at most this many at once, the rest are turned away.
@@ -199,8 +202,8 @@ def _build(job_dir: Path, stem: str, kind: str, grid: int, orca_plot: str, targe
     try:
         for ext in ("gbw", "densities", "densitiesinfo"):
             (work / f"{stem}.{ext}").symlink_to(job_dir / f"{stem}.{ext}")
-        # Type, accept the default SCF density file, grid points, generate, exit.
-        script = f"1\n{_PLOT_TYPE[kind]}\ny\n4\n{grid}\n11\n12\n"
+        script = (f"{_MENU_TYPE}\n{_PLOT_TYPE[kind]}\ny\n{_MENU_GRID}\n{grid}\n"
+                  f"{_MENU_GENERATE}\n{_MENU_EXIT}\n")
         log = work / "plot.log"
         try:
             with log.open("w") as out:

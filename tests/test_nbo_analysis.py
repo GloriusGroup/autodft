@@ -13,7 +13,6 @@ from autodft.analysis.spectroscopy import analyze_spectra, boltzmann_weights
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.extraction import results
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType,
 )
@@ -97,7 +96,7 @@ class TestMoleculeNbo:
             _conformer(session, db, state, 1, -100.0, [("C", -0.30, None), ("O", -0.50, None)])
             _conformer(session, db, state, 2, -100.0 + HARTREE_PER_KCAL, [("C", -0.20, None), ("O", -0.60, None)])
             state_id = state.id
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, True)
+            payload = nbo.molecule_nbo(session, state, True)
 
         s0 = payload["states"][0]
         assert s0["state"] == "S0"
@@ -121,7 +120,7 @@ class TestMoleculeNbo:
             session.commit()
             _conformer(session, db, state, 1, -100.0, [("C", -0.30, None)])
             _conformer(session, db, state, 2, -100.0, [("C", -0.20, None)])
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, True)
+            payload = nbo.molecule_nbo(session, state, True)
         assert [c["conformer_index"] for c in payload["states"][0]["conformers"]] == [1, 2]
 
     def test_state_order_follows_s0_t1_ox_red(self, db):
@@ -130,7 +129,7 @@ class TestMoleculeNbo:
             _, t1 = _state(session, "nho/p", "T1", multiplicity=3, metadata={categories.NBO: True}, mol=mol)
             _conformer(session, db, t1, 1, -99.5, [("C", -0.10, 0.5), ("O", -0.40, 0.5)])
             _conformer(session, db, s0, 2, -100.0, [("C", -0.30, None), ("O", -0.50, None)])
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), s0, False)
+            payload = nbo.molecule_nbo(session, s0, False)
 
         assert [s["state"] for s in payload["states"]] == ["S0", "T1"]
 
@@ -138,7 +137,7 @@ class TestMoleculeNbo:
         with get_session() as session:
             _mol, t1 = _state(session, "nho/p", "T1", multiplicity=3, metadata={categories.NBO: True})
             _conformer(session, db, t1, 1, -99.5, [("C", -0.10, 0.60), ("O", -0.40, 0.40)])
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), t1, True)
+            payload = nbo.molecule_nbo(session, t1, True)
 
         atoms = payload["states"][0]["atoms"]
         assert atoms[0]["spin"] == pytest.approx(0.60)
@@ -149,7 +148,7 @@ class TestMoleculeNbo:
             _mol, state = _state(session, "nho/p", metadata={categories.NBO: True})
             _conformer(session, db, state, 1, -100.0, [("C", -0.30, None), ("O", -0.50, None)])
             _conformer(session, db, state, 2, -99.0, [("N", -0.20, None), ("O", -0.60, None)])
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, False)
+            payload = nbo.molecule_nbo(session, state, False)
 
         s0 = payload["states"][0]
         assert (s0["count"], s0["unavailable"]) == (1, 1)
@@ -158,7 +157,7 @@ class TestMoleculeNbo:
         with get_session() as session:
             _mol, state = _state(session, "nho/p", metadata={categories.NBO: True})
             _conformer(session, db, state, 1, -100.0, [("C", -0.30, None)], sp_status=TaskStatus.pending)
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, False)
+            payload = nbo.molecule_nbo(session, state, False)
 
         assert payload["states"][0]["pending"] == 1
         assert payload["states"][0]["extremes"] is None
@@ -167,7 +166,7 @@ class TestMoleculeNbo:
         with get_session() as session:
             mol, s0 = _state(session, "nho/p", "S0", metadata={categories.NBO: True})
             _state(session, "nho/p", "T1", multiplicity=3, metadata={}, mol=mol)
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), s0, False)
+            payload = nbo.molecule_nbo(session, s0, False)
 
         assert [s["state"] for s in payload["states"]] == ["S0"]
 
@@ -176,14 +175,14 @@ class TestMoleculeNbo:
             _mol, s1 = _state(session, "nho/p", "S1", metadata={
                 categories.NBO: True, "request_singlepoint": False, "esd_role": "S1",
             })
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), s1, False)
+            payload = nbo.molecule_nbo(session, s1, False)
 
         assert payload["states"] == []
 
     def test_no_flagged_states_gives_an_empty_list(self, db):
         with get_session() as session:
             _mol, state = _state(session, "nho/p", metadata={})
-            payload = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, False)
+            payload = nbo.molecule_nbo(session, state, False)
 
         assert payload["states"] == []
 
@@ -204,7 +203,7 @@ class TestMoleculeNbo:
 
         with get_session() as session:
             state = session.exec(select(MoleculeState)).one()
-            nbo.molecule_nbo(session, PipelineExtractor("nho/p"), state, True)
+            nbo.molecule_nbo(session, state, True)
 
         assert calls.count(TaskType.singlepoint) == 1
 
@@ -230,8 +229,8 @@ class TestNboFamilyScoping:
             _conformer(session, db, s0b, 3, -100.2, [("C", -0.10, None), ("O", -0.70, None)])
             s0a_id, oxa_id, s0b_id = s0a.id, oxa.id, s0b.id
 
-            payload_a = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), s0a, False)
-            payload_b = nbo.molecule_nbo(session, PipelineExtractor("nho/p"), s0b, False)
+            payload_a = nbo.molecule_nbo(session, s0a, False)
+            payload_b = nbo.molecule_nbo(session, s0b, False)
 
         assert [s["state"] for s in payload_a["states"]] == ["S0", "ox"]
         assert [s["state_id"] for s in payload_a["states"]] == [s0a_id, oxa_id]

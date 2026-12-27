@@ -1,9 +1,4 @@
-"""Pipeline extraction: energy extraction, Excel/CSV export, file export.
-
-Ported from the old ``dft_pipeline_extraction`` package.  All database access
-goes through SQLModel sessions; ORCA output parsing goes through
-:class:`OrcaParser`.
-"""
+"""Pipeline extraction: per-conformer energies from stored results, CSV/JSON summaries and the export tree."""
 
 from __future__ import annotations
 
@@ -15,18 +10,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, func, select
 
 from autodft import categories
 from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.models.enums import TaskStatus, TaskType
-from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
 from autodft.models.entrypoint import CalculationEntrypoint
-from autodft.qm.orca.parser import OrcaParser
 
 logger = logging.getLogger(__name__)
 
@@ -62,29 +55,23 @@ class PipelineExtractor:
 
     Usage::
 
-        ext = PipelineExtractor("my_project")
+        ext = PipelineExtractor("admin/my_project")  # the qualified owner/project name
         ext.export_summary_csv("results.csv")
         ext.export_tree(Path("./export_data"))
+
+    *settings* locate archived results and frozen payloads; None means the active settings.
     """
 
-    def __init__(self, project_name: str) -> None:
+    def __init__(self, project_name: str, settings=None) -> None:
         self.project_name = project_name
-        self._parser = OrcaParser()
+        self.settings = settings
 
     # ------------------------------------------------------------------
     # Progress / success rate
     # ------------------------------------------------------------------
 
     def get_submission_progress(self) -> dict[str, int]:
-        """Return ``{total, started}`` counts for entrypoints.
-
-        Matching is on the parsed ``project_name`` rather than a LIKE over
-        the whole JSON blob: `request_metadata.contains("test")` also counted
-        project "test2", any molecule whose SMILES or author happened to
-        contain "test", and treated % and _ as wildcards.
-        """
-        import json as _json
-
+        """Return ``{total, started}`` counts for entrypoints, matched on the parsed ``project_name``."""
         with get_session() as session:
             rows = session.exec(
                 select(CalculationEntrypoint.request_metadata,
@@ -93,7 +80,7 @@ class PipelineExtractor:
         total = started = 0
         for metadata_json, time_started in rows:
             try:
-                meta = _json.loads(metadata_json) if metadata_json else {}
+                meta = json.loads(metadata_json) if metadata_json else {}
             except (ValueError, TypeError):
                 continue
             if meta.get("project_name") != self.project_name:
@@ -104,16 +91,7 @@ class PipelineExtractor:
         return {"total": total, "started": started}
 
     def get_success_rate(self) -> dict[str, int]:
-        """Return ``{total_molecules, successful_molecules}``.
-
-        A molecule counts as successful when it has tasks and every one of
-        them succeeded. Computed with two grouped queries rather than one
-        state query plus one task query per molecule -- the per-molecule
-        version loaded full ORM objects only to count them, and at a few
-        thousand molecules dominated the project endpoint's response time.
-        """
-        from sqlmodel import func
-
+        """Return ``{total_molecules, successful_molecules}``; successful: has tasks, all succeeded."""
         with get_session() as session:
             mol_ids = [
                 m for m in session.exec(
@@ -250,7 +228,8 @@ class PipelineExtractor:
 
     def successful_job_path(self, session: Session, task_id: int) -> Optional[Path]:
         """Directory of the task's latest successful job, or None."""
-        return self._get_successful_job_path(session, task_id)
+        job = stored.latest_successful_job(session, task_id)
+        return Path(job.job_path) if job is not None and job.job_path else None
 
     def _extract_conformer_energies(
         self,
@@ -316,34 +295,19 @@ class PipelineExtractor:
         record = stored.for_task(session, task)
         return record["energy"] if record else None
 
-    def _get_successful_job_path(
-        self, session: Session, task_id: int,
-    ) -> Optional[Path]:
-        """Return the job_path of the latest successful job for a task.
-
-        Ordered explicitly: an unordered .first() is an arbitrary pick when a
-        task has more than one successful attempt, and which one you get can
-        change with the query plan.
-        """
-        job = session.exec(
-            select(ComputationJob).where(
-                ComputationJob.task_id == task_id,
-                ComputationJob.success == True,  # noqa: E712
-            ).order_by(ComputationJob.attempt.desc(), ComputationJob.id.desc())  # type: ignore[union-attr]
-        ).first()
-        if job and job.job_path:
-            return Path(job.job_path)
-        return None
-
     # ------------------------------------------------------------------
     # Export: CSV / JSON
     # ------------------------------------------------------------------
 
     def export_summary_csv(
         self, output_path: str | Path, all_conformers: bool = False,
+        results: Optional[list[ConformerResult]] = None,
     ) -> bool:
-        """Export an energy summary to CSV; with nothing to write, remove a stale file and return False."""
-        fields, rows = self._summary_rows(all_conformers)
+        """Export an energy summary to CSV; with nothing to write, remove a stale file and return False.
+
+        *results*, every conformer already extracted, spare another extraction.
+        """
+        fields, rows = self._summary_rows(all_conformers, results)
         path = Path(output_path)
         if not rows:
             logger.warning("No results to export for project '%s'", self.project_name)
@@ -371,14 +335,19 @@ class PipelineExtractor:
         logger.info("Exported %d entries to %s", len(data), path)
         return True
 
-    def _summary_rows(self, all_conformers: bool) -> tuple[list[str], list[dict]]:
+    def _summary_rows(
+        self, all_conformers: bool, results: Optional[list[ConformerResult]] = None,
+    ) -> tuple[list[str], list[dict]]:
         """The summary's columns and rows; with each row's state and headers when a molecule repeats a state."""
         with get_session() as session:
             states = {s.id: s for s in session.exec(
                 select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
                 .where(Molecule.project_name == self.project_name)
             ).all()}
-        results = self.extract_results(all_conformers=all_conformers)
+        if results is None:
+            results = self.extract_results(all_conformers=all_conformers)
+        elif not all_conformers:
+            results = [r for rs in _by_state(results).values() if (r := self._pick_reported_conformer(rs))]
         family = bool(stored.shared_descriptions(states.values()))
         rows = []
         for r in results:
@@ -428,6 +397,9 @@ class PipelineExtractor:
 
         root = safe_subdirectory(Path(export_root), self.project_name)
         stem = project_file_stem(self.project_name)
+        # Extracted once: the summaries, the state analysis and the reported conformers all derive from it.
+        results = self.extract_results(all_conformers=True)
+        by_state = _by_state(results)
 
         # Planned under a short session, copied with none open (see db.py).
         with get_session() as session:
@@ -438,7 +410,7 @@ class PipelineExtractor:
             if molecules and all(m.archived for m in molecules):
                 # Its export is the only copy of its energies.
                 raise ValueError(f"Project {self.project_name!r} is archived; its export is kept as is.")
-            plans = [self._plan_molecule(session, m, all_conformers, keep_gbw)
+            plans = [self._plan_molecule(session, m, all_conformers, keep_gbw, by_state)
                      for m in molecules if not m.archived]
             archived = [m.id for m in molecules if m.archived]
         root.mkdir(parents=True, exist_ok=True)
@@ -455,13 +427,14 @@ class PipelineExtractor:
         exported = [manifest["molecule_id"] for manifest, _ in plans]
 
         folders = _clear_export(root, stem, [folder for _, folder in planned])
-        self.export_summary_csv(root / f"{stem}.csv")
-        self.export_summary_csv(root / f"{stem}_all_conformers.csv", all_conformers=True)
+        self.export_summary_csv(root / f"{stem}.csv", results=results)
+        self.export_summary_csv(root / f"{stem}_all_conformers.csv", all_conformers=True, results=results)
         from autodft.analysis.state_analysis import analyze_project, build_xlsx_bytes
 
-        (root / f"{stem}_state_analysis.xlsx").write_bytes(build_xlsx_bytes(analyze_project(self.project_name)))
+        analysis = analyze_project(self.project_name, settings=self.settings, results=results)
+        (root / f"{stem}_state_analysis.xlsx").write_bytes(build_xlsx_bytes(analysis))
         for _, writer in OPTIONAL_WRITERS:
-            writer(self.project_name, root, stem, all_conformers)
+            writer(self.project_name, root, stem, all_conformers, settings=self.settings)
 
         copied = 0
         for (manifest, jobs), folder in zip(plans, folders):
@@ -486,6 +459,7 @@ class PipelineExtractor:
 
     def _plan_molecule(
         self, session: Session, mol: Molecule, all_conformers: bool, keep_gbw: bool,
+        by_state: dict[int, list[ConformerResult]],
     ) -> tuple[dict, list[_TreeJob]]:
         """*mol*'s molecule.json (without files) and the jobs to copy from."""
         metadata = json.loads(mol.metadata_json) if mol.metadata_json else {}
@@ -503,14 +477,15 @@ class PipelineExtractor:
             base = state.description
             if (mol.id, base) in shared:
                 base = f"{base}__state{state.id}"
-            entry, state_copies = self._plan_state(session, mol, state, base, all_conformers, keep_gbw)
+            entry, state_copies = self._plan_state(session, state, base, all_conformers, keep_gbw,
+                                                   by_state.get(state.id, []))
             manifest["states"].append(entry)
             copies.extend(state_copies)
         return manifest, copies
 
     def _plan_state(
-        self, session: Session, mol: Molecule, state: MoleculeState, base: str, all_conformers: bool,
-        keep_gbw: bool,
+        self, session: Session, state: MoleculeState, base: str, all_conformers: bool, keep_gbw: bool,
+        extracted: list[ConformerResult],
     ) -> tuple[dict, list[_TreeJob]]:
         """One state's molecule.json entry and jobs under folder *base*; successful tasks' latest successful jobs."""
         tasks = session.exec(
@@ -522,8 +497,8 @@ class PipelineExtractor:
         opts = [t for t in tasks if t.task_type == TaskType.optimization]
         notes = {t.id: stored.exclusion(session, t, state) for t in opts}
         valid = [t for t in opts if not stored.excludes(notes[t.id])]
-        picked = self._extract_state_results(session, mol, state, all_conformers=False)
-        reported = picked[0].opt_task_id if picked else (valid[0].id if valid else None)
+        picked = self._pick_reported_conformer(extracted)
+        reported = picked.opt_task_id if picked else (valid[0].id if valid else None)
         written = {t.id for t in valid if all_conformers or t.id == reported}
         metadata = json.loads(state.metadata_json) if state.metadata_json else {}
         cubes = bool(metadata.get(categories.DENSITIES))
@@ -617,6 +592,14 @@ class PipelineExtractor:
             session.commit()
 
 
+def _by_state(results: list[ConformerResult]) -> dict[Optional[int], list[ConformerResult]]:
+    """*results* per state id, in their order."""
+    out: dict[Optional[int], list[ConformerResult]] = {}
+    for r in results:
+        out.setdefault(r.state_id, []).append(r)
+    return out
+
+
 _SUMMARY_FIELDS = [
     "molecule_id", "smiles", "state", "conformer_index", "opt_task_id",
     "e_singlepoint", "e_correction", "e_combined",
@@ -677,6 +660,7 @@ def _tree_files(job: _TreeJob, keep_gbw: bool) -> list[tuple[str, str]]:
 
 def write_photophysics(
     project_name: str, root: Path, stem: str, all_conformers: bool = False, payload: Optional[dict] = None,
+    settings=None,
 ) -> list[Path]:
     """The photophysics workbook and JSON; without *payload*, only when a molecule is flagged.
 
@@ -686,7 +670,7 @@ def write_photophysics(
     from autodft.analysis.photophysics_export import build_xlsx
 
     if payload is None:
-        payload = spectroscopy.full_payload(project_name)
+        payload = spectroscopy.full_payload(project_name, settings)
         if not payload["molecules"]:
             return []
     data = root / f"{stem}_photophysics.json"
@@ -698,9 +682,12 @@ def write_photophysics(
 
 def write_reactivity(
     project_name: str, root: Path, stem: str, all_conformers: bool = False,
-    rows: Optional[dict[str, list[dict]]] = None,
+    rows: Optional[dict[str, list[dict]]] = None, settings=None,
 ) -> list[Path]:
-    """The reactivity workbook and JSON; without *rows*, only when a state asked for Reactivity."""
+    """The reactivity workbook and JSON; without *rows*, only when a state asked for Reactivity.
+
+    *settings* is unused: reactivity is never frozen.
+    """
     from autodft.analysis import reactivity
 
     if rows is None:
@@ -715,8 +702,8 @@ def write_reactivity(
 
 
 # Optional per-project files export_tree writes when the project asks for them,
-# as (file suffixes, writer(project, root, stem, all_conformers)).
-OPTIONAL_WRITERS: list[tuple[tuple[str, ...], Callable[[str, Path, str, bool], list[Path]]]] = [
+# as (file suffixes, writer(project, root, stem, all_conformers, settings=...)).
+OPTIONAL_WRITERS: list[tuple[tuple[str, ...], Callable[..., list[Path]]]] = [
     (("_photophysics.xlsx", "_photophysics.json"), write_photophysics),
     (("_reactivity.xlsx", "_reactivity.json"), write_reactivity),
 ]

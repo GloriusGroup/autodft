@@ -12,20 +12,19 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Iterable, Optional
 
 from sqlmodel import Session, col, select
 
 from autodft import categories
-from autodft.analysis.spectroscopy import Conformer, ensemble
+from autodft.analysis.spectroscopy import OPEN, Conformer, ensemble
+from autodft.analysis.state_analysis import parse_xyz
 from autodft.engine import nmr_references
 from autodft.extraction import results as stored
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca.advanced import effective_header, stored_method_settings
 from autodft.qm.orca.spectra_parser import Efg, Shielding
-
-_OPEN = (TaskStatus.created, TaskStatus.pending)
 
 # Route keywords that do not change the NMR method.
 _NEUTRAL_KEYWORDS = frozenset({
@@ -37,12 +36,11 @@ def equivalence_classes(xyz: str) -> Optional[list[int]]:
     """Topological symmetry class of every atom of an XYZ geometry, in atom order.
 
     Bonds are perceived from the coordinates, so the classes never depend on
-    how a SMILES numbered its atoms. None if RDKit cannot perceive them.
+    how a SMILES numbered its atoms. Topological, not stereo: diastereotopic
+    CH2 protons share a class. None if RDKit cannot perceive them.
     """
     from rdkit import Chem, RDLogger
     from rdkit.Chem import rdDetermineBonds
-
-    from autodft.analysis.state_analysis import parse_xyz
 
     elements, coords = parse_xyz(xyz)
     if not elements:
@@ -83,31 +81,38 @@ def method_fingerprint(input_text: str) -> tuple[frozenset[str], str]:
     return keywords, blocks
 
 
-def reference_shieldings(
-    session: Session, opt_header_id, sp_header_id, cache: Optional[dict] = None,
-    method: Optional[str] = None, fingerprint: Optional[tuple[frozenset[str], str]] = None,
-    choice: Optional[str] = None, settings: Optional[dict] = None,
-) -> dict:
-    """Per nucleus: the reference compound's mean shielding at these headers.
+@dataclass(frozen=True)
+class NmrMethod:
+    """What a reference must match: headers, the NMR input's fingerprint, else its stored method."""
+    opt_header_id: Optional[int]
+    sp_header_id: Optional[int]
+    method: Optional[str] = None  # nmr_references.method_key
+    fingerprint: Optional[tuple[frozenset[str], str]] = None
+    choice: Optional[str] = None  # nmr_reference: chloroform or TMS for 1H/13C
+    settings: Optional[str] = None  # Advanced method settings as sorted JSON; "null" is legacy
 
-    Of the references at these headers, the one whose NMR input has
-    *fingerprint* is taken, else the one stored with NMR *method*
-    (``nmr_references.method_key``) and Advanced method *settings* (None:
-    legacy). *cache*, when given, spares every molecule at the same method a
-    repeat lookup. *choice* is the ``nmr_reference`` (chloroform or TMS for 1H/13C).
+    @classmethod
+    def of(cls, state: MoleculeState, metadata: dict, fingerprint) -> "NmrMethod":
+        return cls(state.optimization_header_id, state.singlepoint_header_id, nmr_references.method_key(metadata),
+                   fingerprint, categories.options(metadata).get("nmr_reference"),
+                   json.dumps(stored_method_settings(metadata), sort_keys=True))
+
+
+def reference_shieldings(session: Session, method: NmrMethod, cache: Optional[dict] = None) -> dict:
+    """Per nucleus: the reference compound's mean shielding at *method*.
+
+    Of the references at its headers, the one whose NMR input has its
+    fingerprint is taken, else the one stored with its NMR method and Advanced
+    settings. *cache*, when given, spares every molecule at the same method a
+    repeat lookup.
     """
-    key = (opt_header_id, sp_header_id, method, fingerprint, choice, json.dumps(settings, sort_keys=True))
-    if cache is not None and key in cache:
-        return cache[key]
+    if cache is not None and method in cache:
+        return cache[method]
     from autodft.engine.entrypoint_processor import _canonicalize_smiles
 
-    extractor = PipelineExtractor(nmr_references.REFERENCE_QUALIFIED)
-    by_element = nmr_references.reference_compounds(choice)
-    compounds = {
-        smiles: _reference(session, extractor, _canonicalize_smiles(smiles), opt_header_id, sp_header_id,
-                           method, fingerprint, settings)
-        for smiles in sorted(set(by_element.values()))
-    }
+    by_element = nmr_references.reference_compounds(method.choice)
+    compounds = {smiles: _reference(session, _canonicalize_smiles(smiles), method)
+                 for smiles in sorted(set(by_element.values()))}
     out = {}
     for element, smiles in by_element.items():
         ref = compounds[smiles]
@@ -120,14 +125,13 @@ def reference_shieldings(
             "fingerprint": ref.get("fingerprint"),
         }
     if cache is not None:
-        cache[key] = out
+        cache[method] = out
     return out
 
 
 def molecule_nmr(
-    session: Session, extractor: PipelineExtractor, state: MoleculeState,
-    pool: list[Conformer], detail: bool, references: Optional[dict] = None,
-    excluded: Iterable[Conformer] = (),
+    session: Session, state: MoleculeState, pool: list[Conformer], detail: bool,
+    references: Optional[dict] = None, excluded: Iterable[Conformer] = (),
 ) -> dict:
     """NMR signals of one S0 state, Boltzmann-weighted over its conformers.
 
@@ -140,7 +144,7 @@ def molecule_nmr(
     items = []
     results: dict[int, tuple[list[Shielding], Optional[tuple[frozenset[str], str]], list[Efg]]] = {}
     for conformer in pool:
-        status = _status(session, extractor, conformer, results)
+        status = _status(session, conformer, results)
         items.append((conformer, status, {}))
     # ensemble decides which conformers carry weight (data and energy in).
     out = ensemble(items, True, excluded=excluded)
@@ -172,11 +176,7 @@ def molecule_nmr(
         out["equivalence"] = "topological"
 
     fingerprint = first[1]
-    reference = reference_shieldings(
-        session, state.optimization_header_id, state.singlepoint_header_id, references,
-        nmr_references.method_key(metadata), fingerprint, categories.options(metadata).get("nmr_reference"),
-        stored_method_settings(metadata),
-    )
+    reference = reference_shieldings(session, NmrMethod.of(state, metadata, fingerprint), references)
     sp_header = session.get(ComputationHeader, state.singlepoint_header_id) if state.singlepoint_header_id else None
     sp_text = effective_header(sp_header.header_text, metadata, "singlepoint") if sp_header else None
     for element in nuclei:
@@ -237,7 +237,7 @@ def _weighted_efg(per_conformer: list[list[Efg]], weights: list[float]) -> dict[
     return out
 
 
-def _reference(session, extractor, canonical, opt_header_id, sp_header_id, method, fingerprint, settings) -> dict:
+def _reference(session: Session, canonical: str, method: NmrMethod) -> dict:
     molecule = session.exec(
         select(Molecule).where(
             Molecule.smiles == canonical,
@@ -250,23 +250,23 @@ def _reference(session, extractor, canonical, opt_header_id, sp_header_id, metho
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
             MoleculeState.description == "S0",
-            MoleculeState.optimization_header_id == opt_header_id,
-            MoleculeState.singlepoint_header_id == sp_header_id,
+            MoleculeState.optimization_header_id == method.opt_header_id,
+            MoleculeState.singlepoint_header_id == method.sp_header_id,
         ).order_by(col(MoleculeState.id))
     ).all()
-    found = [(state, _reference_state(session, extractor, molecule, state)) for state in states]
+    found = [(state, _reference_state(session, molecule, state)) for state in states]
     # The jobs' own inputs decide first; the stored method covers references not run yet.
     for _, ref in found:
-        if fingerprint is not None and ref["status"] == "ok" and ref["fingerprint"] == fingerprint:
+        if method.fingerprint is not None and ref["status"] == "ok" and ref["fingerprint"] == method.fingerprint:
             return ref
     for state, ref in found:
-        metadata = json.loads(state.metadata_json or "{}")
-        if nmr_references.method_key(metadata) == method and stored_method_settings(metadata) == settings:
+        stored_as = NmrMethod.of(state, json.loads(state.metadata_json or "{}"), None)
+        if (stored_as.method, stored_as.settings) == (method.method, method.settings):
             return ref
     return {"status": "missing", "molecule_id": molecule.id}
 
 
-def _reference_state(session, extractor, molecule, state) -> dict:
+def _reference_state(session: Session, molecule: Molecule, state: MoleculeState) -> dict:
     task = session.exec(
         select(ComputationTask)
         .where(ComputationTask.state_id == state.id,
@@ -281,22 +281,22 @@ def _reference_state(session, extractor, molecule, state) -> dict:
                    ComputationTask.task_type == TaskType.optimization)
             .order_by(col(ComputationTask.id).desc())
         ).first()
-        coming = opt is None or opt.status in _OPEN or (
+        coming = opt is None or opt.status in OPEN or (
             opt.status == TaskStatus.successful and opt.has_followups
         )
         return {"status": "pending" if coming else "failed", "molecule_id": molecule.id}
-    if task.status in _OPEN:
+    if task.status in OPEN:
         return {"status": "pending", "molecule_id": molecule.id}
     if task.status == TaskStatus.failed:
         return {"status": "failed", "molecule_id": molecule.id}
-    shieldings, fingerprint, _ = _nmr_result(session, extractor, task.id)
+    shieldings, fingerprint, _ = _nmr_result(session, task.id)
     return {"status": "ok" if shieldings else "failed", "molecule_id": molecule.id,
             "shieldings": shieldings, "fingerprint": fingerprint}
 
 
-def _status(session, extractor, conformer: Conformer, results: dict) -> str:
+def _status(session: Session, conformer: Conformer, results: dict) -> str:
     """Where this conformer's NMR job stands; a readable result lands in *results*."""
-    if conformer.opt.status in _OPEN:
+    if conformer.opt.status in OPEN:
         return "pending"
     task = session.exec(
         select(ComputationTask).where(
@@ -306,13 +306,11 @@ def _status(session, extractor, conformer: Conformer, results: dict) -> str:
     ).first()
     if task is None:
         return "pending" if conformer.opt.has_followups else "failed"
-    if task.status in _OPEN:
+    if task.status in OPEN:
         return "pending"
     if task.status == TaskStatus.failed:
         return "failed"
-    from autodft.analysis.state_analysis import parse_xyz
-
-    shieldings, fingerprint, efg = _nmr_result(session, extractor, task.id)
+    shieldings, fingerprint, efg = _nmr_result(session, task.id)
     if not shieldings:
         return "unavailable"
     # Shieldings for other atoms than the optimised geometry's are unusable.
@@ -324,7 +322,7 @@ def _status(session, extractor, conformer: Conformer, results: dict) -> str:
 
 
 def _nmr_result(
-    session, extractor, task_id,
+    session: Session, task_id: int,
 ) -> tuple[list[Shielding], Optional[tuple[frozenset[str], str]], list[Efg]]:
     task = session.get(ComputationTask, task_id)
     record = stored.for_task(session, task) if task is not None else None

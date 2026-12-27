@@ -1,0 +1,83 @@
+"""The examples that open the database: the CLI's host check, and an archive refused while work is in flight."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import socket
+import sys
+from pathlib import Path
+
+import pytest
+
+from autodft.db import get_session
+from autodft.models import ComputationTask, TaskStatus
+from tests.test_export_tree import PROJECT, _standard, db  # noqa: F401 - db is a fixture
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def _load(name: str):
+    sys.path.insert(0, str(EXAMPLES))
+    try:
+        spec = importlib.util.spec_from_file_location(name, EXAMPLES / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.remove(str(EXAMPLES))
+
+
+@pytest.fixture()
+def config(db, tmp_path) -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text(f'[storage]\ndata_path = "{db.data_path}"\n')
+    return path
+
+
+@pytest.mark.parametrize("name", ["01_submit_via_python", "03_monitor_progress", "04_export_results"])
+def test_importing_an_example_opens_nothing(name):
+    _load(name)
+
+
+def test_another_hosts_lock_refuses_the_database(db, config):
+    database = _load("_database")
+    (db.data_path / "controller.lock").write_text(json.dumps({"host": "elsewhere.invalid", "pid": 1}))
+    with pytest.raises(SystemExit, match="elsewhere.invalid"):
+        database.open_database(config)
+    (db.data_path / "controller.lock").write_text(json.dumps({"host": socket.gethostname(), "pid": 1}))
+    assert database.open_database(config).data_path == db.data_path
+
+
+@pytest.fixture()
+def export(db, monkeypatch):
+    module = _load("04_export_results")
+    monkeypatch.setattr(module, "settings", lambda: db)
+    user, project = PROJECT.split("/")
+    monkeypatch.setattr(module, "USER", user)
+    return lambda: module.archive(project, user)
+
+
+def test_the_archive_refuses_while_a_controller_holds_the_lock(db, export):
+    _standard(db)
+    (db.data_path / "controller.lock").write_text(json.dumps({"host": socket.gethostname(), "pid": 1}))
+    with pytest.raises(RuntimeError, match="stop the controller"):
+        export()
+
+
+def test_the_archive_refuses_while_a_task_is_in_flight(db, export):
+    _standard(db)
+    with get_session() as session:
+        task = session.get(ComputationTask, 1)
+        task.status = TaskStatus.pending
+        session.add(task)
+        session.commit()
+    with pytest.raises(RuntimeError, match="in flight"):
+        export()
+    assert any((db.comp_data_path).iterdir())
+
+
+def test_the_archive_runs_once_all_is_settled(db, export):
+    mol_id, _, _ = _standard(db)
+    assert export()["archived"] == 1
+    assert not (db.comp_data_path / f"mol_{mol_id}").exists()

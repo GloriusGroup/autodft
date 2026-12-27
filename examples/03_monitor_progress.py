@@ -2,12 +2,12 @@
 
 Two equivalent ways to look at what the controller is doing:
 
-* ``snapshot_via_db`` — direct SQLModel queries. Use this when the script
-  runs on the controller host where the SQLite file is local.
+* ``snapshot_via_db`` — direct SQLModel queries. Only on the controller
+  host: like the CLI, it refuses when ``controller.lock`` names another.
 * ``snapshot_via_api`` — pure HTTP. Use this from anywhere else.
 
-Configure ``BASE_URL`` / ``USER`` / ``PROJECT`` / ``CONFIG_PATH`` at the
-top, then import the helpers or run the file directly.
+Configure ``BASE_URL`` / ``USER`` / ``PROJECT`` at the top, then import
+the helpers or run the file directly.
 
 Projects are owned, and stored as ``owner/project``. The two backends
 spell that differently: the database holds the slash form, while a URL
@@ -20,13 +20,12 @@ from __future__ import annotations
 import json
 import os
 import time
-from pathlib import Path
 from urllib import error, request
 
+from _database import open_database
 from sqlmodel import col, func, select
 
-from autodft.config import load_settings
-from autodft.db import get_session, init_db
+from autodft.db import get_session
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.enums import TaskStatus
@@ -47,15 +46,10 @@ BASE_URL = "http://localhost:8085"
 # what limits the counts below to your own projects. An admin key sees
 # everything.
 API_KEY = os.environ.get("AUTODFT_API_KEY", "")
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "reaction.toml"
 USER = "admin"              # owner of PROJECT
 PROJECT = "Test"            # bare name; set to None to skip per-project block
 WATCH_INTERVAL = 0           # >0 = refresh every N seconds; 0 = one shot
 HTTP_TIMEOUT = 10
-
-
-# Ensure tables exist if we touch the DB path.
-init_db(load_settings(CONFIG_PATH if CONFIG_PATH.exists() else None))
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +66,7 @@ def snapshot_via_db(project: str | None = None, user: str = USER) -> dict:
     and it has to be: molecules store the qualified ``owner/project``, so
     ``PipelineExtractor("Test")`` would silently match nothing.
     """
+    open_database()
     with get_session() as session:
         molecules = session.exec(select(func.count(Molecule.id))).one()
         running = session.exec(

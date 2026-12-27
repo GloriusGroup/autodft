@@ -10,23 +10,31 @@ is no request here and so no API key to identify the caller, which is why
 ``autodft submit --user`` does. Writing a bare project name would create
 rows nobody owns, visible only to admin.
 
-Run it as a script::
+Run it as a script, on the controller host::
 
     python examples/01_submit_via_python.py
 
-or import the helpers into your own code::
+or import the helpers into your own code, with ``examples/`` on ``sys.path``
+(the file name starts with a digit, so a plain ``import`` cannot name it)::
 
-    from examples.submit_via_python import submit, make_metadata
+    import importlib
+    example = importlib.import_module("01_submit_via_python")
+    example.submit("CCO", project="alcohols")
+
+Like the CLI, it refuses to open the database when ``controller.lock`` names
+another host.
 """
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from functools import cache
+
+from _database import open_database
 
 from autodft import accounts
-from autodft.config import load_settings
-from autodft.db import get_session, init_db
+from autodft.config import Settings
+from autodft.db import get_session
 from autodft.engine.entrypoint_processor import validate_smiles
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.header import ComputationHeader
@@ -44,22 +52,15 @@ from sqlmodel import select
 # Configuration — edit these for your environment.
 # ---------------------------------------------------------------------------
 
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "reaction.toml"
-
 # The account these submissions are made as. Its projects are stored as
 # ``<USER>/<project>``, and only that account (plus admin) sees them.
 USER = "admin"
 
 
-# ---------------------------------------------------------------------------
-# Engine init. ``init_db`` is idempotent: safe to call from any importing
-# module; it just makes sure the data path and tables exist. It also
-# creates the admin account on a fresh database, so ``USER = "admin"``
-# always resolves.
-# ---------------------------------------------------------------------------
-
-SETTINGS = load_settings(CONFIG_PATH if CONFIG_PATH.exists() else None)
-init_db(SETTINGS)
+@cache
+def settings() -> Settings:
+    """config/reaction.toml with its database opened (tables and the admin account created if missing)."""
+    return open_database(create=True)
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +75,7 @@ def qualified_project(project: str, user: str = USER) -> tuple[str, str]:
     would. Two people may each have a project called ``phenols``; they are
     different projects because the owner is part of the stored name.
     """
+    settings()
     with get_session() as session:
         account = accounts.get_user_by_username(session, user)
         if account is None:
@@ -107,7 +109,7 @@ def make_metadata(
     """Build the ``request_metadata`` JSON blob the controller consumes.
 
     Every keyword mirrors one body field of ``POST /api/submit``. ``S1``
-    is intentionally absent — it's not supported yet.
+    is absent: it exists only as ESD's state.
 
     ``project`` must already be qualified (``owner/project``) — the
     controller matches molecules on this string verbatim. Use
@@ -161,7 +163,9 @@ def submit(
 
     *advanced* (e.g. ``{"singlepoint": {"grid": "DEFGRID2"}}``) is filled
     from the config defaults, as ``POST /api/submit`` does; ``legacy=True``
-    records none, for the full headers of before Advanced settings.
+    records none, for full headers (grid, SCF, solvation, Opt Freq written
+    out) only: the controller refuses a legacy row with a method-only
+    optimization header.
 
     Raises ``ValueError`` if the SMILES or the Advanced settings are
     invalid — same checks the REST endpoint runs before writing the row.
@@ -171,7 +175,7 @@ def submit(
         raise ValueError(f"Invalid SMILES {smiles!r}: {check['error']}")
     if not legacy:
         headers = (header_confsearch, header_optimization, header_singlepoint)
-        advanced, error = for_submission(advanced, headers, SETTINGS)
+        advanced, error = for_submission(advanced, headers, settings())
         if error:
             raise ValueError(error)
 
@@ -195,6 +199,7 @@ def submit(
 
 def header_by_description(kind: str, contains: str) -> ComputationHeader | None:
     """Find a stored header by case-insensitive description substring."""
+    settings()
     with get_session() as session:
         return session.exec(
             select(ComputationHeader).where(
@@ -246,7 +251,7 @@ if __name__ == "__main__":
     print(f"#{eid}  CC   (skip_confsearch)")
 
     # 4) Pick stored headers from the seeded rows by description. They are
-    #    full headers of before Advanced settings, so the row is legacy.
+    #    method only, so the Advanced settings come from the config defaults.
     tzvp_opt = header_by_description("optimization", "TZVP")
     qzvpd_sp = header_by_description("singlepoint", "QZVPD")
     if tzvp_opt and qzvpd_sp:
@@ -256,7 +261,6 @@ if __name__ == "__main__":
             request_t1=True,
             header_optimization=tzvp_opt.header_text,
             header_singlepoint=qzvpd_sp.header_text,
-            legacy=True,
         )
         print(f"#{eid}  CCN  (wB97X-D3 TZVP opt #{tzvp_opt.id} + QZVPD sp #{qzvpd_sp.id})")
 

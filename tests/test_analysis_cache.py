@@ -31,7 +31,8 @@ def builds(monkeypatch) -> list:
     """Each uncached state-analysis build, by project name."""
     calls: list = []
     real = state_analysis._analyze_project_uncached
-    monkeypatch.setattr(state_analysis, "_analyze_project_uncached", lambda name: calls.append(name) or real(name))
+    monkeypatch.setattr(state_analysis, "_analyze_project_uncached",
+                        lambda name, *args: calls.append(name) or real(name, *args))
     return calls
 
 
@@ -109,7 +110,8 @@ def test_a_backfilled_result_is_picked_up(db, builds):
 def test_the_spectra_cache_hits_until_state_metadata_changes(project, monkeypatch):
     calls: list = []
     real = spectroscopy._analyze
-    monkeypatch.setattr(spectroscopy, "_analyze", lambda name, mol_id: calls.append(name) or real(name, mol_id))
+    monkeypatch.setattr(spectroscopy, "_analyze",
+                        lambda name, mol_id, **kwargs: calls.append(name) or real(name, mol_id, **kwargs))
     first = spectroscopy.analyze_spectra("nho/p")
     assert spectroscopy.analyze_spectra("nho/p") is first
     assert len(calls) == 1

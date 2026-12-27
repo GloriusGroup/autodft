@@ -10,12 +10,12 @@ import pytest
 from sqlmodel import select
 
 from autodft import categories
-from autodft.analysis.esd import EH_TO_EV, molecule_esd
+from autodft.analysis.esd import molecule_esd
+from autodft.analysis.units import HARTREE_TO_EV
 from autodft.config import Settings
 from autodft.engine import photophysics
 from autodft.engine.state_machine import _create_job_for_task
 from autodft.extraction import results
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import ComputationJob, ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import esd_inputs
 from autodft.qm.orca.parser import OrcaParser
@@ -79,7 +79,7 @@ def done(session, esd):
 
 
 def _analyse(session, esd, detail=True):
-    return molecule_esd(session, PipelineExtractor("nho/p"), esd["states"]["S0"], detail)
+    return molecule_esd(session, esd["states"]["S0"], detail)
 
 
 def test_rates(session, done):
@@ -249,7 +249,7 @@ def test_risc_far_uphill_is_flagged(session, done):
 
 
 def test_risc_close_to_thermal_is_not_flagged(session, done, monkeypatch):
-    fake = {"S0": 0.0, "S1": 0.1 / EH_TO_EV, "T1": 0.0}
+    fake = {"S0": 0.0, "S1": 0.1 / HARTREE_TO_EV, "T1": 0.0}
     monkeypatch.setattr(esd_inputs, "energy", lambda state, data: fake[state])
     result = _analyse(session, done)
     assert result["delta_est_ev"] == pytest.approx(0.1)

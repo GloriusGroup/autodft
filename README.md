@@ -55,9 +55,9 @@ compute node** (NFS / Lustre / BeeGFS).
 
 ## Install
 
-Dependencies are declared as ranges in `pyproject.toml`; there is no
-lockfile, so an install resolves to the newest compatible versions.
-Fastest path is `uv`:
+Dependencies are declared as ranges in `pyproject.toml` and the repository
+ships no lockfile, so a fresh install resolves to the newest compatible
+versions (the controller's frozen list is below). Fastest path is `uv`:
 
 ```bash
 # from the project root
@@ -74,7 +74,7 @@ and `uv pip install --python /tmp/.venv_autodft/bin/python -r .git/venv_pins.txt
 Without `uv`:
 
 ```bash
-python3.11 -m venv .venv
+python3 -m venv .venv         # Python 3.10 or newer
 source .venv/bin/activate
 pip install -e .             # uses pyproject.toml
 # optional: pip install -e ".[dev]" for pytest etc.
@@ -83,9 +83,13 @@ pip install -e .             # uses pyproject.toml
 **Required on the controller** (declared in `pyproject.toml`):
 
 * RDKit — converts SMILES → initial 3-D geometry. Hard requirement; the
-  pipeline **fails loud** rather than submitting a placeholder structure
-  if RDKit (and OpenBabel as fallback) are unavailable. Bad SMILES land
-  on `/api/entrypoints/failed` with the error visible in the dashboard.
+  pipeline **fails loud** rather than submitting a placeholder structure.
+  Bad SMILES land on `/api/entrypoints/failed` with the error visible in
+  the dashboard.
+* OpenBabel (optional, `pip install -e ".[openbabel]"`, or `obabel` on
+  `PATH`) — the fallback for SMILES RDKit cannot embed, such as SF5
+  groups. Its wheel needs `libXrender` on the host. Without it those
+  SMILES fail as above.
 
 **Required on the compute nodes:**
 
@@ -121,66 +125,60 @@ value of the wrong type (e.g. `port = "8085"`) each stop the command with an
 error naming the path or every offending key, instead of falling back to
 defaults. An integer is accepted where a float is expected.
 
-For production, the entire config is anchored on `data_path` and the
-ORCA section:
+Every key is commented where it is set: `config/default.toml` lists them all
+with their defaults, and `config/reaction.toml` is the production config
+(`data_path`, `[orca].path`, the stage resources). The reference:
 
-```toml
-# config/reaction.toml
-[storage]
-data_path = "/mnt/share/dft_calculations/autodft_data"
-# database, comp_data/, export_data/ are derived from this
+| Key | Default | What it sets |
+| --- | --- | --- |
+| `[database] url` | unset | SQLAlchemy URL; unset means `sqlite:///<data_path>/autodft.db` |
+| `[storage] data_path` | `/data/autodft` | root of the database, `comp_data/` and `export_data/`; must be on a filesystem the compute nodes share |
+| `[storage] comp_data_path`, `export_data_path` | unset | override `<data_path>/comp_data`, `<data_path>/export_data` |
+| `[pipeline] max_simultaneous_entrypoints` | 40 | entrypoints expanded into molecules at once |
+| `[pipeline] queue_slots_per_priority` | 10 | waiting SLURM jobs allowed per unit of priority (see Backpressure) |
+| `[pipeline] max_unsubmitted_jobs` | 500 | jobs in the database not yet in SLURM before expansion pauses |
+| `[pipeline] loop_interval_seconds` | 30 | controller tick |
+| `[pipeline] max_attempts` | 3 | attempts per task, retries included |
+| `[pipeline] max_submissions_per_tick` | 0 | `sbatch` calls per tick; 0 = no count limit |
+| `[pipeline] max_submission_seconds_per_tick` | 30.0 | a tick stops submitting after this long |
+| `[pipeline] failure_breaker_enabled` | true | per-owner circuit breaker on failing tasks |
+| `[pipeline] failure_breaker_ratio`, `_window`, `_min_samples` | 0.9, 100, 100 | trips when more than *ratio* of an owner's last *window* judged tasks failed, once *min_samples* are judged ([API §5](docs/API.md)) |
+| `[pipeline.<stage>] time_limit`, `default_nprocs`, `default_mem_per_core` | see below | SLURM time and the cores / `%maxcore` (MB) a header without `%pal` / `%maxcore` gets |
+| `[pipeline.optimization] max_iter`, `displacement` | 1000, 0.1 | `%geom MaxIter` and the imaginary-mode displacement (Å) of the retries |
+| `[pipeline.retry] increased_time_limit`, `increased_nprocs` | `4-00:00:00`, 24 | an escalated retry's time and cores |
+| `[pipeline.retry] increased_mem_per_core` | 2500 | `%maxcore` an out-of-memory retry targets, capped at 2500 in code |
+| `[pipeline.retry] max_mem_per_job_mb` | 0 | ceiling on an escalated job's `--mem`; 0 = 400 GB |
+| `[slurm] partition`, `nice` | `CPU`, 1000 | `sbatch --partition` and `--nice` |
+| `[api] enabled`, `host`, `port` | true, `0.0.0.0`, 8080 | the dashboard / REST server |
+| `[security] session_secret` | unset | signs the session cookie; unset generates `<data_path>/.session_secret` |
+| `[security] session_lifetime_seconds` | 604800 | session cookie lifetime (7 days) |
+| `[orca] path` | `orca` | ORCA binary on the compute nodes (no `module load` happens) |
+| `[orca] extra_args` | `""` | ORCA's second argument, e.g. `--bind-to none` |
+| `[orca] nbo_exe` | unset | NBO 7 binary, exported as `NBOEXE`; needed for NBO and Reactivity |
+| `[orca] mpi_env` | `""` | script sourced before ORCA (e.g. another Open MPI) |
+| `[orca] tmp_dir` | `/tmp` | parent of the per-job scratch dir; `""` runs ORCA in the job dir |
+| `[orca] keep_wavefunction` | false | copy `*.gbw` back from scratch |
+| `[orca] keep_densities` | false | copy `*.densities`, `*.densitiesinfo`, `*.cube` back (re-plotting also needs the `.gbw`) |
+| `[orca] stall_minutes` | 0 | kill ORCA after this long without a scratch change; fails as "Stalled", resubmitted unchanged; 0 = off |
+| `[orca] sync_output_minutes` | 0 | copy `output.out` back this often while ORCA runs (needs the watchdog); 0 = off |
+| `[advanced.<stage>] nprocs`, `maxcore` | see below | default cores and MB per core of submissions with Advanced settings |
+| `[advanced.<stage>] grid`, `scf_convergence`, `geom_convergence`, `ri`, `aux_basis`, `solvation`, `solvent` | `DEFGRID3`, `Tight`, `Normal`, `RIJCOSX`, `def2/J`, `CPCM`, `MeCN` | default method settings (optimization and singlepoint; `geom_convergence` optimization only; `GET /api/advanced-defaults`) |
 
-[pipeline]
-max_simultaneous_entrypoints = 50
-queue_slots_per_priority     = 10   # priority p -> p*10 waiting SLURM jobs
-max_unsubmitted_jobs         = 500  # DB backlog ceiling before expansion pauses
-loop_interval_seconds        = 60
-max_attempts                 = 3
-# The two submission-throttle keys are not in the shipped file; the values
-# below are the defaults that apply when they are absent.
-max_submission_seconds_per_tick = 30  # yield after this much time in sbatch
-max_submissions_per_tick     = 0   # 0 = no count limit; the queue cap throttles
+Stage defaults (`[pipeline.<stage>]`; the last four are the photophysics
+stages, see [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md)):
 
-[slurm]
-partition = "CPU"
-nice      = 1000
+| Stage | `time_limit` | `default_nprocs` | `default_mem_per_core` |
+| --- | --- | --- | --- |
+| `confsearch` | `1-00:00:00` | 16 | 1000 |
+| `optimization` | `1-00:00:00` | 16 | 1000 |
+| `singlepoint` | `1-00:00:00` | 16 | 1000 |
+| `excited_optimization` (ESD S1) | `10-00:00:00` | 16 | 1000 |
+| `esd` (FC rate jobs) | `1-00:00:00` | 1 | 2000 |
+| `esd_tddft` (TDDFT and HT rate jobs) | `10-00:00:00` | 16 | 1000 |
+| `nmr_dh` (double-hybrid NMR) | `4-00:00:00` | 16 | 1000 |
 
-[orca]
-# Absolute path to the ORCA binary on compute nodes. Use "orca" only
-# if a module system has already placed it on PATH (no module system
-# is used in this deployment).
-path       = "/mnt/share/public/software/orca-6.1.1-gxtb/orca"
-# Second argument to ORCA — controls MPI binding. Empty string disables.
-extra_args = "--bind-to none"
-# Optional script sourced before ORCA runs (e.g. to select an Open MPI install).
-# mpi_env  = "/path/to/openmpi/env.sh"
-# Optional NBO 7 executable (exported as NBOEXE when set).
-nbo_exe    = "/mnt/share/public/software/nbo7/bin/nbo7.i8.exe"
-# Parent of the per-job scratch dir. Empty string runs ORCA inside
-# the shared job dir without staging through /tmp.
-tmp_dir    = "/tmp"
-# Stall watchdog: kill ORCA once nothing in its scratch dir changed for
-# this many minutes; the job fails as "Stalled" and is resubmitted with
-# the same resources. 0 (the default) runs ORCA without a watchdog.
-# (A job that segfaulted without ORCA terminating normally fails as
-# "Crashed" and is resubmitted unchanged the same way, watchdog or not.)
-stall_minutes       = 240
-# Copy output.out back from scratch this often while ORCA runs (needs
-# the watchdog), so running jobs show progress. 0 disables.
-sync_output_minutes = 10
-
-[api]
-enabled = true
-host    = "0.0.0.0"
-port    = 8085
-
-[security]
-# There is no shared password: access is a username plus that account's
-# API key. `session_secret` only signs the session cookie and is
-# generated into <data_path>/.session_secret when left unset.
-# session_secret         = ""
-session_lifetime_seconds = 604800   # 7 days
-```
+`[advanced.*]` cores × MB: `confsearch` 32 × 500, `optimization` 12 × 2000,
+`singlepoint` 8 × 1500.
 
 Override individual values without editing the file:
 
@@ -334,8 +332,7 @@ Keys are minted by admin — Admin → Users in the dashboard, or
 `POST /api/admin/users` — and shown **once**, at creation or rotation.
 Unauthenticated `/api/*` requests get 401; browser requests get a 303 to
 `/login`. The example scripts under `examples/` read their credential
-from a constant at the top of the file (`AUTODFT_API_KEY`) — set it to
-match your deployment.
+from the `AUTODFT_API_KEY` environment variable.
 
 Field-level detail on credentials, namespaces and account management is
 in [`docs/API.md`](docs/API.md) §0.
@@ -512,9 +509,12 @@ Every submission path (CLI, REST, Python) ends up writing the same
   this window of it.
 * `request_spec_uvvis` / `request_spec_ir` / `request_spec_nmr` / `request_esd`
   — UV/Vis (TDDFT singlepoint on every S0 conformer), IR (from the
-  optimisation's frequencies), NMR (¹H/¹³C/¹⁹F shifts referenced to chloroform
+  optimisation's frequencies), NMR (`nmr_nuclei` / `--nmr-nuclei` of H, C, F,
+  Si, As, N, default H, C, F: ¹H/¹³C shifts referenced to chloroform
   (default, its shift in the calculation's solvent added) or TMS
-  (`nmr_reference` / `--nmr-reference`) and CFCl₃, closed-shell molecules only; `nmr_method` / `--nmr-method`
+  (`nmr_reference` / `--nmr-reference`), ¹⁹F to CFCl₃ and ²⁹Si to TMS;
+  As and N report shielding and electric field gradient without a
+  reference; closed-shell molecules only; `nmr_method` / `--nmr-method`
   `singlepoint` (default, the singlepoint header) or `dh`
   (revDSD-PBEP86-D4/2021 / pcSseg-3, H–Kr; own cores × memory
   `nmr_dh_nprocs` × `nmr_dh_maxcore`, default 12 × 6000 MB); computed in the protected
@@ -527,8 +527,7 @@ Every submission path (CLI, REST, Python) ends up writing the same
   weak, FC reruns flagging width- and soft-mode-sensitive ISC rates;
   S1→Tn window 0.3 eV by default). Only added to new
   molecules; see [`docs/API.md`](docs/API.md#post-apisubmit). See
-  [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md) for the methods, deployment
-  and rollback.
+  [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md) for the methods.
 * `request_densities` (CLI `--densities`, plus `--no-eldens` /
   `--no-spindens` / `--density-grid` / `--eldens-file` / `--spindens-file`)
   — Gaussian cube files (electron and/or spin density) from a `%plots`
@@ -573,7 +572,7 @@ Every submission path (CLI, REST, Python) ends up writing the same
   The method-only defaults from `autodft/qm/orca/defaults.py` apply when
   neither is set.
 
-`request_S1` is not exposed — S1 isn't supported yet.
+S1 exists only as ESD's state; there is no stand-alone S1 request.
 
 The `project` you send is a **bare** name and lands in your own
 namespace: `screening` submitted by `alice` is stored as
@@ -655,6 +654,48 @@ autodft submit submit-batch --config config/reaction.toml --file batch.csv --pro
 # skip-confsearch path (RDKit geometry → optimization directly)
 autodft submit submit --config config/reaction.toml --smiles CC --project quick --skip-confsearch
 ```
+
+Every `submit submit` flag (`submit-batch` takes the same with `--file`
+instead of `--smiles`); each maps to the body field of the same name in
+[`docs/API.md`](docs/API.md#post-apisubmit):
+
+| Flags | Meaning |
+| --- | --- |
+| `--smiles`, `--project`, `--user` (admin), `--priority` (10) | what, where, whose, how urgent |
+| `--request-t1`, `--request-ox`, `--request-red` | extra states beyond S0 |
+| `--skip-confsearch`, `--seed-from-s0`, `--verticals-lowest-s0` | conformer-search shortcuts (see the list above) |
+| `--max-conformers-s0/-t1/-ox/-red` (1), `--conformer-diversity-window` | conformers kept per state |
+| `--no-vert-ex` | no vertical ox/red/spin-flip singlepoints |
+| `--header-confsearch`, `--header-opt`, `--header-sp` | header files (default: the seeded GOAT g-xTB, wB97X-D3 SVP / TZVP) |
+| `--imag-freq-tolerance` (0) | imaginary-mode cutoff, cm⁻¹, −300 to 0 |
+| `--uvvis`, `--uvvis-nroots` (20), `--uvvis-tda` | UV/Vis |
+| `--ir` | IR from the optimisation's frequencies |
+| `--nmr`, `--nmr-nuclei` (H,C,F), `--nmr-reference` (chcl3), `--nmr-method` (singlepoint), `--nmr-dh-nprocs` (12), `--nmr-dh-maxcore` (6000) | NMR |
+| `--esd`, `--esd-ic`, `--esd-ht`, `--esd-ht-scope` (all), `--esd-ht-method` (sp), `--esd-temperature` (298.15), `--esd-tn-window` (0.3) | ESD |
+| `--densities`, `--no-eldens`, `--no-spindens`, `--density-grid` (75), `--eldens-file`, `--spindens-file` | density cubes |
+| `--nbo`, `--nbo-keywords` | NBO 7 in every state's singlepoint |
+| `--reactivity` | Reactivity singlepoints |
+| `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset ones take `[advanced.*]` |
+| `--config` | required |
+
+The other commands (each also takes `--config`; global `autodft -v` /
+`--verbose` logs at debug level):
+
+| Command | Flags |
+| --- | --- |
+| `run` | `--scheduler slurm\|local`, `--once` |
+| `status overview`, `status molecule <id>` | — |
+| `status queue` | `--limit` |
+| `status molecules` | `--project`, `--limit` |
+| `status tasks` | `--status`, `--type`, `--limit` |
+| `status jobs` | `--status`, `--task-id`, `--limit` |
+| `admin init-db`, `admin list-users`, `admin rotate-key <user>` | — |
+| `admin reset-task <task_id>` | `--force` |
+| `admin requeue-failed`, `admin backfill-results` | `--project` |
+| `admin cleanup` | `--days` (30) |
+| `admin export` | `--project`, `--format csv\|json`, `--output`/`-o`, `--all-conformers` |
+| `admin export-files` | `--project`, `--output-dir`/`-o`, `--all-conformers`, `--keep-gbw` |
+| `admin progress` | `--project` |
 
 ### REST API
 
@@ -747,6 +788,7 @@ is either scoped to the caller's own projects or deliberately shared
 | GET    | `/api/queue`                        | unstarted entrypoints                                         |
 | GET    | `/api/entrypoints/failed`           | entrypoints whose processing raised before any task was made  |
 | GET    | `/api/headers`                      | seeded defaults + custom headers (`?kind=…&include_deleted=`) |
+| GET    | `/api/advanced-defaults`            | the config's `[advanced.*]` defaults and their allowed values |
 | POST   | `/api/headers`                      | create a custom header (admin; 403 otherwise)                 |
 | PUT    | `/api/headers/{id}`                 | update text / description / kind / validated (admin)         |
 | DELETE | `/api/headers/{id}`                 | soft-delete (admin; blocked by in-flight tasks)               |
@@ -855,8 +897,10 @@ Field-level reference for each endpoint, including every option of
 
 ### Python
 
-For embedded use, write directly to the database from Python — see
-`examples/01_submit_via_python.py`. The package exposes:
+For embedded use, write directly to the database from Python, on the
+controller host only — see `examples/01_submit_via_python.py`, which opens
+the database through `examples/_database.py`: like the CLI, it exits when
+`controller.lock` names another host. The package exposes:
 
 ```python
 from autodft.db import get_session, init_db
@@ -1077,10 +1121,11 @@ points for your own scripts.
 | `01_submit_via_python.py`     | `submit()`, `make_metadata()`, `header_by_description()`, `validate_smiles()`. Direct DB submission covering every `request_metadata` option. |
 | `02_submit_via_rest_api.py`   | `submit()`, `validate_smiles()`, `list_headers()`, `overview()`, `queue()`, `failed_entrypoints()`. Stdlib-only HTTP client. |
 | `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. SQLModel and HTTP backends with the same return shape. |
-| `04_export_results.py`        | `project_progress()`, `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. |
+| `04_export_results.py`        | `project_progress()`, `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
 | `05_export_via_rest_api.py`   | `list_projects()`, `inspect_project()`, `export_project()`, `archive_project()` — same operations over the REST API. |
 
-Each script is documented and self-contained.
+Each script is documented. 01, 03 (`snapshot_via_db()`) and 04 open the
+database through `_database.py` and run only on the controller host.
 
 ---
 
@@ -1102,7 +1147,7 @@ autodft/
 │   ├── paths.py          project-name validation + safe export paths
 │   ├── config.py         Settings dataclasses + TOML/env loader
 │   └── db.py             SQLite engine + sessions + header seed
-├── docs/                 API reference, accounts design, upgrade note
+├── docs/                 API.md (REST reference), PHOTOPHYSICS.md (categories)
 ├── examples/             see table above
 └── tests/                pytest suite
 ```

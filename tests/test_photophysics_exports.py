@@ -157,7 +157,7 @@ def test_export_takes_the_conformer_the_csv_reports(db, monkeypatch):
     # The second conformer is the lower one.
     def lowest(self, session, mol, state, all_conformers):
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0",
-                                conformer_index=2, opt_task_id=opt_ids[1])]
+                                conformer_index=2, opt_task_id=opt_ids[1], state_id=state.id)]
     monkeypatch.setattr(PipelineExtractor, "_extract_state_results", lowest)
 
     PipelineExtractor("nho/p").export_tree(db / "export")

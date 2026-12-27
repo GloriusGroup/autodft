@@ -16,20 +16,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
 from autodft import categories
+from autodft.analysis.units import BOLTZMANN_HARTREE
 from autodft.db import get_session
 from autodft.extraction import results
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
 from autodft.paths import safe_subdirectory
 from autodft.qm.orca.spectra_parser import IRMode
 
 logger = logging.getLogger(__name__)
 
-# Boltzmann constant in Hartree per kelvin.
-K_B_HARTREE = 3.166811563e-6
 ROOM_TEMPERATURE = 298.15
 
 
@@ -49,7 +48,7 @@ def boltzmann_weights(
     if not known:
         return [d / sum(g) for d in g]
     lowest = min(known)
-    kt = K_B_HARTREE * temperature
+    kt = BOLTZMANN_HARTREE * temperature
     raw = [d * math.exp(-(e - lowest) / kt) if e is not None else 0.0 for e, d in zip(energies, g)]
     total = sum(raw)
     return [r / total for r in raw]
@@ -64,7 +63,7 @@ def ranking_energies(results: list) -> list[Optional[float]]:
     return [r.e_singlepoint for r in results]
 
 
-_OPEN = (TaskStatus.created, TaskStatus.pending)
+OPEN = (TaskStatus.created, TaskStatus.pending)
 
 
 @dataclass
@@ -84,8 +83,7 @@ class Conformer:
 
 
 def conformer_pool(
-    session: Session, extractor: PipelineExtractor, state: MoleculeState, ir: bool = False,
-    sp_require: Iterable[str] = (),
+    session: Session, state: MoleculeState, ir: bool = False, sp_require: Iterable[str] = (),
 ) -> list[Conformer]:
     """Every optimisation of *state*; the successful ones carry their conformer number.
 
@@ -124,8 +122,8 @@ def conformer_pool(
         if ir:
             conformer.ir_modes = results.ir_modes(record)
         correction = record["free_energy_correction"]
-        sp = _follow_up(session, opt, TaskType.singlepoint)
-        conformer.energy_pending = sp.status in _OPEN if sp is not None else opt.has_followups
+        sp = follow_up(session, opt, TaskType.singlepoint)
+        conformer.energy_pending = sp.status in OPEN if sp is not None else opt.has_followups
         sp_record = (
             results.for_task(session, sp, require=sp_require)
             if sp is not None and sp.status == TaskStatus.successful else None
@@ -202,38 +200,41 @@ def _has_energy(conformer: Conformer, basis: str) -> bool:
     return True
 
 
+# Keyed by project name: one entry per project ever analysed, a few hundred at most.
 _CACHE: dict[str, tuple[tuple, dict]] = {}
 
 
 def analyze_spectra(
-    project_name: str, molecule_id: Optional[int] = None, use_cache: bool = True,
+    project_name: str, molecule_id: Optional[int] = None, use_cache: bool = True, settings=None,
 ) -> dict:
     """Photophysics summaries for every flagged molecule, or the details of one.
 
     Only the project view is cached; a molecule's sticks are read on request.
+    *settings* locate archived molecules' frozen payloads (default: the active settings).
     """
-    from autodft.analysis.state_analysis import _cache_signature
+    from autodft.analysis.state_analysis import cache_signature
 
     if molecule_id is not None or not use_cache:
-        return _analyze(project_name, molecule_id)
+        return _analyze(project_name, molecule_id, settings=settings)
     from autodft.engine.nmr_references import REFERENCE_QUALIFIED
 
     # NMR shifts also depend on the reference project finishing its jobs.
-    signature = (_cache_signature(project_name), _cache_signature(REFERENCE_QUALIFIED))
+    signature = (cache_signature(project_name), cache_signature(REFERENCE_QUALIFIED))
     cached = _CACHE.get(project_name)
     if cached is not None and cached[0] == signature:
         return cached[1]
-    payload = _analyze(project_name, None)
+    payload = _analyze(project_name, None, settings=settings)
     _CACHE[project_name] = (signature, payload)
     return payload
 
 
-def pending_nmr_references(project_name: str) -> list[str]:
+def pending_nmr_references(project_name: str, settings=None) -> list[str]:
     """Reference compounds a flagged NMR molecule of *project_name* still waits on.
 
     A frozen molecule is never re-analysed, so its reference must be in
     before it can be archived. Unflagged projects pay one cheap query.
     """
+    meta = MoleculeState.metadata_json
     with get_session() as session:
         flagged = session.exec(
             select(MoleculeState.id)
@@ -241,12 +242,12 @@ def pending_nmr_references(project_name: str) -> list[str]:
             .where(
                 Molecule.project_name == project_name,
                 MoleculeState.description == "S0",
-                col(MoleculeState.metadata_json).like('%"request_spec_nmr": true%'),
+                case((func.json_valid(meta), func.json_extract(meta, "$.request_spec_nmr"))) == 1,
             )
         ).first()
     if flagged is None:
         return []
-    payload = analyze_spectra(project_name)
+    payload = analyze_spectra(project_name, settings=settings)
     waiting = {
         ref["compound"]
         for entry in payload["molecules"]
@@ -257,10 +258,7 @@ def pending_nmr_references(project_name: str) -> list[str]:
     return sorted(waiting)
 
 
-def _molecule_entries(
-    session: Session, extractor: PipelineExtractor, mol: Molecule, detail: bool,
-    nmr_references_seen: dict,
-) -> list[dict]:
+def _molecule_entries(session: Session, mol: Molecule, detail: bool, nmr_references_seen: dict) -> list[dict]:
     """One entry per flagged S0 state of *mol*."""
     entries = []
     states = session.exec(
@@ -279,14 +277,14 @@ def _molecule_entries(
             continue
         needs_pool = bool(wanted & {categories.UVVIS, categories.IR, categories.NMR})
         pool, excluded = split_pool(
-            conformer_pool(session, extractor, state, ir=categories.IR in wanted)
+            conformer_pool(session, state, ir=categories.IR in wanted)
         ) if needs_pool else ([], [])
         entry: dict = {"id": mol.id, "smiles": mol.smiles, "state_id": state.id,
                        "archived": mol.archived}
         if needs_pool and not pool:
             entry["stage"] = _stage(session, state)
         if categories.UVVIS in wanted:
-            items = [(c, *_uvvis(session, extractor, c)) for c in pool]
+            items = [(c, *_uvvis(session, c)) for c in pool]
             entry["uvvis"] = ensemble(items, detail, _uvvis_peak, excluded)
             wavelengths = [t["wavelength_nm"] for _, status, data in items
                            if status == "ok" for t in data["transitions"]]
@@ -298,15 +296,15 @@ def _molecule_entries(
         if categories.NMR in wanted:
             from autodft.analysis.nmr import molecule_nmr
 
-            entry["nmr"] = molecule_nmr(session, extractor, state, pool, detail, nmr_references_seen, excluded)
+            entry["nmr"] = molecule_nmr(session, state, pool, detail, nmr_references_seen, excluded)
         if categories.ESD in wanted:
             from autodft.analysis.esd import molecule_esd
 
-            entry["esd"] = molecule_esd(session, extractor, state, detail)
+            entry["esd"] = molecule_esd(session, state, detail)
         if nbo_wanted:
             from autodft.analysis.nbo import molecule_nbo
 
-            entry["nbo"] = molecule_nbo(session, extractor, state, detail)
+            entry["nbo"] = molecule_nbo(session, state, detail)
         broken = broken_geometries(session, state)
         if broken:
             entry["broken_bonds"] = broken
@@ -314,8 +312,7 @@ def _molecule_entries(
     return entries
 
 
-def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[bool] = None) -> dict:
-    extractor = PipelineExtractor(project_name)
+def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[bool] = None, settings=None) -> dict:
     detail = molecule_id is not None if detail is None else detail
     molecules = []
     nmr_references_seen: dict = {}
@@ -329,19 +326,19 @@ def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[boo
             stored = None
             if mol.archived:
                 if not directory_resolved:
-                    directory = _frozen_root(project_name)
+                    directory = _frozen_root(project_name, settings)
                     directory_resolved = True
                 stored = _read_frozen(directory, mol)
             if stored is not None:
                 molecules.extend({**entry, "archived": True} for entry in stored["detail" if detail else "summary"])
             else:
-                molecules.extend(_molecule_entries(session, extractor, mol, detail, nmr_references_seen))
+                molecules.extend(_molecule_entries(session, mol, detail, nmr_references_seen))
     return {"project": project_name, "temperature_k": ROOM_TEMPERATURE, "molecules": molecules}
 
 
-def full_payload(project_name: str) -> dict:
+def full_payload(project_name: str, settings=None) -> dict:
     """Every flagged molecule with its detail, as the photophysics export writes it."""
-    return _analyze(project_name, None, detail=True)
+    return _analyze(project_name, None, detail=True, settings=settings)
 
 
 def frozen_dir(project_name: str, settings) -> Path:
@@ -349,13 +346,16 @@ def frozen_dir(project_name: str, settings) -> Path:
     return safe_subdirectory(settings.export_data_path, project_name) / "photophysics"
 
 
-def _frozen_root(project_name: str) -> Optional[Path]:
-    """*project_name*'s frozen directory, or None when there isn't one."""
-    try:
+def _frozen_root(project_name: str, settings=None) -> Optional[Path]:
+    """*project_name*'s frozen directory under *settings* (default: the active ones), or None when there isn't one."""
+    if settings is None:
         from autodft.api.routes import get_active_settings
 
-        directory = frozen_dir(project_name, get_active_settings())
-    except Exception:
+        settings = get_active_settings()
+    try:
+        directory = frozen_dir(project_name, settings)
+    except ValueError:
+        logger.exception("No frozen photophysics directory for project %r", project_name)
         return None
     return directory if directory.is_dir() else None
 
@@ -379,7 +379,6 @@ def _read_frozen(directory: Optional[Path], mol: Molecule) -> Optional[dict]:
 def freeze(project_name: str, settings) -> int:
     """Store the payload of every flagged molecule not archived yet; returns how many."""
     directory = frozen_dir(project_name, settings)
-    extractor = PipelineExtractor(project_name)
     nmr_references_seen: dict = {}
     written = 0
     with get_session() as session:
@@ -390,10 +389,10 @@ def freeze(project_name: str, settings) -> int:
             ).order_by(col(Molecule.id))
         ).all()
         for mol in molecules:
-            summary = _molecule_entries(session, extractor, mol, False, nmr_references_seen)
+            summary = _molecule_entries(session, mol, False, nmr_references_seen)
             if not summary:
                 continue
-            detail = _molecule_entries(session, extractor, mol, True, nmr_references_seen)
+            detail = _molecule_entries(session, mol, True, nmr_references_seen)
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / f"mol_{mol.id}.json"
             tmp = directory / f"mol_{mol.id}.json.tmp"
@@ -435,13 +434,14 @@ def _stage(session: Session, state: MoleculeState) -> str:
     """Why *state* has no conformer yet: ``searching`` while work is open, else ``none``."""
     tasks = session.exec(select(ComputationTask).where(ComputationTask.state_id == state.id)).all()
     busy = any(
-        t.status in _OPEN or (t.status == TaskStatus.successful and t.has_followups)
+        t.status in OPEN or (t.status == TaskStatus.successful and t.has_followups)
         for t in tasks
     )
     return "searching" if busy else "none"
 
 
-def _follow_up(session: Session, opt: ComputationTask, task_type: TaskType) -> Optional[ComputationTask]:
+def follow_up(session: Session, opt: ComputationTask, task_type: TaskType) -> Optional[ComputationTask]:
+    """*opt*'s follow-up task of *task_type*, or None."""
     return session.exec(
         select(ComputationTask).where(
             ComputationTask.depends_on_task_id == opt.id,
@@ -450,16 +450,14 @@ def _follow_up(session: Session, opt: ComputationTask, task_type: TaskType) -> O
     ).first()
 
 
-def _uvvis(
-    session: Session, extractor: PipelineExtractor, conformer: Conformer,
-) -> tuple[str, Optional[dict]]:
-    if conformer.opt.status in _OPEN:
+def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
+    if conformer.opt.status in OPEN:
         return "pending", None
-    task = _follow_up(session, conformer.opt, TaskType.singlepoint_uvvis)
+    task = follow_up(session, conformer.opt, TaskType.singlepoint_uvvis)
     if task is None:
         # Follow-ups not created yet, or never will be.
         return ("pending" if conformer.opt.has_followups else "failed"), None
-    if task.status in _OPEN:
+    if task.status in OPEN:
         return "pending", None
     if task.status == TaskStatus.failed:
         return "failed", None
@@ -474,7 +472,7 @@ def _uvvis(
 
 
 def _ir(conformer: Conformer) -> tuple[str, Optional[dict]]:
-    if conformer.opt.status in _OPEN:
+    if conformer.opt.status in OPEN:
         return "pending", None
     if not conformer.ir_modes:
         return "unavailable", None
