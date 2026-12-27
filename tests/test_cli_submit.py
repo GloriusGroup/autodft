@@ -231,3 +231,23 @@ def test_submit_refuses_a_conflict_with_an_existing_molecule(db, empty_config):
                                  "--uvvis"])
     assert result.exit_code == 1, result.output
     assert _entries() == []
+
+
+def test_it_lands_in_the_named_users_namespace(db, empty_config):
+    from autodft import accounts
+
+    with get_session() as session:
+        accounts.create_user(session, "mhoffmann")
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO",
+                                 "--project", "screening", "--user", "mhoffmann"])
+    assert result.exit_code == 0, result.output
+    meta = json.loads(_entries()[0].request_metadata)
+    assert (meta["project_name"], meta["project_author"]) == ("mhoffmann/screening", "mhoffmann")
+    assert _project("mhoffmann/screening") is not None
+
+
+def test_an_unknown_user_is_refused(db, empty_config):
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO",
+                                 "--project", "screening", "--user", "nobody"])
+    assert result.exit_code == 1
+    assert "No user named" in result.output and _entries() == []
