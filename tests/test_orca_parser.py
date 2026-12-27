@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from autodft.qm.orca.parser import OrcaParser
+from autodft.qm.orca.parser import GXTB_FALLBACK, OrcaParser
 
 
 # -----------------------------------------------------------------------
@@ -457,3 +457,37 @@ def test_missing_output_logs_no_error(tmp_path: Path, caplog):
         result = OrcaParser().check_output(tmp_path, "singlepoint")
     assert result.success is False and result.checks["Termination"] is False
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+GXTB_INPUT = '!GOAT XTB\n%xtb\n  XTBInputString "--gxtb"\nend\n\n*xyzfile 0 1 input.xyz\n'
+# ORCA 7.0.0's own xtb 6.8.0: it refuses --gxtb and runs GFN2-xTB (probe output, trimmed).
+GFN2_FALLBACK = (
+    "-1- prog_main_parseArguments: Unknown option '--gxtb' provided\n"
+    "          |                 G F N 2 - x T B                 |\n"
+)
+
+
+class TestGxtbFallback:
+    def _job(self, tmp_path: Path, input_text: str, extra: str = "") -> Path:
+        (tmp_path / "input.inp").write_text(input_text)
+        (tmp_path / "output.out").write_text(extra + CONFORMER_ENSEMBLE_OUTPUT + NORMAL_TERMINATION)
+        (tmp_path / "input.finalensemble.xyz").write_text("1\n\nH 0 0 0\n" * 4)
+        return tmp_path
+
+    @pytest.mark.parametrize("input_text", [GXTB_INPUT, "!GOAT GXTB\n\n*xyzfile 0 1 input.xyz\n"])
+    def test_a_gxtb_confsearch_that_ran_gfn2_fails_as_that(self, tmp_path, input_text):
+        for marker in GFN2_FALLBACK.splitlines(keepends=True):
+            result = OrcaParser().check_output(self._job(tmp_path, input_text, marker), "confsearch")
+            assert result.checks == {GXTB_FALLBACK: False} and not result.conformers
+
+    def test_a_gxtb_confsearch_on_a_gxtb_xtb_passes(self, tmp_path):
+        assert OrcaParser().check_output(self._job(tmp_path, GXTB_INPUT), "confsearch").success
+
+    def test_gfn2_asked_for_is_no_fallback(self, tmp_path):
+        result = OrcaParser().check_output(self._job(tmp_path, "!GOAT XTB\n", GFN2_FALLBACK), "confsearch")
+        assert result.success
+
+    def test_it_is_not_retried(self):
+        from autodft.engine.state_machine import DETERMINISTIC_CHECKS
+
+        assert GXTB_FALLBACK in DETERMINISTIC_CHECKS

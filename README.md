@@ -1038,7 +1038,9 @@ The pipeline is built to **fail loudly**, not silently:
     ten pending jobs show the same Reason in one tick, it is taken as a
     cluster-side change: nothing is cancelled and a critical is logged;
   * the same failure would repeat on every retry (`Excited Root`,
-    `LibXC Needed`, `S1 Stays Bound`);
+    `LibXC Needed`, `S1 Stays Bound`, `g-xTB Unavailable (ran GFN2-xTB)`:
+    a conformer search that asked for `--gxtb` or `GXTB` ran an xtb without
+    g-xTB, which falls back to GFN2-xTB silently, see "ORCA versions");
   * a failure no retry strategy changes repeats after one unchanged rerun:
     the job's input, geometry, resources and time limit are what the last
     two failed attempts ran, both failing the same checks

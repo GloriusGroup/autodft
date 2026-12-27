@@ -42,7 +42,8 @@ from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
 from autodft.qm.orca import resources
 from autodft.qm.orca.parser import (
-    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks, format_checks,
+    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks,
+    format_checks,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ logger = logging.getLogger(__name__)
 # SQLite file, which allows one writer.
 
 # Failed checks that recur identically on every attempt, whatever else failed.
-DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound"})
+DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK})
 # Failures that say nothing about the input: a rerun as it was is the retry.
 RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
 
@@ -794,8 +795,8 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, wri
 
     reason = (last_failed.fail_reason or "") if last_failed is not None else ""
     checks = failed_checks(reason)
-    # A functional without third derivatives, an S1 that collapses or
-    # dissociates, or a request SLURM can never run fails identically every time.
+    # A functional without third derivatives, an S1 that collapses or dissociates, an
+    # xtb without g-xTB, or a request SLURM can never run fails identically every time.
     if checks == {"Excited Root"} or reason.startswith(UNSATISFIABLE) or checks & DETERMINISTIC_CHECKS:
         task.status = TaskStatus.failed
         task.updated_at = datetime.now(timezone.utc)

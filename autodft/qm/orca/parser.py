@@ -48,6 +48,11 @@ MP2_RESPONSE_MEMORY = "MP2 Response Memory"
 # fail_reason of a job whose grid-integrated electron count is off by more than its
 # state's opt-in electron_count_tolerance.
 ELECTRON_COUNT = "Electron Count"
+# fail_reason of a confsearch that asked for g-xTB and ran GFN2-xTB: ORCA 7's own xtb lacks --gxtb.
+GXTB_FALLBACK = "g-xTB Unavailable (ran GFN2-xTB)"
+# What that fallback prints: xtb's refusal of the option, then the GFN2-xTB banner.
+_GXTB_FALLBACK_MARKERS = ("Unknown option '--gxtb'", "G F N 2 - x T B")
+_GXTB_REQUESTED_RE = re.compile(r"--gxtb\b|^\s*![^#\n]*\bGXTB\b", re.IGNORECASE | re.MULTILINE)
 _MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need ([\d.]+) MB more\)")
 # The grid-integrated electron count each SCF prints.
 _N_TOTAL_RE = re.compile(r"N\(Total\)\s*:\s*(\d+\.\d+)")
@@ -275,6 +280,9 @@ class OrcaParser:
         if self._copy_back_failed(job_path, content):
             # ORCA's files stayed in node scratch; output.out is at best a partial sync.
             return QMResult(success=False, checks={COPY_BACK: False})
+        if task_type == "confsearch" and self._gxtb_fell_back(job_path, content):
+            # Its ensemble is GFN2-xTB's, whatever else passed; a rerun falls back again.
+            return QMResult(success=False, checks={GXTB_FALLBACK: False})
         lowered = content.lower()
         if _PLOT_ERROR in lowered:
             logger.warning("orca_plot failed in %s; cube files missing or empty", job_path)
@@ -364,6 +372,12 @@ class OrcaParser:
     def _copy_back_failed(cls, job_path: Path, content: str) -> bool:
         """Whether submit.cmd reported that copying the results out of scratch failed."""
         return COPY_BACK_MARKER in content or any(COPY_BACK_MARKER in err for err in cls._slurm_errors(job_path))
+
+    @staticmethod
+    def _gxtb_fell_back(job_path: Path, content: str) -> bool:
+        """Whether the input asked for g-xTB and the output shows xtb running GFN2-xTB instead."""
+        text = _input_text(job_path) or ""
+        return bool(_GXTB_REQUESTED_RE.search(text)) and any(m in content for m in _GXTB_FALLBACK_MARKERS)
 
     @staticmethod
     def _load_output(job_path: Path) -> str:
