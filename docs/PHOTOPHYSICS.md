@@ -558,108 +558,6 @@ otherwise the shift would stay `null` forever. A `failed` reference does
 not block the archive: the frozen detail keeps every signal's
 `shielding_ppm`, but `shift_ppm` stays `null`.
 
-## Roll back
-
-Code from before this feature raises `LookupError` on any query that
-loads a row whose task type or project-job kind it does not know, which
-stops the pipeline for every project. Remove those rows before running
-the old code.
-
-1. Stop the controller; back up the database as above.
-2. Cancel the SLURM jobs of the tasks the next step deletes or fails —
-   `esd_role` optimisations can run up to 10 days, and a killed controller
-   does not stop them:
-
-```bash
-.venv/bin/python - <<'EOF'
-import sqlite3
-NEW_TYPES = ("singlepoint_uvvis", "singlepoint_nmr", "singlepoint_soc", "esd_isc",
-             "esd_risc", "esd_ic", "esd_fluor", "esd_isc_t1s0", "esd_phosp")
-TRANSIENT = ("PENDING", "RUNNING", "COMPLETING", "CONFIGURING", "SUSPENDED",
-             "REQUEUED", "REQUEUE_HOLD", "REQUEUE_FED", "RESIZING", "SIGNALING",
-             "STAGE_OUT", "STOPPED", "UNKNOWN")
-db = sqlite3.connect("/path/to/autodft.db")
-marks, tmarks = ",".join("?" * len(NEW_TYPES)), ",".join("?" * len(TRANSIENT))
-rows = db.execute(
-    f"SELECT slurm_jobid FROM computation_jobs WHERE slurm_jobid IS NOT NULL "
-    f"AND slurm_status IN ({tmarks}) AND task_id IN ("
-    f"SELECT id FROM computation_tasks WHERE task_type IN ({marks}) "
-    f"UNION "
-    f"SELECT id FROM computation_tasks WHERE status IN ('created', 'pending') "
-    f"AND state_id IN (SELECT id FROM molecule_states WHERE metadata_json LIKE '%\"esd_role\"%'))",
-    (*TRANSIENT, *NEW_TYPES),
-).fetchall()
-print("scancel", " ".join(str(r[0]) for r in rows) or "-- nothing to cancel")
-EOF
-```
-
-   Run the `scancel` command it prints.
-3. On the controller host only (never open `autodft.db` from a second
-   host while anything else has it open), with the repository's Python.
-   Before the deletes, the script also holds back any queued submission
-   that carries a category flag, since the old code would compute it
-   without one:
-
-```bash
-.venv/bin/python - <<'EOF'
-import sqlite3
-NEW_TYPES = ("singlepoint_uvvis", "singlepoint_nmr", "singlepoint_soc", "esd_isc",
-             "esd_risc", "esd_ic", "esd_fluor", "esd_isc_t1s0", "esd_phosp")
-NEW_JOB_KINDS = ("export_photophysics",)
-db = sqlite3.connect("/path/to/autodft.db")
-marks = ",".join("?" * len(NEW_TYPES))
-with db:
-    held = ("Held back by a rollback of the photophysics feature; "
-            "resubmit after redeploying it.")
-    db.execute(
-        "UPDATE calculation_entrypoints SET time_started = CURRENT_TIMESTAMP, processing_error = ? "
-        "WHERE time_started IS NULL AND (request_metadata LIKE '%\"request_spec_uvvis\": true%' "
-        "OR request_metadata LIKE '%\"request_spec_ir\": true%' "
-        "OR request_metadata LIKE '%\"request_spec_nmr\": true%' "
-        "OR request_metadata LIKE '%\"request_esd\": true%')",
-        (held,),
-    )
-    # Unfinished S1/T1 optimisations of ESD molecules would run as plain
-    # ground-state optimisations under the old code.
-    db.execute("UPDATE computation_tasks SET status = 'failed' WHERE status IN ('created', 'pending') "
-               "AND state_id IN (SELECT id FROM molecule_states WHERE metadata_json LIKE '%\"esd_role\"%')")
-    db.execute(f"DELETE FROM computation_jobs WHERE task_id IN "
-               f"(SELECT id FROM computation_tasks WHERE task_type IN ({marks}))", NEW_TYPES)
-    db.execute(f"DELETE FROM computation_tasks WHERE task_type IN ({marks})", NEW_TYPES)
-    if NEW_JOB_KINDS:
-        kinds = ",".join("?" * len(NEW_JOB_KINDS))
-        db.execute(f"DELETE FROM project_jobs WHERE kind IN ({kinds})", NEW_JOB_KINDS)
-    # Mandatory, not optional: computation_jobs.id has no AUTOINCREMENT, so
-    # the old code's ids are reused, and a job_results row left behind would
-    # be served as that new job's results once this feature is redeployed.
-    db.execute("DROP TABLE IF EXISTS job_results")
-db.close()
-EOF
-```
-
-4. Check out the previous `main` commit and start the controller. The
-   category flags left in S0 state metadata are ignored by the old code.
-
-**Densities and NBO need none of the above.** The old code doesn't know
-`request_densities` / `request_singlepoint_nbo` or their `density_*` /
-`nbo_keywords` metadata keys — it just ignores them, on every state that
-carries them, the same way it ignores any other unrecognised metadata
-key. Neither category added a new `TaskType` or `project_jobs` kind (both
-ride the existing `singlepoint` task), and their `%plots` / `%nbo` blocks
-are composed onto the singlepoint header per job, at generation time, not
-stored anywhere the old code reads — so there is nothing to cancel, delete
-or otherwise undo in the database for them.
-
-Redeploying the feature later does **not** recompute the category tasks
-this script deleted — wipe and resubmit those molecules. Harmless
-leftovers the script does not touch: the `inputs_json` column; ESD S1/T1
-states and their `esd_role` / `esd_seed` / `esd_done` metadata keys;
-category flags in S0 state metadata (including `request_densities` /
-`request_singlepoint_nbo` on every state); `photophysics/` frozen
-directories and `_photophysics.{json,xlsx}` exports; and
-`admin/reference_systems`, which becomes an ordinary, wipeable project
-under the old code.
-
 ## Stored results
 
 Each successful job's parsed output is stored once, in `job_results`.
@@ -667,7 +565,7 @@ Analyses, exports, the Photophysics page and ESD rate-job inputs read the
 stored record and fall back to parsing the job's files when there is none
 — on a job judged before records existed, on an older parser version, on
 a record missing a key the reader `require`s, or on a record whose
-identity no longer matches the job (see **Roll back**). A job without its
+identity no longer matches the job. A job without its
 output falls back to the stored record instead: served when it has every
 key the reader needs, else treated as having no results for that reader
 (e.g. an old record read by a reader that needs a key added since).
@@ -686,9 +584,3 @@ archived project returns the stored numbers instead of the blanks main
 returned once the files were gone. The photophysics page and state
 analysis read frozen payloads/archive CSVs for archived molecules, so
 those views are unaffected.
-
-**Roll back.** `DROP TABLE job_results` is a required step before running
-code from before this feature, not an optional cleanup — `computation_jobs.id`
-has no AUTOINCREMENT, so the old code reuses ids, and a row left behind
-would be served as a *different* job's results once this feature is
-redeployed. The rollback script above does this.
