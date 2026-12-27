@@ -1001,11 +1001,11 @@ def wipe_project(
     comp_root: Path,
     export_root: Path,
     *,
-    delete_exports: bool = True,
+    delete_exports: bool = False,
     scheduler=None,
     background: bool = True,
 ) -> dict:
-    """Delete a project's DB rows, raw comp_data, and exported data.
+    """Delete a project's DB rows, raw comp_data and, with *delete_exports*, its export folder.
 
     Irreversible. The caller is responsible for having confirmed.
 

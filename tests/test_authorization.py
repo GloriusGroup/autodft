@@ -788,7 +788,7 @@ class TestPriority:
     PATHS = [
         ("/api/submit", {"smiles": "CCO"}),
         ("/api/submit-batch", {"smiles_list": ["CCO"]}),
-        ("/api/projects/screening/extend", {"smiles_list": ["CCO"]}),
+        ("/api/projects/owner:screening/extend", {"smiles_list": ["CCO"]}),
     ]
 
     @staticmethod

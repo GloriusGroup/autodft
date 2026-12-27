@@ -39,7 +39,6 @@ def login_submit(request: Request,
     — an operator who loses the admin key rotates it with
     ``autodft admin rotate-key``, which needs the machine, not a secret.
     """
-
     settings = get_active_settings()
     username = (username or "").strip().lower()
 
@@ -103,7 +102,6 @@ def api_whoami(identity: Identity = Depends(current_identity)):
     The dashboard uses this to decide what to render: a user has no admin
     section, no other people's projects, and a locked author field.
     """
-
     with get_session() as session:
         user = accounts.get_user_by_username(session, identity.username)
         # What the caller *owns*, which is not the same as what they can

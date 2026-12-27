@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlmodel import col, func, select
 
-from autodft import accounts
 from autodft.api.identity import Identity, current_identity, require_admin
 from autodft.db import get_session
 from autodft.models import ComputationHeader, ComputationTask, MoleculeState, TaskStatus
@@ -52,7 +51,6 @@ def api_headers(
     Soft-deleted headers are hidden by default; pass
     ``?include_deleted=true`` to see them (used by the manager view).
     """
-
     defaults = [
         {
             "id": "default_confsearch",
@@ -105,13 +103,6 @@ def api_headers(
     return {"defaults": defaults, "custom": db_headers}
 
 
-def _caller_id(session, identity: Identity):
-    """The caller's user row id, or None when accounts are not set up."""
-
-    user = accounts.get_user_by_username(session, identity.username)
-    return None if user is None else user.id
-
-
 @router.post("/api/headers")
 def api_create_header(
     body: HeaderCreate, identity: Identity = Depends(current_identity),
@@ -132,7 +123,7 @@ def api_create_header(
             description=body.description,
             kind=body.kind or None,
             validated=body.validated,
-            owner_id=_caller_id(session, identity),
+            owner_id=identity.user_id,
         )
         session.add(header)
         session.commit()
@@ -173,7 +164,7 @@ def api_update_header(
             # Unvalidated, as a create is.
             header = ComputationHeader(
                 header_text=header.header_text, description=header.description, kind=header.kind,
-                owner_id=_caller_id(session, identity),
+                owner_id=identity.user_id,
             )
         if body.header_text is not None:
             header.header_text = body.header_text
@@ -220,7 +211,6 @@ def api_delete_header(
     with ``deleted=True`` so historical FK pointers stay valid, but
     it disappears from listings and submission dropdowns.
     """
-
     require_admin(identity)
     with get_session() as session:
         header = session.get(ComputationHeader, header_id)

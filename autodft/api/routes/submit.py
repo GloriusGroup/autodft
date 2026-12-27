@@ -11,8 +11,8 @@ from sqlmodel import case, col, func, select
 
 from autodft import categories
 from autodft.api import project_jobs
-from autodft.api.identity import Identity, current_identity, resolve_project
-from autodft.api.routes.common import get_active_settings, reject_bad_project
+from autodft.api.identity import Identity, current_identity
+from autodft.api.routes.common import ProjectName, get_active_settings
 from autodft.api.submission import (
     SubmitBatchRequest,
     SubmitRequest,
@@ -61,7 +61,6 @@ class ValidateSmilesBatchRequest(BaseModel):
 @router.post("/api/validate-smiles-batch")
 def api_validate_smiles_batch(body: ValidateSmilesBatchRequest):
     """``/api/validate-smiles`` for up to 100 SMILES, answered in order; a line over 512 characters is invalid."""
-
     return [entrypoint_processor.validate_smiles(s) if len(s) <= 512 else entrypoint_processor.invalid_smiles("SMILES too long (>512).")
             for s in body.smiles_list]
 
@@ -69,9 +68,8 @@ def api_validate_smiles_batch(body: ValidateSmilesBatchRequest):
 @router.get("/api/advanced-defaults")
 def api_advanced_defaults(identity: Identity = Depends(current_identity)):
     """The config defaults and choices of the Advanced settings, for the submit form."""
-
     return {"advanced": advanced_settings.defaults(get_active_settings()), "choices": advanced_settings.CHOICES,
-            "imag_freq_tolerance": 0.0}
+            "imag_freq_tolerance": SubmitRequest.model_fields["imag_freq_tolerance"].default}
 
 
 @router.post("/api/submit")
@@ -85,8 +83,6 @@ def api_submit(
     is doing. Whether the work can start now is the controller's problem, not
     the caller's.
     """
-    from autodft.api import project_jobs
-
     bad = priority_error(identity, body) or tolerance_error(body) or conformers_error(body)
     if bad is not None:
         return bad
@@ -143,8 +139,6 @@ def api_submit(
 
 def _extend_scope(session, name: str) -> dict:
     """What a project's molecules already have, for Extend: headers, Advanced settings, categories, states, options."""
-    from autodft.extraction.results import imaginary_cutoff
-
     molecules = session.exec(select(Molecule).where(Molecule.project_name == name)).all()
     live = [m for m in molecules if not m.archived]
     ids = [m.id for m in live]
@@ -221,33 +215,25 @@ def _extend_scope(session, name: str) -> dict:
 
 
 @router.get("/api/projects/{name}/extend-info")
-def api_extend_info(name: str, identity: Identity = Depends(current_identity)):
+def api_extend_info(name: ProjectName):
     """What the project's molecules already have, so Extend can offer only the rest."""
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         return _extend_scope(session, name)
 
 
 @router.post("/api/projects/{name}/extend")
-def api_extend(name: str, body: SubmitBatchRequest, identity: Identity = Depends(current_identity)):
+def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity = Depends(current_identity)):
     """Queue an extension of the project's molecules (all, or ``smiles_list``) with *body*'s categories and states.
 
     Runs under the project's own headers; each molecule gains only what it lacks.
     """
-    from autodft.api import project_jobs
-
-    bad = (reject_bad_project(name) or priority_error(identity, body) or tolerance_error(body)
-           or conformers_error(body))
+    bad = priority_error(identity, body) or tolerance_error(body) or conformers_error(body)
     if bad is not None:
         return bad
     if body.advanced is not None:
         return JSONResponse(status_code=400, content={
             "detail": "An extension runs at the project's own Advanced settings; send no advanced."})
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
             return JSONResponse(status_code=400, content={"detail": scope["reason"]})
@@ -307,7 +293,6 @@ _EXTEND_STATES = (("T1", "request_T1"), ("ox", "request_ox"), ("red", "request_r
 
 def _extend_waiting(session, project: str, canonical: str, added: set, states: set) -> bool:
     """Whether an unprocessed extend entrypoint of *project* already covers *added* and *states*."""
-
     meta = col(CalculationEntrypoint.request_metadata)
     for entry in session.exec(select(CalculationEntrypoint).where(
         CalculationEntrypoint.smiles == canonical, col(CalculationEntrypoint.time_started).is_(None),
@@ -354,7 +339,6 @@ def api_submit_batch(
     accepted: list[tuple[str, CalculationEntrypoint]] = []
     rejected: list[dict] = []
 
-    from autodft.api import project_jobs
 
     with get_session() as session:
         forbidden = header_access_error(session, identity, body)

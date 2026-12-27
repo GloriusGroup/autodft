@@ -110,24 +110,23 @@ def api_molecules(
         stmt = scope_molecules(stmt, session, identity)
         stmt = stmt.offset(offset).limit(limit)
         molecules = session.exec(stmt).all()
+        ids = [mol.id for mol in molecules]
+        states = dict(session.exec(
+            select(MoleculeState.molecule_id, func.count())
+            .where(col(MoleculeState.molecule_id).in_(ids))
+            .group_by(MoleculeState.molecule_id)
+        ).all()) if ids else {}
 
-        results = []
-        for mol in molecules:
-            state_count = session.exec(
-                select(func.count())
-                .select_from(MoleculeState)
-                .where(MoleculeState.molecule_id == mol.id)
-            ).one()
-            results.append(
-                {
-                    "id": mol.id,
-                    "smiles": mol.smiles,
-                    "project_name": mol.project_name,
-                    "created_at": mol.created_at.isoformat() if mol.created_at else None,
-                    "state_count": state_count,
-                }
-            )
-    return results
+    return [
+        {
+            "id": mol.id,
+            "smiles": mol.smiles,
+            "project_name": mol.project_name,
+            "created_at": mol.created_at.isoformat() if mol.created_at else None,
+            "state_count": states.get(mol.id, 0),
+        }
+        for mol in molecules
+    ]
 
 
 @router.get("/api/molecules/{molecule_id}")
@@ -137,8 +136,6 @@ def api_molecule_detail(
     """Single molecule detail with all states, tasks, and jobs."""
     with get_session() as session:
         mol = require_molecule(session, identity, molecule_id)
-        if mol is None:
-            return JSONResponse(status_code=404, content={"detail": "Molecule not found"})
 
         checks = stored.connectivity_by_task(
             session, [t.id for s in mol.states for t in s.tasks if t.task_type == TaskType.optimization],
@@ -326,13 +323,10 @@ def api_failed_entrypoints(identity: Identity = Depends(current_identity)):
 
 @router.get("/api/cluster")
 def api_cluster_status(identity: Identity = Depends(current_identity)):
-    """Read-only pipeline health, for everyone who is signed in.
+    """Read-only pipeline health for scripts (the dashboard does not call it): breaker, hold and queue depth.
 
-    Without this a user cannot tell "my jobs are stuck" from "the pipeline
-    is halted" without asking an administrator. It exposes no one else's
-    data: a queue depth and a breaker flag, the caller's own or, for admin, any owner's.
+    The breaker flag is the caller's own or, for admin, any owner's.
     """
-
     settings = get_active_settings()
     if identity.is_admin:
         tripped = bool(circuit_breaker.tripped_owners(settings.data_path))

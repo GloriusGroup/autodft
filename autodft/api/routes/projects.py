@@ -17,13 +17,13 @@ from autodft.analysis import densities, spectroscopy
 from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, resolve_project, visible_projects
+from autodft.api.identity import Identity, current_identity, visible_projects
 from autodft.api.routes.common import (
+    ProjectName,
     confirmation_error,
     get_active_settings,
     may_see_project,
     project_is_archived,
-    reject_bad_project,
 )
 from autodft.db import get_session
 from autodft.extraction import results as stored
@@ -44,63 +44,46 @@ def api_projects(identity: Identity = Depends(current_identity)):
         ).all()
         allowed = visible_projects(session, identity)
         if allowed is not None:
-            names = [n for n in names if n in set(allowed)]
+            allowed = set(allowed)
+            names = [n for n in names if n in allowed]
 
-        out = []
-        for name in sorted(names):
-            n_mol = session.exec(
-                select(func.count()).select_from(Molecule).where(Molecule.project_name == name)
-            ).one()
-            # Tasks for molecules in this project
-            n_tasks = session.exec(
-                select(func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == name)
-            ).one()
-            n_failed = session.exec(
-                select(func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == name, ComputationTask.status == TaskStatus.failed)
-            ).one()
-            n_succ = session.exec(
-                select(func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == name, ComputationTask.status == TaskStatus.successful)
-            ).one()
-            n_arch = session.exec(
-                select(func.count())
-                .select_from(Molecule)
-                .where(Molecule.project_name == name, Molecule.archived == True)  # noqa: E712
-            ).one()
-            out.append({
-                "name": name,
-                "molecules": n_mol,
-                "tasks_total": n_tasks,
-                "tasks_failed": n_failed,
-                "tasks_successful": n_succ,
-                "archived": n_arch == n_mol and n_mol > 0,
-                "protected": admin_ops.is_protected(name),
-            })
-        return out
+        molecules = dict(session.exec(
+            select(Molecule.project_name, func.count()).group_by(Molecule.project_name)
+        ).all())
+        archived = dict(session.exec(
+            select(Molecule.project_name, func.count())
+            .where(Molecule.archived == True)  # noqa: E712
+            .group_by(Molecule.project_name)
+        ).all())
+        tasks: dict[str, dict] = {}
+        for project_name, status, count in session.exec(
+            select(Molecule.project_name, ComputationTask.status, func.count())
+            .select_from(ComputationTask)
+            .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
+            .join(Molecule, MoleculeState.molecule_id == Molecule.id)
+            .group_by(Molecule.project_name, ComputationTask.status)
+        ).all():
+            tasks.setdefault(project_name, {})[status] = count
+
+    out = []
+    for name in sorted(names):
+        n_mol = molecules.get(name, 0)
+        by_status = tasks.get(name, {})
+        out.append({
+            "name": name,
+            "molecules": n_mol,
+            "tasks_total": sum(by_status.values()),
+            "tasks_failed": by_status.get(TaskStatus.failed, 0),
+            "tasks_successful": by_status.get(TaskStatus.successful, 0),
+            "archived": archived.get(name, 0) == n_mol and n_mol > 0,
+            "protected": admin_ops.is_protected(name),
+        })
+    return out
 
 
 @router.get("/api/projects/{name}")
-def api_project_detail(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_detail(name: ProjectName):
     """Per-project view: molecules, submission progress, and success rate."""
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     extractor = PipelineExtractor(name)
     progress = extractor.get_submission_progress()
     success = extractor.get_success_rate()
@@ -113,11 +96,7 @@ def api_project_detail(
         ).all()
         mol_ids = [m.id for m in mols if m.id is not None]
 
-        # Two grouped queries instead of five COUNTs per molecule. At 3000
-        # molecules the per-molecule version measured 9.1 s per request, on a
-        # page the dashboard polls every 5 seconds per open tab -- each call
-        # holding a threadpool slot and a SQLite connection while the worker
-        # competes for the write lock.
+        # Two grouped queries, not five COUNTs per molecule (9.1 s at 3000 molecules).
         states_per_mol: dict[int, int] = {}
         tasks_per_mol: dict[int, dict[str, int]] = {}
         if mol_ids:
@@ -197,9 +176,7 @@ def api_project_detail(
 
 
 @router.get("/api/projects/{name}/molecules-detail")
-def api_project_molecules_detail(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_molecules_detail(name: ProjectName):
     """Per-molecule conformer-level breakdown for one project.
 
     Returns each molecule with an embedded 2-D SVG depiction, the list
@@ -212,11 +189,6 @@ def api_project_molecules_detail(
     Each conformer = one ``optimization`` task; its dependent singlepoint
     family is looked up via ``ComputationTask.depends_on_task_id``.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
 
     # Build the molecule list and gather all the related rows in a few
     # bulk queries — avoid the N+1 trap when a project has many mols.
@@ -242,7 +214,6 @@ def api_project_molecules_detail(
             if state_ids else []
         )
 
-        from autodft.extraction import results as stored
 
         checks = stored.connectivity_by_task(
             session, [t.id for t in tasks if t.task_type == TaskType.optimization],
@@ -341,9 +312,7 @@ def _project_tasks(session, name: str, task_types, *extra):
 
 
 @router.get("/api/projects/{name}/sp-energies")
-def api_project_sp_energies(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_sp_energies(name: ProjectName):
     """E (Eh) of every successful singlepoint but NMR and UV/Vis; the relaxed one also G = E + G-E(el).
 
     G-E(el) is the raw ORCA correction of the successful optimisation the
@@ -351,13 +320,7 @@ def api_project_sp_energies(
     correction, no G. Records are read in SQL; any re-parse waits until the
     session is closed.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    from autodft.extraction import results as stored
-
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         sps = _project_tasks(
             session, name, densities.SP_TYPES - {TaskType.singlepoint_nmr, TaskType.singlepoint_uvvis},
         )
@@ -388,9 +351,7 @@ def api_project_sp_energies(
 
 
 @router.get("/api/projects/{name}/sp-densities")
-def api_project_sp_densities(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_sp_densities(name: ProjectName):
     """Which successful singlepoints have density cubes to show.
 
     Only where densities were requested (molecule or state metadata) and the
@@ -398,13 +359,7 @@ def api_project_sp_densities(
     orca_plot rebuilds it from; SpinDens only for an open-shell job. ``build``
     says which of them orca_plot must make first.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    from autodft.extraction import results as stored
-
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         states = {
             st.id: (st, m) for st, m in session.exec(
                 select(MoleculeState, Molecule)
@@ -430,27 +385,18 @@ def api_project_sp_densities(
 
 
 @router.post("/api/projects/{name}/densities/{task_id}/{kind}")
-def api_project_density_cube(
-    name: str, task_id: int, kind: str, identity: Identity = Depends(current_identity),
-):
+def api_project_density_cube(name: ProjectName, task_id: int, kind: str):
     """One singlepoint's ElDens or SpinDens cube, built with orca_plot first when only its densities are kept.
 
     POST, since it may build: the cube is cached in the job folder, which can
     take minutes on a fine grid. 503 while no build slot is free.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-
     if kind not in densities.KINDS:
         return JSONResponse(status_code=400, content={"detail": f"kind must be one of {', '.join(densities.KINDS)}."})
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
     return _while_reading(name, lambda: _density_cube(name, task_id, kind))
 
 
 def _density_cube(name: str, task_id: int, kind: str):
-    from autodft.extraction import results as stored
 
     with get_session() as session:
         task = next(iter(_project_tasks(session, name, densities.SP_TYPES, ComputationTask.id == task_id)), None)
@@ -498,7 +444,6 @@ class _ReadResponse(FileResponse):
 
 def _while_reading(name: str, read: Callable[[], Response]) -> Response:
     """Run *read* as a read the project's archive waits for; 409 while the archive runs."""
-
     try:
         project_jobs.begin_read(name)
     except project_jobs.JobInProgress as exc:
@@ -520,25 +465,17 @@ _TASK_FILES = {"out": "output.out", "xyz": "input.xyz"}
 
 
 @router.get("/api/projects/{name}/tasks/{task_id}/files/{kind}")
-def api_project_task_file(
-    name: str, task_id: int, kind: str, identity: Identity = Depends(current_identity),
-):
+def api_project_task_file(name: ProjectName, task_id: int, kind: str):
     """The .out of a successful optimisation or singlepoint, or the optimised .xyz, from its latest successful job.
 
     Named ``mol<id>_<state>_conf<k>_<stem>``, as in the export tree (``<state>__state<id>`` when shared).
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
     if kind not in _TASK_FILES:
         return JSONResponse(status_code=400, content={"detail": f"kind must be one of {', '.join(_TASK_FILES)}."})
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
     return _while_reading(name, lambda: _task_file(name, task_id, kind))
 
 
 def _task_file(name: str, task_id: int, kind: str):
-    from autodft.extraction import results as stored
 
     with get_session() as session:
         task = next(iter(_project_tasks(
@@ -575,9 +512,7 @@ def _task_file(name: str, task_id: int, kind: str):
 
 
 @router.get("/api/projects/{name}/state-analysis")
-def api_project_state_analysis(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_state_analysis(name: ProjectName):
     """Per-molecule state analysis for one project.
 
     Returns triplet energies, redox free energies / E vs SCE in MeCN,
@@ -591,32 +526,20 @@ def api_project_state_analysis(
     the CSV/JSON exporters and this endpoint share the same energy
     extraction.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
     return analyze_project(name)
 
 
 @router.get("/api/projects/{name}/methods")
-def api_project_methods(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_methods(name: ProjectName):
     """What a project ran with: headers, settings and their sources, cutoffs,
     the ORCA input of every job type, and the current pipeline config."""
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         return project_methods(session, get_active_settings(), name)
 
 
 @router.post("/api/projects/{name}/state-analysis/export")
 def api_project_state_analysis_export(
-    name: str, identity: Identity = Depends(current_identity),
+    name: ProjectName, identity: Identity = Depends(current_identity),
 ):
     """Start building the state-analysis XLSX as a background job.
 
@@ -628,53 +551,17 @@ def api_project_state_analysis_export(
     ``GET /api/jobs/{id}/download``. Works on archived projects too (the
     workbook is rebuilt from the frozen archive CSV).
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
-    try:
-        settings = get_active_settings()
-        with get_session() as session:
-            project_jobs.assert_no_active_job(session, name)
-        job = project_jobs.start_job(
-            owner_id=identity.user_id,
-            qualified_name=name,
-            kind=ProjectJobKind.export_xlsx,
-            params={},
-            settings=settings,
-        )
-        return JSONResponse(status_code=202, content={"project": name, "job": job})
-    except project_jobs.JobInProgress as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except project_jobs.ProjectGone as exc:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Could not start XLSX export for project %r", name)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"XLSX export failed to start: {type(exc).__name__}: {exc}"},
-        )
+    return _start_job(name, identity, ProjectJobKind.export_xlsx, {}, "XLSX export")
 
 
 @router.get("/api/projects/{name}/photophysics")
-def api_project_photophysics(
-    name: str, molecule_id: Optional[int] = None,
-    identity: Identity = Depends(current_identity),
-):
+def api_project_photophysics(name: ProjectName, molecule_id: Optional[int] = None):
     """UV/Vis, IR and NMR for every molecule submitted with those categories.
 
     Without ``molecule_id``: one summary per molecule (counts, weighting,
     strongest band). With it: that molecule's sticks and Boltzmann weights
     (298.15 K); the dashboard broadens them.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     return spectroscopy.analyze_spectra(name, molecule_id=molecule_id)
 
 
@@ -711,7 +598,7 @@ class ArchiveRequest(BaseModel):
 
 @router.post("/api/projects/{name}/archive")
 def api_project_archive(
-    name: str, body: ArchiveRequest, identity: Identity = Depends(current_identity),
+    name: ProjectName, body: ArchiveRequest, identity: Identity = Depends(current_identity),
 ):
     """Start "Export and Delete" of one project as a background job.
 
@@ -734,12 +621,6 @@ def api_project_archive(
     The job fails, touching nothing, while an NMR molecule's reference is
     still pending -- the frozen shift would stay null forever.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     if body.confirm != name:
         return confirmation_error(name, body.confirm)
 
@@ -749,37 +630,17 @@ def api_project_archive(
             content={"detail": f"Project {name!r} is protected and cannot be archived."},
         )
 
-    try:
-        settings = get_active_settings()
-
-        with get_session() as session:
-            project_jobs.assert_no_active_job(session, name)
-            state = project_is_archived(session, name)
-            if state is None:
-                return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
-            if state is True:
-                return JSONResponse(status_code=409, content={"detail": f"Project {name!r} is already archived."})
-
-        job = project_jobs.start_job(
-            owner_id=identity.user_id,
-            qualified_name=name,
-            kind=ProjectJobKind.archive,
-            params={"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw},
-            settings=settings,
-        )
-        return JSONResponse(status_code=202, content={"project": name, "job": job})
-    except project_jobs.JobInProgress as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except project_jobs.ProjectGone as exc:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
-    except ValueError as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Could not start archive for project %r", name)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Archive failed to start: {type(exc).__name__}: {exc}"},
-        )
+    with get_session() as session:
+        busy = _job_running(session, name)
+        state = project_is_archived(session, name)
+    if busy is not None:
+        return busy
+    if state is None:
+        return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
+    if state is True:
+        return JSONResponse(status_code=409, content={"detail": f"Project {name!r} is already archived."})
+    return _start_job(name, identity, ProjectJobKind.archive,
+                      {"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw}, "Archive")
 
 
 # Export format -> the background-job kind that produces it. `xlsx` is the
@@ -797,7 +658,7 @@ _EXPORT_KINDS = {
 
 @router.post("/api/projects/{name}/export")
 def api_project_export(
-    name: str,
+    name: ProjectName,
     format: str = Query("csv"),
     all_conformers: bool = Query(False),
     keep_gbw: bool = Query(False),
@@ -823,64 +684,61 @@ def api_project_export(
     for archived projects like ``csv``. A project with a job already in
     flight is refused (409).
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     kind = _EXPORT_KINDS.get(format)
     if kind is None:
         return JSONResponse(status_code=400, content={"detail": f"Unknown format {format!r}"})
 
-    try:
-        settings = get_active_settings()
-
-        with get_session() as session:
-            project_jobs.assert_no_active_job(session, name)
-            state = project_is_archived(session, name)
-            if state is None:
-                return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
-            if state is True and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
-                return JSONResponse(
-                    status_code=409,
-                    content={"detail": f"Project {name!r} is archived — source files are no longer on disk."},
-                )
-
-        job = project_jobs.start_job(
-            owner_id=identity.user_id,
-            qualified_name=name,
-            kind=kind,
-            params={"all_conformers": all_conformers,
-                    **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})},
-            settings=settings,
+    with get_session() as session:
+        busy = _job_running(session, name)
+        state = project_is_archived(session, name)
+    if busy is not None:
+        return busy
+    if state is None:
+        return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
+    if state is True and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": f"Project {name!r} is archived — source files are no longer on disk."},
         )
-        return JSONResponse(status_code=202, content={"project": name, "job": job})
+    params = {"all_conformers": all_conformers,
+              **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})}
+    return _start_job(name, identity, kind, params, "Export")
+
+
+def _job_running(session, name: str) -> Optional[JSONResponse]:
+    """A 409 while *name* has a background job running, else None."""
+    try:
+        project_jobs.assert_no_active_job(session, name)
+    except project_jobs.JobInProgress as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    return None
+
+
+def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict, what: str) -> JSONResponse:
+    """Start *kind* on *name* in the background: 202 with the job, 409 while another runs, 404 once gone."""
+    try:
+        job = project_jobs.start_job(
+            owner_id=identity.user_id, qualified_name=name, kind=kind, params=params,
+            settings=get_active_settings(),
+        )
     except project_jobs.JobInProgress as exc:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
     except project_jobs.ProjectGone as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
     except Exception as exc:
-        logger.exception("Could not start export for project %r (format=%r)", name, format)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Export failed to start: {type(exc).__name__}: {exc}"},
-        )
+        logger.exception("Could not start %s for project %r", what, name)
+        return JSONResponse(status_code=500, content={"detail": f"{what} failed to start: {type(exc).__name__}: {exc}"})
+    return JSONResponse(status_code=202, content={"project": name, "job": job})
 
 
 @router.get("/api/projects/{name}/jobs")
-def api_project_jobs(name: str, identity: Identity = Depends(current_identity)):
+def api_project_jobs(name: ProjectName):
     """Recent background jobs for one project, newest first.
 
     ``active`` is the job currently running (or null). Used by the dashboard
     to disable the project's controls and poll progress while one runs.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-
     with get_session() as session:
-        name = resolve_project(session, identity, name)
         jobs = [project_jobs.serialize(j) for j in project_jobs.list_jobs(session, name)]
     active = next((j for j in jobs if j["status"] == "running"), None)
     return {"project": name, "active": active, "jobs": jobs}
@@ -889,7 +747,6 @@ def api_project_jobs(name: str, identity: Identity = Depends(current_identity)):
 @router.get("/api/jobs/{job_id}")
 def api_job_detail(job_id: int, identity: Identity = Depends(current_identity)):
     """One background job, scoped to a caller who may see its project."""
-
     with get_session() as session:
         job = project_jobs.get_job(session, job_id)
         if job is None or not may_see_project(session, identity, job.qualified_name):
@@ -905,7 +762,6 @@ def api_job_download(job_id: int, identity: Identity = Depends(current_identity)
     (csv / json / xlsx). ``files`` exports and archives produce a directory
     tree on the server and answer 400 here.
     """
-
     with get_session() as session:
         job = project_jobs.get_job(session, job_id)
         if job is None or not may_see_project(session, identity, job.qualified_name):

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
+from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import select
 
 from autodft import accounts, config, paths
-from autodft.api.identity import Identity
+from autodft.api.identity import Identity, current_identity, resolve_project
+from autodft.db import get_session
 from autodft.models import Molecule
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
@@ -32,18 +34,21 @@ def get_active_settings():
     return _active_settings
 
 
-def reject_bad_project(name: str):
-    """Return a 400 JSONResponse if *name* can't be used, else None.
+def project_param(name: str, identity: Identity = Depends(current_identity)) -> str:
+    """The ``{name}`` path parameter, validated and resolved to a project the caller may use.
 
-    Applied to every route with a `{name}` path parameter: Starlette matches
-    `[^/]+`, which includes `..`, and several of these routes build a
-    filesystem path from it.
+    Starlette's ``[^/]+`` matches ``..``, and several routes build a filesystem path from it.
     """
     try:
         paths.validate_project_name(name)
     except paths.InvalidProjectName as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
-    return None
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    with get_session() as session:
+        return resolve_project(session, identity, name)
+
+
+# A route's ``{name}``, as the qualified project name.
+ProjectName = Annotated[str, Depends(project_param)]
 
 
 def project_is_archived(session, name: str) -> Optional[bool]:

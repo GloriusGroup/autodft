@@ -16,8 +16,8 @@ from sqlmodel import col, func, select
 
 from autodft import accounts
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, require_admin, require_molecule, resolve_project
-from autodft.api.routes.common import confirmation_error, get_active_settings, reject_bad_project
+from autodft.api.identity import Identity, current_identity, require_admin, require_molecule
+from autodft.api.routes.common import ProjectName, confirmation_error, get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole
@@ -62,7 +62,6 @@ def api_wipe_status(identity: Identity = Depends(current_identity)):
     and the directories are renamed out of the way; the unlinking continues
     on a background thread, and until it finishes another wipe is refused.
     """
-
     operation = admin_ops.current_operation()
     if not identity.is_admin:
         # The label names the project being wiped, which may be someone
@@ -77,16 +76,8 @@ def api_wipe_status(identity: Identity = Depends(current_identity)):
 
 
 @router.get("/api/projects/{name}/wipe-preview")
-def api_project_wipe_preview(
-    name: str, identity: Identity = Depends(current_identity),
-):
+def api_project_wipe_preview(name: ProjectName):
     """What a wipe of this project would delete. Read-only."""
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     settings = get_active_settings()
     with get_session() as session:
         return admin_ops.preview_project_wipe(
@@ -95,11 +86,8 @@ def api_project_wipe_preview(
 
 
 @router.post("/api/projects/{name}/wipe")
-def api_project_wipe(
-    name: str, body: WipeRequest,
-    identity: Identity = Depends(current_identity),
-):
-    """Permanently delete a project: DB rows, raw comp_data, exported data.
+def api_project_wipe(name: ProjectName, body: WipeRequest):
+    """Permanently delete a project: DB rows, raw comp_data and, with ``delete_exports``, the export folder.
 
     Requires ``confirm`` to equal the project name exactly. Irreversible.
 
@@ -107,12 +95,6 @@ def api_project_wipe(
     is resolved through :func:`resolve_project`, so someone else's answers
     404 exactly as it does for a read.
     """
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        name = resolve_project(session, identity, name)
-
     if body.confirm != name:
         return confirmation_error(name, body.confirm)
 
@@ -142,7 +124,6 @@ def api_molecule_wipe_preview(
     molecule_id: int, identity: Identity = Depends(current_identity),
 ):
     """What wiping this single calculation would delete. Read-only."""
-
     settings = get_active_settings()
     with get_session() as session:
         require_molecule(session, identity, molecule_id)
@@ -164,7 +145,6 @@ def api_molecule_wipe(
     Requires ``confirm`` to equal the molecule's SMILES exactly. A user
     may wipe their own molecules; someone else's answers 404.
     """
-
     settings = get_active_settings()
     try:
         with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
@@ -206,7 +186,6 @@ def _user_summary(session, user, counts: Optional[dict] = None) -> dict:
     *counts* is an optional ``{project_name: molecules}`` map so the
     listing can group once instead of running a COUNT per user.
     """
-
     projects = accounts.projects_owned_by(session, user)
     if counts is None:
         molecules = session.exec(
@@ -253,7 +232,6 @@ def api_create_user(
     so it can afterwards be rotated but never read back.
     """
     require_admin(identity)
-    from autodft.models import UserRole
 
     try:
         role = UserRole(body.role)
@@ -332,19 +310,14 @@ def api_update_user(
 
 @router.post("/api/admin/projects/{name}/reassign")
 def api_reassign_project(
-    name: str, body: ReassignRequest,
+    name: ProjectName, body: ReassignRequest,
     identity: Identity = Depends(current_identity),
 ):
     """Move a project to another owner, with its job rows and export directory."""
     require_admin(identity)
-    bad = reject_bad_project(name)
-    if bad is not None:
-        return bad
-    from autodft.api import project_jobs
 
     # Lock before session, as start_job does: no job starts between the check and the move.
     with project_jobs.creation_lock(), get_session() as session:
-        name = resolve_project(session, identity, name)
 
         if nmr_references.is_reference_project(name):
             return JSONResponse(
@@ -369,7 +342,6 @@ def api_reassign_project(
 @router.get("/api/admin/circuit-breaker")
 def api_circuit_breaker_status():
     """Each owner's failure breaker: the tripped ones and those with recent failures."""
-
     settings = get_active_settings()
     window = settings.pipeline.failure_breaker_window
     tripped = circuit_breaker.tripped_owners(settings.data_path)

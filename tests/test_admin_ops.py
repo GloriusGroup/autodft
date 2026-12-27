@@ -152,7 +152,7 @@ class TestWipeProject:
     def test_removes_rows_and_files_for_that_project_only(self, session, project):
         result = admin_ops.wipe_project(
             session, "victim", project["comp_root"], project["export_root"],
-            background=False,
+            delete_exports=True, background=False,
         )
 
         assert result["rows"]["molecules"] == 2
@@ -193,7 +193,7 @@ class TestWipeProject:
         monkeypatch.setattr(admin_ops, "_remove_tree", _boom)
         result = admin_ops.wipe_project(
             session, "victim", project["comp_root"], project["export_root"],
-            background=False,
+            delete_exports=True, background=False,
         )
 
         assert result["rows"]["molecules"] == 2
@@ -640,9 +640,6 @@ class TestConcurrentWipeOverHttp:
         from autodft.config import Settings
         from autodft.db import init_db, reset_engine
 
-        # The handler resolves the project's owner before it claims the
-        # lock, so it needs a real database rather than the default
-        # settings' /data.
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
@@ -650,10 +647,7 @@ class TestConcurrentWipeOverHttp:
         routes.set_active_settings(settings)
 
         with admin_ops.exclusive("wipe of project 'victim'"):
-            response = api_project_wipe(
-                "other", WipeRequest(confirm="other", delete_exports=True),
-                admin_identity,
-            )
+            response = api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
 
         assert response.status_code == 409
         assert "still running" in json.loads(response.body)["detail"]

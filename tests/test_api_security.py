@@ -69,29 +69,26 @@ class TestDestructiveRoutesRejectTraversal:
         (tmp_path / "CANARY").write_text("must survive")
         return settings, tmp_path
 
-    def test_wipe_preview_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes.admin import api_project_wipe_preview
+    def test_project_routes_reject_traversal(self, wired, admin_identity):
+        from fastapi import HTTPException
+
+        from autodft.api.routes import common
 
         _, tmp_path = wired
-        response = api_project_wipe_preview("..", admin_identity)
-        assert response.status_code == 400
+        with pytest.raises(HTTPException) as caught:
+            common.project_param("..", admin_identity)
+        assert caught.value.status_code == 400
         assert (tmp_path / "CANARY").exists()
 
-    def test_wipe_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes.admin import WipeRequest, api_project_wipe
+    def test_every_name_route_validates_through_project_param(self):
+        from autodft.api.routes import common, router
 
-        _, tmp_path = wired
-        response = api_project_wipe("..", WipeRequest(confirm=".."), admin_identity)
-        assert response.status_code == 400
-        assert (tmp_path / "CANARY").exists()
-        assert (tmp_path / "comp_data").exists()
-        assert (tmp_path / "export_data").exists()
-
-    def test_export_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes.projects import api_project_export
-
-        response = api_project_export("..", format="csv", identity=admin_identity)
-        assert response.status_code == 400
+        unchecked = [
+            route.path for route in router.routes
+            if "{name}" in getattr(route, "path", "")
+            and common.project_param not in {d.call for d in route.dependant.dependencies}
+        ]
+        assert not unchecked, unchecked
 
 
 class TestSubmitRequestBounds:
