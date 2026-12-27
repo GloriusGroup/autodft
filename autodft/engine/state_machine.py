@@ -1467,7 +1467,7 @@ def _render_job(
         raise JobInputError(f"Header {task.header_id} not found")
     header_text = header.header_text
     try:
-        charge, _ = _get_job_charge_multiplicity(task.task_type, state)
+        charge, _ = get_job_charge_multiplicity(task.task_type, state)
     except ValueError as exc:
         raise JobInputError(f"Cannot resolve charge/multiplicity: {exc}") from exc
 
@@ -1517,7 +1517,7 @@ def _render_job(
     input_text = qm_engine.render_input(header_text, charge, multiplicity, trailer)
 
     # Cores and memory from the header, else the stage config.
-    nprocs, mem_per_core = _parse_resources_from_header(header_text)
+    nprocs, mem_per_core = parse_resources_from_header(header_text)
     computed = record.get("computed") if record is not None else None
     stage_config = _get_stage_config(settings, task.task_type, state, computed)
     if nprocs is None:
@@ -1569,7 +1569,7 @@ def _generate_job_files(
     if state is None:
         raise TaskCannotRun(f"State {task.state_id} not found")
     try:
-        charge, multiplicity = _get_job_charge_multiplicity(task.task_type, state)
+        charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
     except ValueError as exc:
         raise TaskCannotRun(f"Cannot resolve charge/multiplicity: {exc}") from exc
     try:
@@ -1618,7 +1618,7 @@ def _fail_job(session: Session, job: ComputationJob, reason: str) -> None:
     session.flush()
 
 
-def _get_job_charge_multiplicity(
+def get_job_charge_multiplicity(
     task_type: TaskType, state: MoleculeState,
 ) -> tuple[int, int]:
     """Return the correct (charge, multiplicity) for a job.
@@ -1661,7 +1661,7 @@ def _get_job_charge_multiplicity(
     return charge, multiplicity
 
 
-def _parse_resources_from_header(header_text: str) -> tuple[Optional[int], Optional[int]]:
+def parse_resources_from_header(header_text: str) -> tuple[Optional[int], Optional[int]]:
     """``(nprocs, mem_per_core)`` a header sets (``%pal``/``! PALn``, ``%maxcore``); None where it sets none."""
     return resources.header_nprocs(header_text), resources.maxcore(header_text)
 
@@ -1790,7 +1790,7 @@ def _apply_retry_modifications(
     )
 
 
-def _esd_role(state: MoleculeState) -> Optional[str]:
+def esd_role(state: MoleculeState) -> Optional[str]:
     """``"S1"`` / ``"T1"`` for an ESD state, else None."""
     return state_metadata(state).get("esd_role")
 
@@ -1801,7 +1801,7 @@ def _check_type(session: Session, task: ComputationTask) -> str:
     singlepoint or vertical the Reactivity block checks plus the cube check."""
     if task.task_type == TaskType.optimization:
         state = session.get(MoleculeState, task.state_id)
-        if state is not None and _esd_role(state) == "S1":
+        if state is not None and esd_role(state) == "S1":
             return "optimization_excited"
     if task.task_type.value in categories.REACTIVITY_TYPES:
         state = session.get(MoleculeState, task.state_id)
@@ -1879,7 +1879,7 @@ def _get_stage_config(
     elif task_type == TaskType.confsearch:
         return settings.pipeline.confsearch
     elif task_type == TaskType.optimization:
-        if state is not None and _esd_role(state) == "S1":
+        if state is not None and esd_role(state) == "S1":
             return settings.pipeline.excited_optimization
         return settings.pipeline.optimization
     elif task_type == TaskType.singlepoint_nmr and state_metadata(state).get("nmr_method") == "dh":

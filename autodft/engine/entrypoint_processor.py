@@ -213,16 +213,16 @@ def _checked_request(
     added = wanted
     if metadata.get("extend"):
         if not session.exec(select(Molecule.id).where(
-            Molecule.smiles == _canonicalize_smiles(smiles), Molecule.project_name == project,
+            Molecule.smiles == canonicalize_smiles(smiles), Molecule.project_name == project,
         )).first():
             raise ValueError(f"{smiles} is not in {project}; only its molecules can be extended.")
         # Extending a finished molecule adds only the categories it lacks.
-        conflict, added = categories.extension(session, project, _canonicalize_smiles(smiles), wanted)
+        conflict, added = categories.extension(session, project, canonicalize_smiles(smiles), wanted)
     elif nmr_references.is_reference_project(project):
         conflict = None  # reference molecules get one S0 state per NMR method (see _create_state)
     else:
         conflict = categories.existing_conflict(
-            session, project, _canonicalize_smiles(smiles), wanted, requested_options, metadata.get("advanced"),
+            session, project, canonicalize_smiles(smiles), wanted, requested_options, metadata.get("advanced"),
             headers,
         )
     if conflict:
@@ -548,7 +548,7 @@ def _get_or_create_molecule(
     priority: int = 10,
 ) -> Molecule:
     """Find or create a ``Molecule`` entry with canonical SMILES."""
-    canonical_smiles = _canonicalize_smiles(smiles)
+    canonical_smiles = canonicalize_smiles(smiles)
     project_name = metadata.get("project_name", "default")
 
     existing = session.exec(
@@ -685,7 +685,7 @@ def validate_smiles(smiles: str) -> dict:
     return base
 
 
-def _canonicalize_smiles(smiles: str) -> str:
+def canonicalize_smiles(smiles: str) -> str:
     """Return canonical SMILES via RDKit, or the original string.
 
     Normalised, so the stored string names the species that was computed:

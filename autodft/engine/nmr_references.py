@@ -150,12 +150,12 @@ def ensure_references(
 def _reference_known(session, smiles, header_optimization, header_singlepoint, method, advanced):
     """The reference row for *smiles* at these headers, NMR *method* and *advanced*'s method
     settings: a computed ``Molecule``, else a queued ``CalculationEntrypoint``, else ``None``."""
-    from autodft.engine.entrypoint_processor import _canonicalize_smiles
+    from autodft.engine.entrypoint_processor import canonicalize_smiles
     from autodft.models import ComputationHeader, Molecule, MoleculeState
 
     molecule = session.exec(
         select(Molecule).where(
-            Molecule.smiles == _canonicalize_smiles(smiles),
+            Molecule.smiles == canonicalize_smiles(smiles),
             Molecule.project_name == REFERENCE_QUALIFIED,
         )
     ).first()

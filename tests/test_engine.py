@@ -28,9 +28,9 @@ from autodft.engine.entrypoint_processor import (
 from autodft.engine.scheduler import SubmitResult
 from autodft.engine.state_machine import (
     _followups_were_expected,
-    _get_job_charge_multiplicity,
-    _parse_resources_from_header,
     create_retry_jobs,
+    get_job_charge_multiplicity,
+    parse_resources_from_header,
     process_finished_jobs,
     start_new_tasks,
     submit_pending_jobs,
@@ -203,10 +203,10 @@ class TestInitialGeometry:
 
     def test_stored_smiles_names_the_species_computed(self):
         """The canonical SMILES must re-derive the same charge/multiplicity."""
-        from autodft.engine.entrypoint_processor import _canonicalize_smiles
+        from autodft.engine.entrypoint_processor import canonicalize_smiles
 
         smiles = "CO[C](SC1N(C(C)=O)C2=CC=CC=C2[C]1)C3=CC4=CC=CC=C4C=C3"
-        canonical = _canonicalize_smiles(smiles)
+        canonical = canonicalize_smiles(smiles)
         assert "[CH]" in canonical
         assert get_charge_and_multiplicity(canonical) == get_charge_and_multiplicity(smiles)
 
@@ -385,31 +385,31 @@ class TestVerticalChargeMultiplicity:
 
     def test_vertical_ox_and_red_from_a_singlet(self):
         state = self._state(0, 1)
-        assert _get_job_charge_multiplicity(TaskType.singlepoint_vert_ox, state) == (1, 2)
-        assert _get_job_charge_multiplicity(TaskType.singlepoint_vert_red, state) == (-1, 2)
+        assert get_job_charge_multiplicity(TaskType.singlepoint_vert_ox, state) == (1, 2)
+        assert get_job_charge_multiplicity(TaskType.singlepoint_vert_red, state) == (-1, 2)
 
     def test_spin_flip_maps_singlet_and_triplet(self):
-        assert _get_job_charge_multiplicity(
+        assert get_job_charge_multiplicity(
             TaskType.singlepoint_vert_spin_change, self._state(0, 1)) == (0, 3)
-        assert _get_job_charge_multiplicity(
+        assert get_job_charge_multiplicity(
             TaskType.singlepoint_vert_spin_change, self._state(0, 3)) == (0, 1)
 
     def test_spin_flip_refuses_a_doublet(self):
         """Previously returned the state's own multiplicity, producing a
         singlepoint byte-identical to the base one."""
         with pytest.raises(ValueError, match="singlet or triplet"):
-            _get_job_charge_multiplicity(
+            get_job_charge_multiplicity(
                 TaskType.singlepoint_vert_spin_change, self._state(0, 2))
 
     def test_backward_leg_returns_to_the_reference(self):
         """ox state's vert_red must land back on the neutral singlet."""
         ox = self._state(1, 2)
-        assert _get_job_charge_multiplicity(TaskType.singlepoint_vert_red, ox) == (0, 1)
+        assert get_job_charge_multiplicity(TaskType.singlepoint_vert_red, ox) == (0, 1)
 
     def test_base_tasks_keep_the_state_values(self):
         state = self._state(-1, 2)
-        assert _get_job_charge_multiplicity(TaskType.singlepoint, state) == (-1, 2)
-        assert _get_job_charge_multiplicity(TaskType.optimization, state) == (-1, 2)
+        assert get_job_charge_multiplicity(TaskType.singlepoint, state) == (-1, 2)
+        assert get_job_charge_multiplicity(TaskType.optimization, state) == (-1, 2)
 
 
 # ======================================================================
@@ -420,27 +420,27 @@ class TestVerticalChargeMultiplicity:
 class TestResourceParsing:
     def test_pal_block(self):
         header = "!B3LYP\n%pal nprocs 8 end\n%maxcore 1500\n"
-        assert _parse_resources_from_header(header) == (8, 1500)
+        assert parse_resources_from_header(header) == (8, 1500)
 
     def test_is_case_insensitive(self):
         header = "!B3LYP\n%PAL NPROCS 24 END\n%MaxCore 2000\n"
-        assert _parse_resources_from_header(header) == (24, 2000)
+        assert parse_resources_from_header(header) == (24, 2000)
 
     def test_multiline_pal_block(self):
         header = "!B3LYP\n%pal\n  nprocs 16\nend\n%maxcore 1000\n"
-        assert _parse_resources_from_header(header) == (16, 1000)
+        assert parse_resources_from_header(header) == (16, 1000)
 
     def test_route_line_pal_shorthand(self):
         """! PAL16 was invisible, so nprocs silently fell back to the config."""
         header = "! wB97X-D3 def2-TZVP PAL16\n%maxcore 4000\n"
-        assert _parse_resources_from_header(header) == (16, 4000)
+        assert parse_resources_from_header(header) == (16, 4000)
 
     def test_pal_block_wins_over_shorthand(self):
         header = "! B3LYP PAL4\n%pal nprocs 32 end\n%maxcore 1000\n"
-        assert _parse_resources_from_header(header) == (32, 1000)
+        assert parse_resources_from_header(header) == (32, 1000)
 
     def test_missing_values_are_none(self):
-        assert _parse_resources_from_header("! B3LYP def2-SVP\n") == (None, None)
+        assert parse_resources_from_header("! B3LYP def2-SVP\n") == (None, None)
 
 
 # ======================================================================
@@ -1222,7 +1222,7 @@ class TestConformerRankingScale:
             e_singlepoint=-500.48, e_correction=None, e_combined=None,
         )
 
-        picked = PipelineExtractor._pick_reported_conformer([corrected, uncorrected])
+        picked = PipelineExtractor.pick_reported_conformer([corrected, uncorrected])
         assert picked is corrected
 
     def test_falls_back_to_singlepoint_only_when_nothing_is_corrected(self):
@@ -1232,7 +1232,7 @@ class TestConformerRankingScale:
                             opt_task_id=1, e_singlepoint=-500.20)
         b = ConformerResult(molecule_id=1, smiles="CCO", state="S0", conformer_index=2,
                             opt_task_id=2, e_singlepoint=-500.60)
-        assert PipelineExtractor._pick_reported_conformer([a, b]) is b
+        assert PipelineExtractor.pick_reported_conformer([a, b]) is b
 
 
 class TestRetryReplayOrdering:

@@ -158,7 +158,7 @@ def s0_star(
     conformers = extractor.extract_state_results(session, molecule, s0)
     broken = results.connectivity_by_task(session, [c.opt_task_id for c in conformers])
     intact = [c for c in conformers if not connectivity.breaks(broken.get(c.opt_task_id))]
-    pick = extractor._pick_reported_conformer(intact)
+    pick = extractor.pick_reported_conformer(intact)
     opt = session.get(ComputationTask, pick.opt_task_id) \
         if pick is not None and pick.e_singlepoint is not None else None
     geometry = session.get(MoleculeGeometry, opt.output_geometry_id) \

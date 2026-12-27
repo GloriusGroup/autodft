@@ -95,10 +95,10 @@ def _known(metadata: dict) -> dict:
 
 def multiplicity(task_type: TaskType, state: MoleculeState) -> int:
     """The multiplicity a job of *task_type* on *state* ran with."""
-    from autodft.engine.state_machine import _get_job_charge_multiplicity
+    from autodft.engine.state_machine import get_job_charge_multiplicity
 
     try:
-        return _get_job_charge_multiplicity(task_type, state)[1]
+        return get_job_charge_multiplicity(task_type, state)[1]
     except ValueError:
         return state.multiplicity
 

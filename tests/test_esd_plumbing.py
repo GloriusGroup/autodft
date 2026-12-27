@@ -12,8 +12,8 @@ from autodft import categories
 from autodft.config import Settings
 from autodft.engine.state_machine import (
     _create_job_for_task,
-    _get_job_charge_multiplicity,
     _get_stage_config,
+    get_job_charge_multiplicity,
 )
 from autodft.models import ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca.input_generator import render_submit_script
@@ -125,7 +125,7 @@ def test_stage_configs():
                                        TaskType.esd_risc, TaskType.esd_phosp])
 def test_esd_family_runs_the_closed_shell_reference(task_type):
     t1 = MoleculeState(id=1, molecule_id=1, description="T1", charge=-1, multiplicity=3)
-    assert _get_job_charge_multiplicity(task_type, t1) == (-1, 1)
+    assert get_job_charge_multiplicity(task_type, t1) == (-1, 1)
 
 
 def test_resources_are_not_escalated_for_fc_rate_jobs(tmp_path):

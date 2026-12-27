@@ -190,13 +190,13 @@ class PipelineExtractor:
         # e_combined (electronic + thermal correction), falling back to the
         # bare singlepoint when no correction is available.
         if not all_conformers and results:
-            picked = self._pick_reported_conformer(results)
+            picked = self.pick_reported_conformer(results)
             results = [picked] if picked is not None else []
 
         return results
 
     @staticmethod
-    def _pick_reported_conformer(
+    def pick_reported_conformer(
         results: list[ConformerResult],
     ) -> Optional[ConformerResult]:
         """Return the lowest-energy conformer not excluded, ranking on a single scale.
@@ -347,7 +347,7 @@ class PipelineExtractor:
         if results is None:
             results = self.extract_results(all_conformers=all_conformers)
         elif not all_conformers:
-            results = [r for rs in _by_state(results).values() if (r := self._pick_reported_conformer(rs))]
+            results = [r for rs in _by_state(results).values() if (r := self.pick_reported_conformer(rs))]
         family = bool(stored.shared_descriptions(states.values()))
         rows = []
         for r in results:
@@ -497,7 +497,7 @@ class PipelineExtractor:
         opts = [t for t in tasks if t.task_type == TaskType.optimization]
         notes = {t.id: stored.exclusion(session, t, state) for t in opts}
         valid = [t for t in opts if not stored.excludes(notes[t.id])]
-        picked = self._pick_reported_conformer(extracted)
+        picked = self.pick_reported_conformer(extracted)
         reported = picked.opt_task_id if picked else (valid[0].id if valid else None)
         written = {t.id for t in valid if all_conformers or t.id == reported}
         metadata = json.loads(state.metadata_json) if state.metadata_json else {}

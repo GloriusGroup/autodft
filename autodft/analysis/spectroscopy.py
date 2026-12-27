@@ -57,7 +57,7 @@ def boltzmann_weights(
 def ranking_energies(results: list) -> list[Optional[float]]:
     """One energy scale for a conformer pool: G if any conformer has it, else
     the bare singlepoint -- never a mix (see
-    PipelineExtractor._pick_reported_conformer)."""
+    PipelineExtractor.pick_reported_conformer)."""
     if any(r.e_combined is not None for r in results):
         return [r.e_combined for r in results]
     return [r.e_singlepoint for r in results]

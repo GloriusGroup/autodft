@@ -108,10 +108,10 @@ def reference_shieldings(session: Session, method: NmrMethod, cache: Optional[di
     """
     if cache is not None and method in cache:
         return cache[method]
-    from autodft.engine.entrypoint_processor import _canonicalize_smiles
+    from autodft.engine.entrypoint_processor import canonicalize_smiles
 
     by_element = nmr_references.reference_compounds(method.choice)
-    compounds = {smiles: _reference(session, _canonicalize_smiles(smiles), method)
+    compounds = {smiles: _reference(session, canonicalize_smiles(smiles), method)
                  for smiles in sorted(set(by_element.values()))}
     out = {}
     for element, smiles in by_element.items():

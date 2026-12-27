@@ -15,12 +15,12 @@ from autodft import categories
 from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
 from autodft.engine.state_machine import (
-    _esd_role, _get_job_charge_multiplicity, _parse_resources_from_header, render_job_input,
+    esd_role, get_job_charge_multiplicity, parse_resources_from_header, render_job_input,
 )
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
-from autodft.qm.orca.blocks import _keyword_lines, is_tight_optimization, with_tight_opt
+from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
 from autodft.qm.orca.retry import MAX_JOB_MEM_MB, MAX_MAXCORE_MB, build_strategies
 
@@ -70,7 +70,7 @@ def _block_convergence(text: str, block: str) -> Optional[str]:
 
 def describe(header_text: str, stage: str) -> dict:
     """*header_text*'s setting per Advanced key of *stage*, found in the text or the ORCA default."""
-    tokens = [t for line in _keyword_lines(header_text) for t in line.lstrip()[1:].split()]
+    tokens = [t for line in keyword_lines(header_text) for t in line.lstrip()[1:].split()]
     masked = "\n".join(line.partition("#")[0] for line in header_text.splitlines())
     found: dict = {}
     for token in tokens:
@@ -101,7 +101,7 @@ def describe(header_text: str, stage: str) -> dict:
         solvent = re.search(r"\bSMDsolvent\s+\"([^\"]+)\"", cpcm.group(1), re.IGNORECASE)
         if solvent:
             found["solvent"] = solvent.group(1)
-    nprocs, maxcore = _parse_resources_from_header(header_text)
+    nprocs, maxcore = parse_resources_from_header(header_text)
     found.update({k: v for k, v in (("nprocs", nprocs), ("maxcore", maxcore)) if v is not None})
     return {key: _row(found[key], "header") if key in found else _default(key) for key in STAGE_KEYS[stage]}
 
@@ -201,10 +201,10 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     """One input per (task type, job charge and multiplicity, ESD role) present among *states*."""
     picks: dict[tuple, dict] = {}
     for state in states:
-        role = _esd_role(state)
+        role = esd_role(state)
         for task_type, task_id in newest.get(state.id, {}).items():
             try:
-                charge, multiplicity = _get_job_charge_multiplicity(task_type, state)
+                charge, multiplicity = get_job_charge_multiplicity(task_type, state)
             except ValueError:
                 charge, multiplicity = state.charge, state.multiplicity
             pick = picks.setdefault((task_type, multiplicity, charge, role),
