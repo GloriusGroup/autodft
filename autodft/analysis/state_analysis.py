@@ -49,6 +49,7 @@ from autodft.models import (
     MoleculeState,
 )
 from autodft.models.geometry import MoleculeGeometry
+from autodft.models.molecule import project_is_archived
 from autodft.models.result import JobResult
 from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header
@@ -278,16 +279,10 @@ def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
 
 def _archive_csv(project_name: str, settings) -> Optional[Path]:
     """The archive's every-conformer CSV (else ``<stem>.csv`` of older archives), or None."""
-    from autodft.paths import project_file_stem, safe_subdirectory
+    from autodft.paths import export_dir, project_file_stem
 
-    if settings is None:
-        from autodft.config import get_active_settings
-
-        settings = get_active_settings()
-    try:
-        root = safe_subdirectory(settings.export_data_path, project_name)
-    except ValueError:
-        logger.exception("No export directory for project %r", project_name)
+    root = export_dir(project_name, settings)
+    if root is None:
         return None
     stem = project_file_stem(project_name)
     for name in (f"{stem}_all_conformers.csv", f"{stem}.csv"):
@@ -299,14 +294,7 @@ def _archive_csv(project_name: str, settings) -> Optional[Path]:
 def _is_archived(project_name: str) -> bool:
     """Whether every molecule of the project is archived."""
     with get_session() as session:
-        archived_count = session.exec(
-            select(func.count()).select_from(Molecule)
-            .where(Molecule.project_name == project_name, Molecule.archived == True)  # noqa: E712
-        ).one()
-        total_count = session.exec(
-            select(func.count()).select_from(Molecule).where(Molecule.project_name == project_name)
-        ).one()
-    return total_count > 0 and archived_count == total_count
+        return bool(project_is_archived(session, project_name))
 
 
 # ----------------------------------------------------------------------

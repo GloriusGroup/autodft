@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import select
 
 from autodft import paths
 from autodft.api.identity import Identity, current_identity, resolve_project
 from autodft.db import get_session
-from autodft.models import Molecule
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
 
@@ -32,17 +30,6 @@ def project_param(name: str, identity: Identity = Depends(current_identity)) -> 
 
 # A route's ``{name}``, as the qualified project name.
 ProjectName = Annotated[str, Depends(project_param)]
-
-
-def project_is_archived(session, name: str) -> Optional[bool]:
-    """Return True/False if every molecule in the project is archived,
-    or None if the project doesn't exist."""
-    rows = session.exec(
-        select(Molecule.archived).where(Molecule.project_name == name)
-    ).all()
-    if not rows:
-        return None
-    return all(bool(r) for r in rows)
 
 
 def confirmation_error(expected: str, got: str) -> JSONResponse:

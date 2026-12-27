@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlmodel import Field, Relationship, SQLModel
+from sqlmodel import Field, Relationship, SQLModel, select
 
 if TYPE_CHECKING:
     from autodft.models.state import MoleculeState
@@ -33,3 +33,11 @@ class Molecule(SQLModel, table=True):
 
     # relationships
     states: List["MoleculeState"] = Relationship(back_populates="molecule")
+
+
+def project_is_archived(session, name: str) -> Optional[bool]:
+    """Whether every molecule of project *name* is archived; None when it has none."""
+    rows = session.exec(select(Molecule.archived).where(Molecule.project_name == name)).all()
+    if not rows:
+        return None
+    return all(bool(r) for r in rows)

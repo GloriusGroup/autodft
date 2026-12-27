@@ -22,8 +22,8 @@ from autodft.api.identity import Identity, current_identity, may_see_project, vi
 from autodft.api.routes.common import (
     ProjectName,
     confirmation_error,
-    project_is_archived,
 )
+from autodft.models.molecule import project_is_archived
 from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor

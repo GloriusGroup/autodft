@@ -140,10 +140,6 @@ def _cutoff(state: MoleculeState, metadata: dict) -> dict:
     return {"value": value, "rule": rule}
 
 
-def _header_ids(state: MoleculeState) -> tuple:
-    return (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
-
-
 def _project_rows(statement, project: str):
     return (statement.join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
             .join(Molecule, Molecule.id == MoleculeState.molecule_id)
@@ -153,14 +149,15 @@ def _project_rows(statement, project: str):
 def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
     """States grouped by headers, Advanced settings, the molecule's S0 request and the tolerance."""
     def s0_key(state):
-        return (state.molecule_id, _header_ids(state), json.dumps(metas[state.id].get("advanced"), sort_keys=True))
+        advanced = json.dumps(metas[state.id].get("advanced"), sort_keys=True)
+        return (state.molecule_id, results.method_family(state), advanced)
 
     s0 = {s0_key(s): metas[s.id] for s in states if s.description == "S0"}
     groups: dict[tuple, dict] = {}
     for state in states:
         meta = metas[state.id]
         request = _request(s0.get(s0_key(state), meta))
-        key = (_header_ids(state), json.dumps(meta.get("advanced"), sort_keys=True),
+        key = (results.method_family(state), json.dumps(meta.get("advanced"), sort_keys=True),
                json.dumps(request, sort_keys=True), _tolerance(meta))
         group = groups.setdefault(key, {"states": [], "request": request, "advanced": meta.get("advanced")})
         group["states"].append(state)
@@ -262,14 +259,14 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         .join(ComputationJob, ComputationJob.task_id == ComputationTask.id), project)
         .where(ComputationJob.attempt - func.coalesce(ComputationTask.retry_base, 0) > 1)
         .group_by(ComputationTask.state_id, ComputationTask.task_type))}
-    header_ids = {i for s in states for i in _header_ids(s) if i is not None}
+    header_ids = {i for s in states for i in results.method_family(s) if i is not None}
     texts = {h.id: h.header_text for h in session.exec(
         select(ComputationHeader).where(col(ComputationHeader.id).in_(header_ids)))} if header_ids else {}
 
     groups = []
     for group in _group_states(states, metas):
         members = group["states"]
-        headers = {stage: texts.get(i) for stage, i in zip(STAGES, _header_ids(members[0]))}
+        headers = {stage: texts.get(i) for stage, i in zip(STAGES, results.method_family(members[0]))}
         first: dict[str, MoleculeState] = {}
         conformers: dict[str, set] = {}
         for state in members:

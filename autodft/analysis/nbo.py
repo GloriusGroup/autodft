@@ -31,14 +31,7 @@ def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
     A state without its own energy singlepoint (ESD's S1) never has charges
     to weigh, so it is left out even when NBO's flag reached its metadata.
     """
-    states = session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == s0.molecule_id,
-            MoleculeState.confsearch_header_id == s0.confsearch_header_id,
-            MoleculeState.optimization_header_id == s0.optimization_header_id,
-            MoleculeState.singlepoint_header_id == s0.singlepoint_header_id,
-        )
-    ).all()
+    states = session.exec(select(MoleculeState).where(*results.same_family(s0))).all()
     states = sorted(states, key=lambda s: (_STATE_ORDER.get(s.description, 99), s.description))
 
     out_states = []

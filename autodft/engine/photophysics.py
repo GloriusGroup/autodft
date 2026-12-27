@@ -76,12 +76,7 @@ def partner(session: Session, state: MoleculeState, description: str) -> Optiona
 
     "T1" is ESD's triplet, found by role: a requested T1 may sit beside it as "T1".
     """
-    query = select(MoleculeState).where(
-        MoleculeState.molecule_id == state.molecule_id,
-        MoleculeState.confsearch_header_id == state.confsearch_header_id,
-        MoleculeState.optimization_header_id == state.optimization_header_id,
-        MoleculeState.singlepoint_header_id == state.singlepoint_header_id,
-    )
+    query = select(MoleculeState).where(*results.same_family(state))
     if description == "T1":
         query = query.where(metadata_value("esd_role") == "T1")
     else:

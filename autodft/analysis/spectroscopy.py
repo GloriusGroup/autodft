@@ -24,7 +24,7 @@ from autodft.db import get_session
 from autodft.extraction import results
 from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
 from autodft.models.state import metadata_value, state_metadata
-from autodft.paths import safe_subdirectory
+from autodft.paths import export_dir, safe_subdirectory
 from autodft.qm.orca.spectra_parser import IRMode
 
 logger = logging.getLogger(__name__)
@@ -347,16 +347,9 @@ def frozen_dir(project_name: str, settings) -> Path:
 
 def _frozen_root(project_name: str, settings=None) -> Optional[Path]:
     """*project_name*'s frozen directory under *settings* (default: the active ones), or None when there isn't one."""
-    if settings is None:
-        from autodft.config import get_active_settings
-
-        settings = get_active_settings()
-    try:
-        directory = frozen_dir(project_name, settings)
-    except ValueError:
-        logger.exception("No frozen photophysics directory for project %r", project_name)
-        return None
-    return directory if directory.is_dir() else None
+    root = export_dir(project_name, settings)
+    directory = root / "photophysics" if root is not None else None
+    return directory if directory is not None and directory.is_dir() else None
 
 
 def _read_frozen(directory: Optional[Path], mol: Molecule) -> Optional[dict]:
@@ -404,12 +397,7 @@ def freeze(project_name: str, settings) -> int:
 def broken_geometries(session: Session, s0: MoleculeState) -> list[dict]:
     """Successful optimisations in *s0*'s state family whose geometry lost bonds, with their conformer numbers."""
     states = session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == s0.molecule_id,
-            MoleculeState.confsearch_header_id == s0.confsearch_header_id,
-            MoleculeState.optimization_header_id == s0.optimization_header_id,
-            MoleculeState.singlepoint_header_id == s0.singlepoint_header_id,
-        ).order_by(col(MoleculeState.id))
+        select(MoleculeState).where(*results.same_family(s0)).order_by(col(MoleculeState.id))
     ).all()
     opts = session.exec(
         select(ComputationTask).where(

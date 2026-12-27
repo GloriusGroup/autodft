@@ -387,6 +387,16 @@ def method_family(state: MoleculeState) -> tuple:
     return (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
 
 
+def same_family(state: MoleculeState) -> tuple:
+    """Where-clauses for the states of *state*'s molecule in its method family."""
+    return (
+        MoleculeState.molecule_id == state.molecule_id,
+        MoleculeState.confsearch_header_id == state.confsearch_header_id,
+        MoleculeState.optimization_header_id == state.optimization_header_id,
+        MoleculeState.singlepoint_header_id == state.singlepoint_header_id,
+    )
+
+
 def shared_descriptions(states: Iterable[MoleculeState]) -> set[tuple[int, str]]:
     """``(molecule id, description)`` pairs that more than one of *states* holds."""
     seen: set[tuple[int, str]] = set()

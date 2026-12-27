@@ -17,11 +17,14 @@ Two layers, because either alone is insufficient:
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
+from typing import Optional
 
 __all__ = [
     "InvalidProjectName",
+    "export_dir",
     "normalise_project_name",
     "project_file_stem",
     "project_segments",
@@ -35,6 +38,9 @@ _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 # Rejected outright regardless of the pattern above.
 _RESERVED = {".", "..", ""}
+
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidProjectName(ValueError):
@@ -114,3 +120,16 @@ def safe_subdirectory(root: Path, name: str) -> Path:
             f"Project directory for {name!r} would escape {root_resolved}."
         )
     return candidate
+
+
+def export_dir(project_name: str, settings=None) -> Optional[Path]:
+    """*project_name*'s export folder under *settings* (default: the active ones); None for an unusable name."""
+    if settings is None:
+        from autodft.config import get_active_settings
+
+        settings = get_active_settings()
+    try:
+        return safe_subdirectory(settings.export_data_path, project_name)
+    except ValueError:
+        logger.exception("No export directory for project %r", project_name)
+        return None
