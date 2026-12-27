@@ -530,30 +530,26 @@ async function saveHeader() {
     try {
         var url    = editingHeaderId == null ? '/api/headers' : ('/api/headers/' + editingHeaderId);
         var method = editingHeaderId == null ? 'POST'         : 'PUT';
-        var resp = await loadingFetch('Saving header…', url, {
-            method: method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
-        var data = await resp.json();
-        if (resp.ok && data.copied) {
+        var out = await sendJSON(method, url, body, 'Saving header…');
+        var data = out.data;
+        if (out.ok && data.copied) {
             // The old header stays as it ran; the editor now edits the copy.
             editingHeaderId = data.id;
             document.getElementById('headerEditorTitle').textContent = 'Edit Header #' + data.id;
             fb.textContent = 'In use; saved as new header #' + data.id;
             fb.className = 'submit-feedback success';
             await fetchHeaders();
-        } else if (resp.ok) {
+        } else if (out.ok) {
             fb.textContent = (editingHeaderId == null ? 'Created' : 'Updated') + ' header #' + data.id;
             fb.className = 'submit-feedback success';
             await fetchHeaders();
             setTimeout(closeHeaderEditor, 600);
         } else {
-            fb.textContent = 'Error: ' + (data.detail || JSON.stringify(data));
+            fb.textContent = out.status ? 'Error: ' + (detailText(data.detail) || ('HTTP ' + out.status)) : data.detail;
             fb.className = 'submit-feedback error';
         }
     } catch (err) {
-        fb.textContent = isAbort(err) ? STOPPED_WAITING : 'Network error: ' + err.message;
+        fb.textContent = 'Network error: ' + err.message;
         fb.className = 'submit-feedback error';
     }
 }
@@ -561,15 +557,14 @@ async function saveHeader() {
 async function deleteHeader(id) {
     if (!confirm('Delete header #' + id + '? This cannot be undone.')) return;
     try {
-        var resp = await loadingFetch('Deleting header…', '/api/headers/' + id, { method: 'DELETE' });
-        if (resp.ok) {
+        var out = await sendJSON('DELETE', '/api/headers/' + id, undefined, 'Deleting header…');
+        if (out.ok) {
             await fetchHeaders();
         } else {
-            var data = await resp.json();
-            alert('Cannot delete: ' + (data.detail || 'unknown error'));
+            alert(out.status ? 'Cannot delete: ' + (out.data.detail || 'unknown error') : out.data.detail);
         }
     } catch (err) {
-        alert(isAbort(err) ? STOPPED_WAITING : 'Network error: ' + err.message);
+        alert('Network error: ' + err.message);
     }
 }
 

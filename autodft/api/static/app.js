@@ -101,7 +101,7 @@ setIdentityKnown(false);
 // quiet: a retry, with no overlay.
 async function loadIdentity(quiet) {
     var out;
-    try { out = await adminJSON('GET', '/api/whoami', undefined, quiet ? undefined : 'Connecting…'); }
+    try { out = await sendJSON('GET', '/api/whoami', undefined, quiet ? undefined : 'Connecting…'); }
     catch (err) {
         if (isAbort(err)) { throw err; }
         out = { ok: false, status: 0, data: { detail: err.message } };

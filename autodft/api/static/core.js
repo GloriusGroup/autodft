@@ -317,6 +317,26 @@ async function apiReply(label, url, opts) {
     }
 }
 
+// A call whose failure is shown, not thrown: {ok, status, data}; a non-JSON body's text is data.detail.
+// With a label it runs under the loading overlay. A cancelled read throws; a cancelled
+// action comes back as not ok with status 0 and STOPPED_WAITING.
+async function sendJSON(method, url, body, label) {
+    var opts = { method: method, headers: { 'Accept': 'application/json' } };
+    if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+    }
+    var resp;
+    try { resp = await uiFetch(label, url, opts); }
+    catch (err) {
+        if (method === 'GET' || !isAbort(err)) throw err;
+        return { ok: false, status: 0, data: { detail: STOPPED_WAITING } };
+    }
+    var text = await resp.text();
+    var data; try { data = JSON.parse(text); } catch (_) { data = { detail: plainDetail(resp, text) }; }
+    return { ok: resp.ok, status: resp.status, data: data };
+}
+
 // Keeps one overlay across a multi-step load; live() turns false after Cancel.
 async function withLoading(label, fn) {
     var gen = loading.gen;
