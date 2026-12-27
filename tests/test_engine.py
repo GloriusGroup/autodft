@@ -219,6 +219,30 @@ class TestInitialGeometry:
         )
         assert self._atoms(xyz).count("H") == 19
 
+    def test_openbabel_takes_over_when_rdkit_fails(self, monkeypatch):
+        from autodft.engine import entrypoint_processor as ep
+
+        xyz = "2\nob\nC 0 0 0\nH 1.1 0 0"
+        monkeypatch.setattr(ep, "_generate_xyz_via_openbabel", lambda s: xyz)
+        assert ep._generate_initial_xyz("FS(F)(F)(F)(F)C") == xyz
+
+    @pytest.mark.parametrize("openbabel", ["raises", "overlaps"])
+    def test_both_embedders_failing_raises_with_both_errors(self, monkeypatch, openbabel):
+        from autodft.engine import entrypoint_processor as ep
+
+        def fake(smiles):
+            if openbabel == "raises":
+                raise RuntimeError("no obabel")
+            return "2\nob\nC 0 0 0\nH 0.1 0 0"
+
+        monkeypatch.setattr(ep, "_generate_xyz_via_openbabel", fake)
+        with pytest.raises(RuntimeError) as err:
+            ep._generate_initial_xyz("FS(F)(F)(F)(F)C")
+        message = str(err.value)
+        assert "Cannot generate 3-D geometry for 'FS(F)(F)(F)(F)C': RDKit error (" in message
+        assert "no obabel" in message if openbabel == "raises" else "OpenBabel produced overlapping atoms" in message
+        assert message.endswith("Install either package on the controller before resubmitting.")
+
 
 # ======================================================================
 # Entrypoint expansion
