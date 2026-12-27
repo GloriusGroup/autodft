@@ -183,12 +183,13 @@ def test_default_escalation():
     assert "--time=1-00:00:00" in sub
 
 
-def test_an_orca_memory_message_alone_keeps_the_cores(tmp_path):
+@pytest.mark.parametrize("nprocs", [12, 24])
+def test_an_orca_memory_message_alone_keeps_the_cores_and_the_base_margin(tmp_path, nprocs):
     (tmp_path / "output.out").write_text("ORCA aborting: insufficient memory\n", encoding="utf-8")
     orca_oom = FailureInfo(fail_reason="['Termination']", previous_job_path=str(tmp_path), attempt=2)
     out, sub = IncreaseResources().modify(
-        "!M062X\n%maxcore 1000\n%pal nprocs 12 end\n" + XYZ, _submit(12, 1000), orca_oom)
-    assert _resources(out, sub) == (12, 2500, 12, 12 * 2550)
+        f"!M062X\n%maxcore 1000\n%pal nprocs {nprocs} end\n" + XYZ, _submit(nprocs, 1000), orca_oom)
+    assert _resources(out, sub) == (nprocs, 2500, nprocs, nprocs * 2550)
 
 
 
@@ -224,22 +225,17 @@ def _chain(strategy: IncreaseResources, nprocs: int, maxcore: int, times: int = 
     return seen
 
 
-def test_an_oom_retry_without_max_mem_stays_within_a_node():
+@pytest.mark.parametrize("nprocs, maxcore, times, at_ceiling", [
+    (8, 16000, 1, False), (8, 6000, 4, True), (24, 2500, 6, True),
+])
+def test_oom_retries_without_max_mem_stay_within_max_job_mem(nprocs, maxcore, times, at_ceiling):
     from autodft.qm.orca.retry import MAX_JOB_MEM_MB
 
-    out, sub = IncreaseResources().modify(
-        "!M062X\n%maxcore 16000\n%pal nprocs 8 end\n" + XYZ, _submit(8, 16000), OOM)
-    nprocs, maxcore, _, mem = _resources(out, sub)
-    assert maxcore > 16000 and nprocs >= 8
-    assert nprocs * (maxcore + 50) <= mem <= MAX_JOB_MEM_MB
-
-
-def test_repeated_ooms_never_exceed_max_job_mem():
-    from autodft.qm.orca.retry import MAX_JOB_MEM_MB
-
-    seen = _chain(IncreaseResources(), 8, 6000)
-    assert all(n >= 8 and n * (m + 50) <= mem <= MAX_JOB_MEM_MB for n, m, _, mem in seen)
+    seen = _chain(IncreaseResources(), nprocs, maxcore, times)
+    assert seen[0][1] > maxcore
+    assert all(n >= nprocs and n * (m + 50) <= mem <= MAX_JOB_MEM_MB for n, m, _, mem in seen)
     assert [m for _, m, _, _ in seen] == sorted(m for _, m, _, _ in seen)
+    assert (seen[-1][3] == MAX_JOB_MEM_MB) is at_ceiling
 
 
 def test_repeated_ooms_stay_within_max_mem_per_job(caplog):
@@ -269,14 +265,6 @@ def test_the_oom_margin_stays_within_max_mem_per_job():
     assert seen[-1][3] == ceiling
 
 
-def test_the_oom_margin_stays_within_max_job_mem_by_default():
-    from autodft.qm.orca.retry import MAX_JOB_MEM_MB
-
-    seen = _chain(IncreaseResources(), 24, 2500, times=6)
-    assert all(n * (m + 50) <= mem <= MAX_JOB_MEM_MB for n, m, _, mem in seen)
-    assert seen[-1][3] == MAX_JOB_MEM_MB
-
-
 def test_a_timeout_after_an_oom_keeps_the_grown_margin(caplog):
     inp = "!M062X\n%maxcore 2500\n%pal nprocs 24 end\n" + XYZ
     inp, sub = IncreaseResources().modify(inp, _submit(24, 2500), OOM)
@@ -285,14 +273,6 @@ def test_a_timeout_after_an_oom_keeps_the_grown_margin(caplog):
     n, m, _, mem = _resources(inp, sub)
     assert mem >= 1.25 * n * (m + 50)
     assert "Keeping the previous job's --mem margin 1.2500" in caplog.text
-
-
-def test_an_orca_memory_message_alone_keeps_the_base_margin(tmp_path):
-    (tmp_path / "output.out").write_text("ORCA aborting: insufficient memory\n", encoding="utf-8")
-    orca_oom = FailureInfo(fail_reason="['Termination']", previous_job_path=str(tmp_path), attempt=2)
-    out, sub = IncreaseResources().modify(
-        "!M062X\n%maxcore 1000\n%pal nprocs 24 end\n" + XYZ, _submit(24, 1000), orca_oom)
-    assert _resources(out, sub) == (24, 2500, 24, 24 * 2550)
 
 
 def test_replayed_oom_failures_compound_on_the_rendered_mem(session, sample_task, tmp_path):
