@@ -166,8 +166,9 @@ def effective_header(header_text: str, metadata: dict, stage: str) -> str:
     return render_settings(header_text, advanced[stage], stage)
 
 
-def owned_keyword(header: str, *, resources_only: bool = False) -> Optional[str]:
-    """A message naming the first setting-owned (or only cores/memory) keyword in *header*, or None."""
+def owned_keyword(header: str, stage: Optional[str] = None) -> Optional[str]:
+    """The first setting-owned keyword in *header* as a message, or None; of a confsearch header only cores/memory."""
+    resources_only = stage == "confsearch"
     owned_tokens, owned_blocks = ((_RESOURCE_TOKENS, _RESOURCE_BLOCKS) if resources_only
                                   else (_OWNED_TOKENS, _OWNED_BLOCKS))
     for line in keyword_lines(header):
@@ -186,20 +187,15 @@ def owned_keyword(header: str, *, resources_only: bool = False) -> Optional[str]
     return None
 
 
-def stage_owned_keyword(header: str, stage: Optional[str]) -> Optional[str]:
-    """:func:`owned_keyword` as submission applies it: a confsearch header only for cores and memory."""
-    return owned_keyword(header, resources_only=stage == "confsearch")
-
-
 def is_legacy_header(header: str, stage: Optional[str] = None) -> bool:
     """Whether *header* (of *stage*) sets what Advanced owns."""
-    return stage_owned_keyword(header, stage) is not None
+    return owned_keyword(header, stage) is not None
 
 
 def header_error(headers: tuple) -> Optional[str]:
     """Why the (confsearch, optimization, singlepoint) *headers* cannot take Advanced settings, or None."""
     for stage, text in zip(STAGES, headers):
-        message = text and stage_owned_keyword(text, stage)
+        message = text and owned_keyword(text, stage)
         if message:
             return f"{message} ({stage} header)"
     return None
