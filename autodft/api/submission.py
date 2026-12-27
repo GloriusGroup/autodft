@@ -124,7 +124,7 @@ class SubmitRequest(BaseModel):
     @classmethod
     def _check_project(cls, value: str) -> str:
         # It becomes a directory name and a path segment.
-        return paths.validate_project_name(value)
+        return paths.validate_qualified_project_name(value)
 
 
 class SubmitBatchRequest(SubmitRequest):
@@ -257,7 +257,7 @@ def target_project(username: str, body: SubmitRequest) -> str:
     if reserved:
         raise SubmissionRefused(reserved)
     try:
-        return accounts.qualify(username, accounts.validate_project_name(body.project))
+        return accounts.qualify(username, accounts.validate_bare_project_name(body.project))
     except ValueError as exc:
         raise SubmissionRefused(str(exc)) from None
 

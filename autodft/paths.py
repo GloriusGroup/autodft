@@ -26,7 +26,7 @@ __all__ = [
     "project_file_stem",
     "project_segments",
     "safe_subdirectory",
-    "validate_project_name",
+    "validate_qualified_project_name",
 ]
 
 # Deliberately narrow: letters, digits, dot, underscore, hyphen. Every
@@ -82,7 +82,7 @@ def project_segments(name: str) -> list[str]:
     return [_validate_segment(part, name) for part in parts]
 
 
-def validate_project_name(name: str) -> str:
+def validate_qualified_project_name(name: str) -> str:
     """Return *name* unchanged, or raise :class:`InvalidProjectName`."""
     project_segments(name)
     return name

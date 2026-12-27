@@ -23,7 +23,7 @@ def project_param(name: str, identity: Identity = Depends(current_identity)) -> 
     Starlette's ``[^/]+`` matches ``..``, and several routes build a filesystem path from it.
     """
     try:
-        paths.validate_project_name(name)
+        paths.validate_qualified_project_name(name)
     except paths.InvalidProjectName as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     with get_session() as session:
