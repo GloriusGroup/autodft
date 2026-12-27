@@ -14,6 +14,7 @@ from autodft.engine.nmr_references import CHCL3, CFCL3, TMS, nmr_solvent, refere
     ("!PBE0 def2-TZVP CPCM(Chloroform)\n", "CDCl3"),
     ("!PBE0 def2-TZVP SMD(DMSO)\n", "DMSO-d6"),
     ('!PBE0 def2-TZVP CPCM\n%cpcm\n  smd true\n  SMDsolvent "THF"\nend\n', "THF-d8"),
+    ('!PBE0 def2-TZVP CPCM\n%cpcm\n  solvent = "toluene"\nend\n', "toluene-d8"),
     ("!PBE0 def2-TZVP\n", None),
     ("!PBE0 def2-TZVP CPCM(Water)\n", None),
 ])
