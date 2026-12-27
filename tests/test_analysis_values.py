@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 from openpyxl import load_workbook
 
-from autodft.analysis import methods, solvation, spectroscopy, state_analysis, units
+from autodft.analysis import solvation, spectroscopy, state_analysis, units
 from autodft.analysis.state_analysis import StatePick, _compute_derived, kabsch_rmsd
 from autodft.config import Settings, set_active_settings
 from autodft.db import get_session
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import Molecule, MoleculeState
-from autodft.qm.orca.retry import IncreaseResources
+from autodft.qm.orca.retry import IncreaseResources, RetryStrategy, build_strategies
 from tests.test_export_tree import PROJECT, _standard, db  # noqa: F401 - db is a fixture
 
 HARTREE_EV = 27.211386245988  # CODATA 2018, written out so the module's constant is checked
@@ -111,8 +111,17 @@ class TestSolvation:
 
 
 def test_methods_page_states_the_clamped_maxcore():
-    text = methods._RETRY_EFFECTS["IncreaseResources"](IncreaseResources(mem_per_core=4000))
-    assert "%maxcore up to 2500 MB" in text
+    assert "%maxcore up to 2500 MB" in IncreaseResources(mem_per_core=4000).describe()
+
+
+def test_every_retry_strategy_describes_itself_from_its_constants():
+    text = {type(s).__name__: s.describe() for s in build_strategies()}
+    assert "MEMORY=6gb" in text["IncreaseNBOMemory"] and "half the job's --mem" in text["IncreaseNBOMemory"]
+    assert "at least 1000, never lowered" in text["IncreaseMaxIter"]
+    assert "MaxIter of at least 500" in text["RecoverSinglepointSCF"]
+    assert "Sthresh 1e-6" in text["RaiseOverlapThreshold"]
+    assert "25 %" in text["IncreaseResources"] and "1.5x" in text["IncreaseMP2ResponseMemory"]
+    assert all(type(s).describe is not RetryStrategy.describe for s in build_strategies())
 
 
 def test_compact_json_still_flags_an_nmr_molecule(db, monkeypatch):
