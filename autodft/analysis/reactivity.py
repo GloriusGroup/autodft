@@ -138,7 +138,7 @@ def _add(rows: dict[str, list[dict]], keys: dict, record: Optional[dict], note: 
 
 def build_xlsx(rows: dict[str, list[dict]]) -> bytes:
     """The three sheets, each with its header row even when empty."""
-    from autodft.analysis.photophysics_export import _HEADER_FILL, _HEADER_FONT
+    from autodft.analysis.photophysics_export import HEADER_FILL, HEADER_FONT
 
     wb = Workbook()
     wb.remove(wb.active)
@@ -146,8 +146,8 @@ def build_xlsx(rows: dict[str, list[dict]]) -> bytes:
         ws = wb.create_sheet(sheet)
         ws.append(columns)
         for cell in ws[1]:
-            cell.font = _HEADER_FONT
-            cell.fill = _HEADER_FILL
+            cell.font = HEADER_FONT
+            cell.fill = HEADER_FILL
         for row in rows.get(sheet, []):
             ws.append([row.get(c) for c in columns])
     buffer = BytesIO()

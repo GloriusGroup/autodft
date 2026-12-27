@@ -8,22 +8,20 @@ temperature.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Optional
 
 from sqlmodel import Session, col, select
 
 from autodft import categories
+from autodft.analysis.units import BOLTZMANN_EV, CM_TO_EV, HARTREE_TO_EV
 from autodft.engine import photophysics
 from autodft.extraction import results
-from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca import esd_inputs
 
-EH_TO_EV = 27.211386
-CM_TO_EV = 1 / 8065.544
 # ORCA warns above this: the geometries are far apart and harmonic rates unreliable.
 K_SQUARED_LIMIT = 7.0
-BOLTZMANN_EV = 8.617333e-5
 # FC diagnostics: INLINEW 25 vs 250 more than this far apart is width-sensitive...
 WIDTH_RATIO = 3.0
 # ...and a TCUTFREQ 300 rate this many times below INLINEW 100 is soft-mode dominated.
@@ -39,9 +37,16 @@ _OPEN = ("waiting", "created", "pending")
 NOT_REQUESTED = "not requested"
 
 
-def molecule_esd(
-    session: Session, extractor: PipelineExtractor, s0: MoleculeState, detail: bool,
-) -> dict:
+@dataclass
+class _Rates:
+    """What every rate of one molecule is read with."""
+    session: Session
+    inputs: dict  # photophysics.rate_inputs
+    detail: bool
+    herzberg_teller: bool
+
+
+def molecule_esd(session: Session, s0: MoleculeState, detail: bool) -> dict:
     """ESD of the molecule whose S0 state is *s0*; *detail* adds per-job data."""
     s1 = photophysics.partner(session, s0, "S1")
     t1 = photophysics.partner(session, s0, "T1")
@@ -69,8 +74,8 @@ def molecule_esd(
     out["seed_task_id"] = seed["task"]
 
     inputs = photophysics.rate_inputs(session, s0, s1, t1)
-    data = _state_data(session, extractor, inputs)
-    _energies(out, session, extractor, data, inputs, detail)
+    data = _state_data(session, inputs)
+    _energies(out, session, data, inputs, detail)
 
     tasks: dict[str, list[ComputationTask]] = {}
     for t in session.exec(
@@ -82,14 +87,13 @@ def molecule_esd(
         tasks.setdefault(t.task_type.value, []).append(t)
     # Molecules from before the esd_ic option always asked for IC.
     wanted = photophysics.wanted_rates(metadata) if "esd_ic" in metadata else tuple(esd_inputs.RATES)
+    ctx = _Rates(session, inputs, detail, out["herzberg_teller"])
     for rate, (initial, final, _) in esd_inputs.RATES.items():
         if rate not in tasks and rate not in wanted:
             out["rates"][NAMES[rate]] = {"status": NOT_REQUESTED}
             continue
-        out["rates"][NAMES[rate]] = _rate(
-            session, extractor, rate, tasks.get(rate), inputs, (initial, final), out["flags"], detail,
-            out["herzberg_teller"],
-        )
+        out["rates"][NAMES[rate]], flags = _rate(ctx, rate, tasks.get(rate), (initial, final))
+        out["flags"].extend(flags)
     gap = out.get("delta_est_ev")
     kt = BOLTZMANN_EV * out["temperature_k"]
     uphill = gap is not None and gap > esd_inputs.RISC_UPHILL_KT * kt
@@ -108,13 +112,13 @@ def molecule_esd(
             if out["rates"][rate_key].get("socme_zero"):
                 out["flags"].append(f"τ(T1) and the T1 yields count k({label}) as 0.")
     if detail:
-        out["flags"].extend(_optimisation_warnings(session, extractor, inputs))
+        out["flags"].extend(_optimisation_warnings(session, inputs))
     # Sublevel jobs of one channel repeat the same warning.
     out["flags"] = list(dict.fromkeys(out["flags"]))
     return out
 
 
-def _state_data(session, extractor, inputs) -> dict[str, esd_inputs.StateData]:
+def _state_data(session: Session, inputs: dict) -> dict[str, esd_inputs.StateData]:
     data = {}
     for name, (_, soc) in inputs.items():
         if soc is None or soc.status != TaskStatus.successful:
@@ -126,13 +130,13 @@ def _state_data(session, extractor, inputs) -> dict[str, esd_inputs.StateData]:
     return data
 
 
-def _energies(out: dict, session, extractor, data, inputs, detail: bool) -> None:
+def _energies(out: dict, session: Session, data: dict, inputs: dict, detail: bool) -> None:
     energies = {name: esd_inputs.energy(name, d) for name, d in data.items()}
     if "S1" in energies and "T1" in energies:
-        out["delta_est_ev"] = (energies["S1"] - energies["T1"]) * EH_TO_EV
-    uks = _uks_t1(session, extractor, inputs["T1"][0])
+        out["delta_est_ev"] = (energies["S1"] - energies["T1"]) * HARTREE_TO_EV
+    uks = _uks_t1(session, inputs["T1"][0])
     if uks is not None and "S1" in energies:
-        out["delta_est_uks_ev"] = (energies["S1"] - uks) * EH_TO_EV
+        out["delta_est_uks_ev"] = (energies["S1"] - uks) * HARTREE_TO_EV
     if detail:
         out["energies_eh"] = energies
         socme = {}
@@ -145,7 +149,7 @@ def _energies(out: dict, session, extractor, data, inputs, detail: bool) -> None
         out["socme_cm"] = socme
 
 
-def _uks_t1(session, extractor, opt: Optional[ComputationTask]) -> Optional[float]:
+def _uks_t1(session: Session, opt: Optional[ComputationTask]) -> Optional[float]:
     """The T1 state's own (UKS) energy singlepoint at the T1 geometry."""
     if opt is None:
         return None
@@ -160,20 +164,22 @@ def _uks_t1(session, extractor, opt: Optional[ComputationTask]) -> Optional[floa
     return record["energy"] if record else None
 
 
-def _rate(session, extractor, rate, tasks, inputs, states, flags, detail, herzberg_teller) -> dict:
-    """One rate from its tasks: one, or one per part (``esd_inputs.parts``) combined in order."""
-    name = NAMES[rate]
+def _rate(ctx: _Rates, rate: str, tasks: Optional[list[ComputationTask]],
+          states: tuple[str, str]) -> tuple[dict, list[str]]:
+    """One rate and its flags from its tasks: one, or one per part (``esd_inputs.parts``) combined in order."""
+    name, session, inputs = NAMES[rate], ctx.session, ctx.inputs
+    flags: list[str] = []
     if not tasks:
         for state in states:
             if photophysics.input_status(inputs[state]) == "failed":
-                return {"status": "blocked", "reason": _blocker(session, state, inputs[state])}
+                return {"status": "blocked", "reason": _blocker(session, state, inputs[state])}, flags
         for state in states:
             broken = results.broken_bonds(session, inputs[state][0])
             if broken:
                 label = "S0*" if state == "S0" else state
                 return {"status": "blocked", "reason": f"{label} geometry {broken} "
-                        f"(optimisation task {inputs[state][0].id}); no rates on a broken geometry"}
-        return {"status": "waiting"}
+                        f"(optimisation task {inputs[state][0].id}); no rates on a broken geometry"}, flags
+        return {"status": "waiting"}, flags
     # An HT rate's FC tail with diagnostics only never costs the rate, as in one input.
     lost = [t for t in tasks if t.status == TaskStatus.failed and _diagnostics_only(t)]
     for t in lost:
@@ -187,13 +193,13 @@ def _rate(session, extractor, rate, tasks, inputs, states, flags, detail, herzbe
         if failed is not None:
             part = f"part {tasks.index(failed) + 1} of {len(tasks)}: " if len(tasks) > 1 else ""
             entry["reason"] = part + _last_failure(session, failed)
-        return entry
+        return entry, flags
     parts = []
     for task in tasks:
         record = results.for_task(session, task)
         found = results.rates(record) if record else []
         if not found:
-            return {"status": "unavailable"}
+            return {"status": "unavailable"}, flags
         parts.append((json.loads(task.inputs_json or "{}").get("computed", {}), found))
 
     pairs, checks, incomplete, n_jobs = [], [], [], 0
@@ -210,7 +216,7 @@ def _rate(session, extractor, rate, tasks, inputs, states, flags, detail, herzbe
     for job, found_rate in pairs:
         label = name + (f" T{job['triplet']}" if "triplet" in job else "")
         # Records before the per-channel HT decision carry no "ht".
-        fc_job = rate in esd_inputs.FC_RATES and not job.get("ht", herzberg_teller)
+        fc_job = rate in esd_inputs.FC_RATES and not job.get("ht", ctx.herzberg_teller)
         value = found_rate.rate
         if value < 0:
             flags.append(f"{label}: a negative rate ({value:.2e} s⁻¹) was set to 0.")
@@ -254,9 +260,9 @@ def _rate(session, extractor, rate, tasks, inputs, states, flags, detail, herzbe
         entry["parts"] = len(parts)
     if checks:
         entry["diagnostics"] = checks
-    if detail:
+    if ctx.detail:
         entry["jobs"] = rows
-    return entry
+    return entry, flags
 
 
 def _diagnostics_only(task: ComputationTask) -> bool:
@@ -382,7 +388,7 @@ def _derived(rates: dict) -> dict:
     return out
 
 
-def _optimisation_warnings(session, extractor, inputs) -> list[str]:
+def _optimisation_warnings(session: Session, inputs: dict) -> list[str]:
     """Soft imaginary modes the optimisation checks let through, and a drifted S1 root."""
     flags = []
     for name, (opt, _) in inputs.items():

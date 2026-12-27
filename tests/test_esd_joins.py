@@ -367,7 +367,6 @@ def _flag_broken(session, task, detail="dissociated: 2 fragments (C4H8F + H); C-
 
 def test_a_broken_t1_geometry_gets_no_rates_and_says_why(session, esd):
     from autodft.analysis.esd import molecule_esd
-    from autodft.extraction.extractor import PipelineExtractor
 
     t1_opt = esd["tasks"]["T1"][0]
     _flag_broken(session, t1_opt)
@@ -376,7 +375,7 @@ def test_a_broken_t1_geometry_gets_no_rates_and_says_why(session, esd):
     assert _meta(esd["states"]["S1"])["esd_skipped"] == {
         rate: [] for rate in ("esd_isc", "esd_risc", "esd_isc_t1s0", "esd_phosp")}
 
-    out = molecule_esd(session, PipelineExtractor("nho/p"), esd["states"]["S0"], detail=False)
+    out = molecule_esd(session, esd["states"]["S0"], detail=False)
     for name in ("isc", "risc", "isc_t1_s0", "phosphorescence"):
         assert out["rates"][name] == {"status": "blocked", "reason": (
             f"T1 geometry dissociated: 2 fragments (C4H8F + H); C-H bonds 9 -> 8 "

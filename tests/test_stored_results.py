@@ -815,7 +815,7 @@ class TestExtractorAndStateAnalysisParity:
 
         payload = state_analysis.analyze_project("nho/p", use_cache=False)
         wb = load_workbook(io.BytesIO(state_analysis.build_xlsx_bytes(payload)))
-        assert len(wb["Lowest Energy"][1]) == len(state_analysis._xlsx_mode_columns())
+        assert len(wb["Lowest Energy"][1]) == len(state_analysis._MODE_COLUMNS)
         assert [c.value for c in wb["Conformers"][1]][-1] == "e_vert_spin_change_Eh"
 
 
