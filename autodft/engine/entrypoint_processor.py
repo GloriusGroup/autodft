@@ -32,6 +32,10 @@ from autodft.qm.orca import advanced
 
 logger = logging.getLogger(__name__)
 
+# RDKit's SMILES parser overflows the C stack on longer input, and it runs inside the controller process.
+MAX_SMILES_LEN = 512
+TOO_LONG = f"SMILES too long (>{MAX_SMILES_LEN})."
+
 # ESD states start from the lowest S0 conformer once every S0 conformer is
 # done (autodft.engine.photophysics), so expansion creates them without a task.
 ESD_S1_METADATA = {
@@ -104,6 +108,8 @@ def _process_entrypoint_body(
     """Inner body of process_next_entrypoint -- raises on any failure."""
     smiles = entrypoint.smiles
     metadata = json.loads(entrypoint.request_metadata) if entrypoint.request_metadata else {}
+    if len(smiles) > MAX_SMILES_LEN:
+        raise ValueError(f"{TOO_LONG} Nothing was submitted for this molecule.")
 
     # Everything without database access first: this runs inside the worker's write
     # transaction, and SQLite's one writer would block the API's submissions meanwhile.

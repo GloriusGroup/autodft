@@ -13,8 +13,6 @@ from autodft import categories
 from autodft.api.identity import Identity, current_identity
 from autodft.api.routes.common import ProjectName
 from autodft.api.submission import (
-    MAX_SMILES_LEN,
-    TOO_LONG,
     SubmissionRefused,
     SubmitBatchRequest,
     SubmitRequest,
@@ -34,6 +32,7 @@ from autodft.api.submission import (
 from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
+from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.extraction.results import imaginary_cutoff
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
 from autodft.qm.orca import advanced as advanced_settings

@@ -319,6 +319,21 @@ class TestStateCreation:
             assert "closed-shell" in refreshed.processing_error
             assert session.exec(select(MoleculeState)).all() == []
 
+    def test_an_overlong_smiles_is_refused_before_rdkit(self, engine, tmp_path, monkeypatch):
+        """Rows the API and CLI did not cap must not reach RDKit's parser."""
+        from autodft.engine import entrypoint_processor as ep
+
+        settings = _settings(tmp_path)
+        with Session(engine) as session:
+            entry = _queue(session, "C" * (ep.MAX_SMILES_LEN + 1))
+            monkeypatch.setattr(ep, "get_charge_and_multiplicity", lambda s: pytest.fail("parsed"))
+            ep.process_next_entrypoint(session, settings)
+            session.commit()
+
+            refreshed = session.get(type(entry), entry.id)
+            assert "SMILES too long" in refreshed.processing_error
+            assert session.exec(select(Molecule)).all() == []
+
     def test_diradical_refuses_extra_states(self, engine, tmp_path, monkeypatch):
         """A diradical is computed as a triplet and nothing else."""
         from autodft.engine import entrypoint_processor as ep

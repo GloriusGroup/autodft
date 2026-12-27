@@ -14,6 +14,7 @@ from autodft.api import project_jobs
 from autodft.api.identity import Identity
 from autodft.config import get_active_settings
 from autodft.engine import entrypoint_processor, nmr_references
+from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca.defaults import (
@@ -23,9 +24,6 @@ from autodft.qm.orca.defaults import (
 )
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
 
-# RDKit's SMILES parser overflows the C stack on longer input, and it runs inside the controller process.
-MAX_SMILES_LEN = 512
-TOO_LONG = f"SMILES too long (>{MAX_SMILES_LEN})."
 
 HEADER_SLOTS = ("confsearch", "optimization", "singlepoint")
 
