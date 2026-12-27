@@ -427,6 +427,28 @@ class TestVerticalChargeMultiplicity:
         assert get_job_charge_multiplicity(TaskType.optimization, state) == (-1, 2)
 
 
+    @pytest.mark.parametrize("description, multiplicity, expected", [
+        ("S0", 1, ["vert_ox", "vert_red", "vert_spin_change"]),
+        ("S0", 2, ["vert_ox", "vert_red"]),
+        ("S1", 1, ["vert_ox", "vert_red"]),
+        ("T1", 3, ["vert_spin_change"]),
+        ("T1", 2, []),
+        ("ox", 2, ["vert_red"]),
+        ("red", 2, ["vert_ox"]),
+        ("S0*", 1, []),
+    ])
+    def test_verticals_per_state(
+        self, session, sample_state, sample_task, sample_geometry, description, multiplicity, expected,
+    ):
+        from autodft.engine.state_machine import create_verticals
+
+        sample_state.description, sample_state.multiplicity = description, multiplicity
+        create_verticals(session, sample_state, sample_task.header_id, sample_geometry.id, sample_task.id)
+        made = session.exec(select(ComputationTask).where(
+            ComputationTask.depends_on_task_id == sample_task.id).order_by(ComputationTask.id)).all()
+        assert [t.task_type.value.removeprefix("singlepoint_") for t in made] == expected
+
+
 # ======================================================================
 # Resource parsing
 # ======================================================================

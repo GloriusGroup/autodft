@@ -645,6 +645,16 @@ def _followup_optimization(
     create_verticals(session, state, sp_header_id, output_geom_id, task.id)
 
 
+# Vertical singlepoints per state description, in creation order.
+_VERTICALS: dict[str, tuple[TaskType, ...]] = {
+    "S0": (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red, TaskType.singlepoint_vert_spin_change),
+    "S1": (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red),
+    "T1": (TaskType.singlepoint_vert_spin_change,),
+    "ox": (TaskType.singlepoint_vert_red,),
+    "red": (TaskType.singlepoint_vert_ox,),
+}
+
+
 def create_verticals(
     session: Session,
     state: MoleculeState,
@@ -653,31 +663,17 @@ def create_verticals(
     opt_task_id: int,
 ) -> None:
     """The vertical singlepoints of one optimised conformer of *state*."""
-    desc = state.description
-
+    task_types = list(_VERTICALS.get(state.description, ()))
     # A vertical spin flip exists only for the singlet/triplet pair, not for a doublet reference.
-    spin_change_defined = state.multiplicity in (1, 3)
-
-    if desc == "S0":
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_ox)
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_red)
-        if spin_change_defined:
-            create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_spin_change)
-        else:
+    if TaskType.singlepoint_vert_spin_change in task_types and state.multiplicity not in (1, 3):
+        task_types.remove(TaskType.singlepoint_vert_spin_change)
+        if state.description == "S0":
             logger.info(
                 "State %d (S0, multiplicity %d) is open-shell; skipping the "
                 "vertical spin-change singlepoint", state.id, state.multiplicity,
             )
-    elif desc == "S1":
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_ox)
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_red)
-    elif desc == "T1":
-        if spin_change_defined:
-            create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_spin_change)
-    elif desc == "ox":
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_red)
-    elif desc == "red":
-        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, TaskType.singlepoint_vert_ox)
+    for task_type in task_types:
+        create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, task_type)
 
 
 def category_followups(description: str, metadata: dict) -> list[TaskType]:
