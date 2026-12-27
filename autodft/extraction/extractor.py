@@ -401,20 +401,21 @@ class PipelineExtractor:
                      for m in molecules if not m.archived]
             archived = [m.id for m in molecules if m.archived]
         root.mkdir(parents=True, exist_ok=True)
-        planned = [(plan, _molecule_folder(root, plan[0])) for plan in plans]
-        # Raw data gone, export folder there (an archive cut short before it flagged): the only copy.
-        gone = [i for i, ((_, jobs), folder) in enumerate(planned)
-                if jobs and folder.is_dir() and not any(job.job_path.is_dir() for job in jobs)]
-        kept = [plans[i][0]["molecule_id"] for i in gone]
+        planned: list[tuple[dict, list[_TreeJob], Path]] = []
+        kept = []
+        for manifest, jobs in plans:
+            folder = _molecule_folder(root, manifest)
+            # Raw data gone, export folder there (an archive cut short before it flagged): the only copy.
+            if jobs and folder.is_dir() and not any(job.job_path.is_dir() for job in jobs):
+                kept.append(manifest["molecule_id"])
+            else:
+                planned.append((manifest, jobs, folder))
         if kept:
             logger.warning("Kept the export folders of molecules %s: their raw data is gone",
                            ", ".join(map(str, kept)))
-            planned = [p for i, p in enumerate(planned) if i not in gone]
-            plans = [plan for plan, _ in planned]
-        exported = [manifest["molecule_id"] for manifest, _ in plans]
+        exported = [manifest["molecule_id"] for manifest, _, _ in planned]
 
-        folders = [folder for _, folder in planned]
-        _clear_export(root, stem, folders)
+        _clear_export(root, stem, [folder for _, _, folder in planned])
         self.export_summary_csv(root / f"{stem}.csv", results=results)
         self.export_summary_csv(root / f"{stem}_all_conformers.csv", all_conformers=True, results=results)
         from autodft.analysis.state_analysis import analyze_project, build_xlsx_bytes
@@ -425,7 +426,7 @@ class PipelineExtractor:
         write_reactivity(self.project_name, root, stem, all_conformers)
 
         copied = 0
-        for (manifest, jobs), folder in zip(plans, folders):
+        for manifest, jobs, folder in planned:
             # Written first too, so an interrupted export's folder is recognised as ours.
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "molecule.json").write_text(json.dumps({**manifest, "files": {}}, indent=1))
@@ -442,8 +443,8 @@ class PipelineExtractor:
             (folder / "molecule.json").write_text(json.dumps({**manifest, "files": files}, indent=1))
             copied += len(files)
 
-        logger.info("Exported %d files of %d molecules to %s", copied, len(plans), root)
-        return {"molecules": len(plans), "files_copied": copied, "root": str(root)}, exported, archived, kept
+        logger.info("Exported %d files of %d molecules to %s", copied, len(planned), root)
+        return {"molecules": len(planned), "files_copied": copied, "root": str(root)}, exported, archived, kept
 
     def _plan_molecule(
         self, session: Session, mol: Molecule, all_conformers: bool, keep_gbw: bool,
