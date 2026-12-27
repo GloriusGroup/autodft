@@ -606,6 +606,10 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
     and capped, and SLURM's --mem to match, keeping its margin. Without the number: 1.5x.
     """
 
+    def __init__(self, max_mem_per_job_mb: int = 0):
+        # 0 = MAX_JOB_MEM_MB, as in IncreaseResources.
+        self.max_mem_per_job_mb = max_mem_per_job_mb
+
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """The MP2 response lacked memory per rank."""
         return MP2_RESPONSE_MEMORY in failure.checks
@@ -628,7 +632,8 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
         wanted = base + short / MP2_RESPONSE_USABLE if short is not None else base * MEMORY_GROWTH
         nprocs = resources.ntasks(submit_content) or 1
         margin = _mem_margin(submit_content, base, nprocs, failure)
-        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, MAX_JOB_MEM_MB // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
+        ceiling = self.max_mem_per_job_mb or MAX_JOB_MEM_MB
+        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, ceiling // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
         # Never below what the job already had.
         target = max(base, min(math.ceil(wanted / 500) * 500, cap))
         if current is not None:
@@ -637,7 +642,7 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
             input_content = re.sub(r"^(!.*\n)", rf"\g<1>%maxcore {target}\n", input_content,
                                    count=1, flags=re.MULTILINE)
         total_mem = slurm_mem(nprocs, target)
-        total_mem = max(total_mem, min(math.ceil(total_mem * margin), MAX_JOB_MEM_MB))
+        total_mem = max(total_mem, min(math.ceil(total_mem * margin), ceiling))
         submit_content = resources.set_mem(submit_content, total_mem)
         logger.info("IncreaseMP2ResponseMemory: %%maxcore %d -> %d (short by %s MB)", base, target, short)
         return input_content, submit_content
@@ -725,7 +730,7 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
         PerturbImaginaryMode(displacement=opt_cfg.displacement),
         RecoverSinglepointSCF(),
         RaiseOverlapThreshold(),
-        IncreaseMP2ResponseMemory(),
+        IncreaseMP2ResponseMemory(max_mem_per_job_mb=retry_cfg.max_mem_per_job_mb),
         IncreaseNBOMemory(),
     ]
 
