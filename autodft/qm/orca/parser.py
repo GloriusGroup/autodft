@@ -53,7 +53,8 @@ GXTB_FALLBACK = "g-xTB Unavailable (ran GFN2-xTB)"
 # What that fallback prints: xtb's refusal of the option, then the GFN2-xTB banner.
 _GXTB_FALLBACK_MARKERS = ("Unknown option '--gxtb'", "G F N 2 - x T B")
 _GXTB_REQUESTED_RE = re.compile(r"--gxtb\b|^\s*![^#\n]*\bGXTB\b", re.IGNORECASE | re.MULTILINE)
-_MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need ([\d.]+) MB more\)")
+# ORCA pads the figure: "(need   9.6 MB more)".
+_MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need\s+([\d.]+) MB more\)")
 # The grid-integrated electron count each SCF prints.
 _N_TOTAL_RE = re.compile(r"N\(Total\)\s*:\s*(\d+\.\d+)")
 _FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)")

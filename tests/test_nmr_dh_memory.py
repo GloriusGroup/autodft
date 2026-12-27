@@ -13,7 +13,7 @@ from autodft.engine.state_machine import _create_job_for_task, create_retry_jobs
 from autodft.models import ComputationJob, ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca.blocks import NMR_DH_ROUTE
 from autodft.qm.orca.input_generator import render_submit_script
-from autodft.qm.orca.parser import MP2_RESPONSE_MEMORY, OrcaParser
+from autodft.qm.orca.parser import MP2_RESPONSE_MEMORY, OrcaParser, mp2_response_memory_short
 from autodft.qm.orca.retry import (
     MP2_RESPONSE_MAX_MAXCORE_MB,
     FailureInfo,
@@ -43,6 +43,12 @@ def _failed_nmr_job(tmp_path, log=SHORT_LOG):
 def test_an_mp2_response_short_of_memory_fails_as_that_only(tmp_path):
     result = OrcaParser().check_output(_failed_nmr_job(tmp_path), "singlepoint_nmr")
     assert result.checks == {MP2_RESPONSE_MEMORY: False}
+
+
+def test_a_shortfall_below_1000_mb_is_read_too(tmp_path):
+    # ORCA prints it as %5.1lf: "(need   9.6 MB more)".
+    _failed_nmr_job(tmp_path, SHORT_LOG.replace("need 1783.4 MB", "need   9.6 MB"))
+    assert mp2_response_memory_short(tmp_path) == 9.6
 
 
 def test_without_the_log_it_stays_an_ordinary_failure(tmp_path):
