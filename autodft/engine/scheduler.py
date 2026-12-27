@@ -101,15 +101,7 @@ class Scheduler(ABC):
 class SlurmScheduler(Scheduler):
     """Production scheduler that delegates to SLURM CLI tools."""
 
-    # sacct/scancel were always invoked directly while sbatch/squeue went
-    # through `bash -l -c`, which re-sources the (NFS-homed) login profile on
-    # every call. Measured on the controller: `bash -l -c true` takes 1.05 s
-    # against 2.5 ms for a direct exec -- 400x, paid per submission. At a few
-    # hundred submissions per tick that alone exceeds the loop interval.
-    #
-    # So: use the binary directly when it is on PATH, and only fall back to a
-    # login shell when it isn't (which is the only case the wrapper was ever
-    # buying anything).
+    # Only for a SLURM binary not on PATH: a login shell costs ~1 s per call (NFS-homed profile).
     _LOGIN_SHELL = ["bash", "-l", "-c"]
 
     def __init__(self, partition: str = "CPU", nice: int = 1000) -> None:
@@ -246,28 +238,8 @@ class SlurmScheduler(Scheduler):
         return out
 
     def get_status(self, job_id: str) -> str:
-        """Query ``sacct`` for the state of *job_id*.
-
-        Returns one of the standard SLURM state strings
-        (``PENDING``, ``RUNNING``, ``COMPLETED``, ``FAILED``, ``TIMEOUT``,
-        ``CANCELLED``) or ``"UNKNOWN"`` on error.
-        """
-        env = os.environ.copy()
-        cmd = ["sacct", "-j", str(job_id), *self._SACCT_ARGS]
-
-        try:
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, check=True, env=env,
-            )
-            state = self._parse_sacct(result.stdout).get(str(job_id))
-            if state is not None:
-                logger.debug("SLURM job %s status: %s", job_id, state)
-                return state
-            logger.warning("Job ID %s not found in sacct output", job_id)
-            return "UNKNOWN"
-        except subprocess.CalledProcessError as exc:
-            logger.error("sacct query failed for job %s: %s", job_id, exc.stderr)
-            return "UNKNOWN"
+        """The state of *job_id*, as :meth:`get_statuses` reads it."""
+        return self.get_statuses([str(job_id)]).get(str(job_id), "UNKNOWN")
 
     # Job ids per sacct invocation. The command line has to stay well under
     # ARG_MAX and slurmdbd answers a batched query in roughly the time of a
@@ -275,13 +247,7 @@ class SlurmScheduler(Scheduler):
     _SACCT_CHUNK = 500
 
     def get_statuses(self, job_ids: list[str]) -> dict[str, str]:
-        """Query many jobs in one ``sacct`` call per chunk.
-
-        One subprocess per in-flight job per tick does not scale: at 3000
-        in-flight jobs that is 3000 sacct round-trips every loop, minutes of
-        wall clock and enough load to degrade slurmdbd for everyone else on
-        the cluster. Batching turns 3000 queries into 6.
-        """
+        """Query many jobs in one ``sacct`` call per chunk (one per job would load slurmdbd for minutes)."""
         out: dict[str, str] = {}
         if not job_ids:
             return out
@@ -368,12 +334,7 @@ class SlurmScheduler(Scheduler):
 
     # -- queue length ------------------------------------------------------
 
-    # squeue reason codes meaning "slurmctld has not evaluated this job
-    # yet", as opposed to "this job is waiting for the cluster". A job is
-    # PENDING from the instant sbatch returns -- SLURM does not schedule on
-    # submit, it schedules on its own cycle -- so counting raw PD made the
-    # submission loop measure the jobs it had just submitted and stop after
-    # one capful, on a completely idle partition.
+    # squeue reasons of a PENDING job slurmctld has not evaluated yet, i.e. not waiting for the cluster.
     _UNSCHEDULED_REASONS = {"none", "null", "(null)", ""}
 
     def get_pending_breakdown(self) -> tuple[int, int]:
