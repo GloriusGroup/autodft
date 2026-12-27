@@ -292,14 +292,10 @@ def start_job(
         with get_session(settings) as session:
             if "/" in qualified_name and accounts.get_project(session, qualified_name) is None:
                 raise ProjectGone(f"No project named {qualified_name!r}.")
-            if None in _wiping:
-                raise JobInProgress("The database is being reset.")
-            if qualified_name in _wiping:
-                raise JobInProgress(f"Project {qualified_name!r} is being wiped.")
+            refuse_while_busy(session, qualified_name)
             # A wipe may have emptied it since the caller looked.
             if session.exec(select(Molecule.id).where(Molecule.project_name == qualified_name)).first() is None:
                 raise ProjectGone(f"Project {qualified_name!r} has no molecules.")
-            refuse_while_busy(session, qualified_name)
             job = ProjectJob(
                 qualified_name=qualified_name,
                 owner_id=owner_id,

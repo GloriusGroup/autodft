@@ -108,9 +108,7 @@ def api_project_wipe(name: ProjectName, body: WipeRequest):
                     delete_exports=body.delete_exports,
                     scheduler=_admin_scheduler(settings),
                 )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except ValueError as exc:
+    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
     except Exception as exc:
         logger.exception("Wipe failed for project %r", name)
@@ -159,9 +157,7 @@ def api_molecule_wipe(
                     session, molecule_id, settings.comp_data_path,
                     scheduler=_admin_scheduler(settings),
                 )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except ValueError as exc:
+    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
     except Exception as exc:
         logger.exception("Wipe failed for molecule %d", molecule_id)
