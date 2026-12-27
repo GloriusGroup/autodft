@@ -22,7 +22,7 @@ from autodft.qm.orca import blocks, resources
 from autodft.qm.orca.parser import (
     ELECTRON_COUNT, MP2_RESPONSE_MEMORY, NBO_RESULTS, OrcaParser, failed_checks, mp2_response_memory_short,
 )
-from autodft.qm.orca.resources import slurm_mem
+from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
 
 __all__ = [
     "FailureInfo",
@@ -48,10 +48,9 @@ INCREASED_TIME: str = "4-00:00:00"
 # (within max_mem_per_job_mb, else MAX_JOB_MEM_MB, per job).
 MAX_MAXCORE_MB: int = 2500
 # An NMR MP2 response retry: ORCA leaves the response ~83 % of %maxcore, so a
-# shortfall of N MB needs N / 0.8 more; capped per rank and per job (smallest CPU node ~470 GB).
+# shortfall of N MB needs N / 0.8 more; capped per rank and per job.
 MP2_RESPONSE_USABLE: float = 0.8
 MP2_RESPONSE_MAX_MAXCORE_MB: int = 16000
-MAX_JOB_MEM_MB: int = 400000
 # A SLURM OUT_OF_MEMORY retry grows --mem's share above slurm_mem(ranks, %maxcore) by this, compounding.
 OOM_MEM_MARGIN: float = 1.25
 # A memory retry whose %maxcore is already at the target, or that knows no shortfall, multiplies it by this.

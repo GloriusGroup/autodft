@@ -7,6 +7,8 @@ from typing import Optional
 
 # SLURM --mem per rank on top of %maxcore: ORCA's own use beyond what %maxcore governs.
 MEM_OVERHEAD_MB_PER_RANK = 50
+# A job's --mem ceiling: it must fit the smallest CPU node (~470 GB).
+MAX_JOB_MEM_MB = 400000
 
 _MAXCORE_RE = re.compile(r"%maxcore\s+(\d+)", re.IGNORECASE)
 _PAL_RE = re.compile(r"%pal\b(.*?)\bend\b", re.IGNORECASE | re.DOTALL)

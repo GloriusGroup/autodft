@@ -7,6 +7,7 @@ from typing import Optional
 
 from autodft.config import Settings
 from autodft.qm.orca.blocks import block_values, has_block, keyword_lines
+from autodft.qm.orca.resources import MAX_JOB_MEM_MB
 
 STAGES = ("confsearch", "optimization", "singlepoint")
 RESOURCE_KEYS = ("nprocs", "maxcore")
@@ -29,7 +30,6 @@ _SCF_BLOCK_LEVEL = {"Normal": "Medium"}
 _SOLVENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9,-]*")
 _SOLVENT_MAX = 40
 _RANGES = {"nprocs": (1, 64), "maxcore": (250, 16000)}
-_MAX_TOTAL_MB = 400000
 
 _SCF_LEVELS = r"(?:Sloppy|Loose|Normal|Medium|Strong|Tight|VeryTight|Extreme)"
 _RESOURCE_TOKENS = ((r"PAL\d+", "set the cores under Advanced instead"),)
@@ -97,8 +97,8 @@ def resolve(requested: Optional[dict], settings: Settings) -> tuple[Optional[dic
         full[stage].update(given)
     for stage in STAGES:
         total = full[stage]["nprocs"] * full[stage]["maxcore"]
-        if total > _MAX_TOTAL_MB:
-            return None, f"advanced.{stage}: nprocs x maxcore is {total} MB, above {_MAX_TOTAL_MB}"
+        if total > MAX_JOB_MEM_MB:
+            return None, f"advanced.{stage}: nprocs x maxcore is {total} MB, above {MAX_JOB_MEM_MB}"
     return full, None
 
 

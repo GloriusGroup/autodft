@@ -120,8 +120,6 @@ NMR_NUCLEI = ("H", "C", "F", "Si", "As", "N")
 EFG_NUCLEI = ("As", "N")
 NMR_DH_NPROCS_MAX = 64
 NMR_DH_MAXCORE_RANGE = (1000, 16000)
-# A job must fit the smallest CPU node (~470 GB).
-NMR_DH_MAX_JOB_MB = 400000
 NMR_REFERENCES = ("chcl3", "tms")
 # Stored only with nmr_method "dh".
 RESOURCE_OPTIONS = ("nmr_dh_nprocs", "nmr_dh_maxcore")
@@ -311,7 +309,7 @@ def _uvvis_rejection(check: dict, metadata: dict, header_optimization: str, head
 def _nmr_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                    advanced: Optional[dict]) -> Optional[str]:
     """Why NMR cannot run, or None."""
-    from autodft.qm.orca.resources import slurm_mem
+    from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
 
     nuclei = metadata.get("nmr_nuclei", OPTIONS[NMR]["nmr_nuclei"])
     if not isinstance(nuclei, list) or not nuclei or any(n not in NMR_NUCLEI for n in nuclei):
@@ -333,9 +331,9 @@ def _nmr_rejection(check: dict, metadata: dict, header_optimization: str, header
         return f"High-accuracy NMR cores must be an integer from 1 to {NMR_DH_NPROCS_MAX} (nmr_dh_nprocs)."
     if not (_integer(maxcore) and low <= maxcore <= high):
         return f"High-accuracy NMR memory must be {low}-{high} MB per core (nmr_dh_maxcore)."
-    if slurm_mem(nprocs, maxcore) > NMR_DH_MAX_JOB_MB:
+    if slurm_mem(nprocs, maxcore) > MAX_JOB_MEM_MB:
         return (f"High-accuracy NMR asks for {nprocs} x {maxcore} MB; one job must stay within "
-                f"{NMR_DH_MAX_JOB_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
+                f"{MAX_JOB_MEM_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
     if (check.get("max_atomic_number") or 0) > NMR_DH_MAX_Z:
         return (
             "High-accuracy NMR runs in the pcSseg-3 basis, which ORCA only "
