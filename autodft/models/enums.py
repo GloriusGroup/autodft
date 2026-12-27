@@ -23,6 +23,14 @@ class TaskType(str, Enum):
     esd_isc_t1s0 = "esd_isc_t1s0"
     esd_phosp = "esd_phosp"
 
+    # Transition states (autodft.engine.transition_states).
+    ts_endpoints = "ts_endpoints"
+    ts_neb = "ts_neb"
+    ts_opt = "ts_opt"
+    ts_irc = "ts_irc"
+    ts_confsearch = "ts_confsearch"
+    ts_singlepoint = "ts_singlepoint"
+
 
 class TaskStatus(str, Enum):
     created = "created"

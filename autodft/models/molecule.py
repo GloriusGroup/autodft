@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlmodel import Field, Relationship, SQLModel, select
+from sqlmodel import Field, Relationship, SQLModel, col, select
 
 if TYPE_CHECKING:
     from autodft.models.state import MoleculeState
@@ -30,9 +30,16 @@ class Molecule(SQLModel, table=True):
     # projects can't be re-archived or re-exported (the source files
     # are gone).
     archived: bool = Field(default=False, index=True)
+    # "ts": the host of a transition-state reaction; None: a species.
+    kind: Optional[str] = None
 
     # relationships
     states: List["MoleculeState"] = Relationship(back_populates="molecule")
+
+
+def species():
+    """Filter keeping species molecules (not TS hosts)."""
+    return col(Molecule.kind).is_(None)
 
 
 def project_is_archived(session, name: str) -> Optional[bool]:

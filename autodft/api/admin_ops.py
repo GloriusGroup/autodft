@@ -61,6 +61,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.result import JobResult
 from autodft.models.state import MoleculeState, metadata_value
 from autodft.models.task import ComputationTask
+from autodft.models.ts_reaction import TsReaction
 
 logger = logging.getLogger(__name__)
 
@@ -1433,7 +1434,7 @@ def preview_database_reset(session: Session) -> dict:
 
 # The tables a database reset empties, by the name its counts use.
 _TABLES = (
-    ("molecules", Molecule), ("states", MoleculeState), ("tasks", ComputationTask),
+    ("ts_reactions", TsReaction), ("molecules", Molecule), ("states", MoleculeState), ("tasks", ComputationTask),
     ("geometries", MoleculeGeometry), ("jobs", ComputationJob), ("entrypoints", CalculationEntrypoint),
     ("job_results", JobResult),
 )
@@ -1487,6 +1488,7 @@ def reset_database(
     session.exec(update(MoleculeGeometry).values(origin_task_id=None))
     session.exec(delete(ComputationTask))
     session.exec(delete(MoleculeGeometry))
+    session.exec(delete(TsReaction))
     session.exec(delete(MoleculeState))
     session.exec(delete(Molecule))
     session.exec(delete(CalculationEntrypoint))
