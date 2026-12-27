@@ -13,9 +13,9 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from autodft import categories
-from autodft.analysis.spectroscopy import OPEN, Conformer, conformer_pool, ensemble, follow_up, split_pool
+from autodft.analysis.spectroscopy import Conformer, conformer_pool, ensemble, follow_up_status, split_pool
 from autodft.extraction import results
-from autodft.models import MoleculeState, TaskStatus, TaskType
+from autodft.models import MoleculeState, TaskType
 
 _STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
 
@@ -52,15 +52,9 @@ def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
 
 def _npa(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
     """(status, data) for one conformer's natural charges, from the pool's own read."""
-    if conformer.opt.status in OPEN:
-        return "pending", None
-    task = follow_up(session, conformer.opt, TaskType.singlepoint)
-    if task is None:
-        return ("pending" if conformer.opt.has_followups else "failed"), None
-    if task.status in OPEN:
-        return "pending", None
-    if task.status == TaskStatus.failed:
-        return "failed", None
+    status, _ = follow_up_status(session, conformer, TaskType.singlepoint)
+    if status:
+        return status, None
     charges = results.natural_charges(conformer.sp_record) if conformer.sp_record else None
     if not charges:
         return "unavailable", None

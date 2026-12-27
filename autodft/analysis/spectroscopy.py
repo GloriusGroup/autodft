@@ -450,10 +450,13 @@ def follow_up(session: Session, opt: ComputationTask, task_type: TaskType) -> Op
     ).first()
 
 
-def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
+def follow_up_status(
+    session: Session, conformer: Conformer, task_type: TaskType,
+) -> tuple[Optional[str], Optional[ComputationTask]]:
+    """("pending" or "failed", None) until *conformer*'s *task_type* follow-up succeeded, then (None, task)."""
     if conformer.opt.status in OPEN:
         return "pending", None
-    task = follow_up(session, conformer.opt, TaskType.singlepoint_uvvis)
+    task = follow_up(session, conformer.opt, task_type)
     if task is None:
         # Follow-ups not created yet, or never will be.
         return ("pending" if conformer.opt.has_followups else "failed"), None
@@ -461,6 +464,13 @@ def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]
         return "pending", None
     if task.status == TaskStatus.failed:
         return "failed", None
+    return None, task
+
+
+def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
+    status, task = follow_up_status(session, conformer, TaskType.singlepoint_uvvis)
+    if status:
+        return status, None
     record = results.for_task(session, task)
     transitions = results.transitions(record) if record else []
     if not transitions:

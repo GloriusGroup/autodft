@@ -18,7 +18,7 @@ from typing import Iterable, Optional
 from sqlmodel import Session, col, select
 
 from autodft import categories
-from autodft.analysis.spectroscopy import OPEN, Conformer, ensemble
+from autodft.analysis.spectroscopy import OPEN, Conformer, ensemble, follow_up_status
 from autodft.analysis.state_analysis import parse_xyz
 from autodft.engine import nmr_references
 from autodft.extraction import results as stored
@@ -296,20 +296,9 @@ def _reference_state(session: Session, molecule: Molecule, state: MoleculeState)
 
 def _status(session: Session, conformer: Conformer, results: dict) -> str:
     """Where this conformer's NMR job stands; a readable result lands in *results*."""
-    if conformer.opt.status in OPEN:
-        return "pending"
-    task = session.exec(
-        select(ComputationTask).where(
-            ComputationTask.depends_on_task_id == conformer.opt.id,
-            ComputationTask.task_type == TaskType.singlepoint_nmr,
-        )
-    ).first()
-    if task is None:
-        return "pending" if conformer.opt.has_followups else "failed"
-    if task.status in OPEN:
-        return "pending"
-    if task.status == TaskStatus.failed:
-        return "failed"
+    status, task = follow_up_status(session, conformer, TaskType.singlepoint_nmr)
+    if status:
+        return status
     shieldings, fingerprint, efg = _nmr_result(session, task.id)
     if not shieldings:
         return "unavailable"
