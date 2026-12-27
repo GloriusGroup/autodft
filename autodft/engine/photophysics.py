@@ -21,6 +21,7 @@ from autodft import categories
 from autodft.config import Settings
 from autodft.engine.state_machine import create_singlepoint_task, paused_project_names
 from autodft.extraction import connectivity, extractor, results
+from autodft.extraction.extractor import ConformerResult
 from autodft.models import (
     ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
@@ -144,14 +145,21 @@ def s0_finished(session: Session, s0: MoleculeState) -> bool:
     )
 
 
+def reported_intact(
+    session: Session, molecule: Molecule, state: MoleculeState,
+) -> tuple[Optional[ConformerResult], list, list]:
+    """*state*'s reported conformer among those that kept their bonds, with all conformers and the intact ones."""
+    conformers = extractor.extract_state_results(session, molecule, state)
+    broken = results.connectivity_by_task(session, [c.opt_task_id for c in conformers])
+    intact = [c for c in conformers if not connectivity.breaks(broken.get(c.opt_task_id))]
+    return extractor.pick_reported_conformer(intact), conformers, intact
+
+
 def s0_star(
     session: Session, molecule: Molecule, s0: MoleculeState,
 ) -> tuple[Optional[ComputationTask], Optional[MoleculeGeometry], Optional[str]]:
     """S0's lowest intact conformer (S0*): its optimisation and geometry, or why there is none."""
-    conformers = extractor.extract_state_results(session, molecule, s0)
-    broken = results.connectivity_by_task(session, [c.opt_task_id for c in conformers])
-    intact = [c for c in conformers if not connectivity.breaks(broken.get(c.opt_task_id))]
-    pick = extractor.pick_reported_conformer(intact)
+    pick, conformers, intact = reported_intact(session, molecule, s0)
     opt = session.get(ComputationTask, pick.opt_task_id) \
         if pick is not None and pick.e_singlepoint is not None else None
     geometry = session.get(MoleculeGeometry, opt.output_geometry_id) \
