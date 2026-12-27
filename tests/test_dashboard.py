@@ -433,6 +433,29 @@ def _functions(*names: str) -> str:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("versions, value, label", [
+    (["7.0"], "7.0", None),
+    (["6.1", "7.0"], "", "each molecule's own (6.1, 7.0)"),
+    (["5.2"], "5.2", "5.2"),
+])
+def test_extend_shows_the_molecules_orca_version_not_the_default(versions, value, label):
+    # The select starts on the submit default 7.0; a mixed project must not show it.
+    script = ("var sel = {value: '7.0', options: [{value: '6.1'}, {value: '7.0'}],"
+              + " appendChild: function (o) { o.parentNode = this; this.options.push(o); },"
+              + " removeChild: function (o) { this.options.splice(this.options.indexOf(o), 1); }};\n"
+              + "var document = {getElementById: function () { return sel; },"
+              + " createElement: function () { return {}; }};\n"
+              + "var extendVersionOption = null;\n"
+              + _functions("selectExtendVersion", "dropExtendVersionOption")
+              + f"\nselectExtendVersion({json.dumps(versions)});\n"
+              + "var shown = sel.value, added = extendVersionOption && extendVersionOption.textContent;\n"
+              + "dropExtendVersionOption();\n"
+              + "process.stdout.write(JSON.stringify([shown, added || null, sel.options.length]));\n")
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [value, label, 2]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("with_exports", [False, True])
 def test_the_project_wipe_preview_lists_exports_only_when_ticked(with_exports):
     preview = {"rows": {"molecules": 2}, "files": {
@@ -2226,7 +2249,7 @@ _EXTEND_FORM = """
         field('smiles', 'textarea', ''), field('project', 'text', 'mine'), field('skipConfsearch', 'checkbox', 'on'),
         select('headerConfsearch', ['id:5'], 'id:5'), select('headerOptimization', ['id:7', 'id:8'], 'id:8'),
         select('headerSinglepoint', ['id:3'], 'id:3'), field('imagFreqTolerance', 'number', '0'),
-        field('requestUvvis', 'checkbox', 'on')];
+        field('requestUvvis', 'checkbox', 'on'), select('orcaVersion', ['6.1', '7.0'], '7.0')];
 """
 
 
@@ -2277,6 +2300,7 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
         replies['/api/projects/nho%3Ap/extend-info'] = { status: 200, body: INFO };
         await enterExtendMode('nho/p');
         out.extending = snap();
+        out.orca = [$('orcaVersion').value, !!$('orcaVersion').disabled];
         out.labels = slots.map(function (id) { return $(id).options.map(function (o) { return o.textContent; }); });
         out.note = $('extendHeaders').textContent;
         // A header reload while extending keeps the project's headers.
@@ -2289,7 +2313,9 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
         out.body = sent['/api/projects/nho%3Ap/extend'];
         exitExtendMode();
         out.after = snap();
+        out.orcaAfter = [$('orcaVersion').value, !!$('orcaVersion').disabled, $('orcaVersion').options.length];
     """.replace("FORM", _EXTEND_FORM).replace("INFO", json.dumps(info)), _extend_code())
+    assert out["orca"] == ["6.1", True] and out["orcaAfter"] == ["7.0", False, 2]
     assert out["before"] == {"values": ["id:5", "id:8", "id:3"], "options": [1, 2, 1],
                              "locked": [False] * 4, "tolerance": "0", "uvvisNote": ""}
     shown = {"values": ["", "id:7", "id:9"], "options": [2, 2, 2], "locked": [True] * 4,
