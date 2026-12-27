@@ -1,4 +1,4 @@
-"""TOML-based configuration with sensible defaults.
+"""TOML-based configuration; config/default.toml lists every key at these dataclass defaults.
 
 The storage layout is anchored on a single ``data_path``::
 
@@ -57,11 +57,9 @@ class StorageConfig:
 class StageConfig:
     time_limit: str = "1-00:00:00"
     default_nprocs: int = 16
-    # Per-core memory (%maxcore, MB) for a job whose header does not specify
-    # one. 1 GB/core is the house default; headers that need more (large
-    # basis singlepoints) set their own %maxcore. Memory is only raised above
-    # this on an *explicit* memory failure.
+    # %maxcore (MB) of a job whose header sets none; raised only on a memory failure.
     default_mem_per_core: int = 1000
+    # Read from [pipeline.optimization] only: the MaxIter and imaginary-mode retries.
     max_iter: int = 1000
     displacement: float = 0.1
 
@@ -70,24 +68,11 @@ class StageConfig:
 class RetryConfig:
     increased_time_limit: str = "4-00:00:00"
     increased_nprocs: int = 24
-    # Per-core memory (%maxcore, MB) an escalated retry targets -- but ONLY
-    # for an explicit memory failure (SLURM OUT_OF_MEMORY or an ORCA
-    # out-of-memory message), and clamped to MAX_MAXCORE_MB (2500). A job
-    # already at or above it gets 1.5x its own instead, on the job's own cores
-    # and time. A retry for any other failure (timeout, SCF, convergence) gets
-    # more cores and time but keeps the job's own %maxcore. No retry lowers
-    # cores or %maxcore.
+    # %maxcore (MB) a memory-failure retry targets, clamped to MAX_MAXCORE_MB (2500);
+    # a job already as high gets 1.5x its own. Other retries keep the job's %maxcore.
     increased_mem_per_core: int = 2500
-    # Ceiling on the SLURM --mem of an escalated job, in MB. 0 means the
-    # built-in MAX_JOB_MEM_MB (400 GB).
-    #
-    # SET THIS to the memory of the largest node in your partition. If a job's
-    # allocation exceeds it the *rank count* is reduced to fit (never below the
-    # job's own), never the per-rank %maxcore (lowering that would starve a job
-    # that died needing more memory per rank). It also bounds an OOM retry's
-    # %maxcore rise on the job's own rank count, never below the job's own
-    # %maxcore. Defaults to 0 so that enabling it is a deliberate choice made
-    # against real hardware.
+    # Ceiling on an escalated job's --mem (MB); 0 = MAX_JOB_MEM_MB (400 GB). Set it to
+    # the largest node's memory: above it the rank count shrinks, never %maxcore.
     max_mem_per_job_mb: int = 0
 
 
@@ -405,18 +390,7 @@ _INT_SETTINGS = {"port", "loop_interval_seconds"}
 
 
 def _apply_env_overrides(data: dict[str, Any]) -> None:
-    """Override config values from environment variables.
-
-    Supported env vars:
-        AUTODFT_DB_URL        -> database.url
-        AUTODFT_DATA_PATH     -> storage.data_path
-        AUTODFT_COMP_DATA     -> storage.comp_data_path
-        AUTODFT_EXPORT_DATA   -> storage.export_data_path
-        AUTODFT_PARTITION     -> slurm.partition
-        AUTODFT_API_PORT      -> api.port
-        AUTODFT_LOOP_INTERVAL -> pipeline.loop_interval_seconds
-        AUTODFT_SESSION_SECRET-> security.session_secret
-    """
+    """Override config values from the AUTODFT_* environment variables in ``env_map``."""
     import os
 
     env_map = [

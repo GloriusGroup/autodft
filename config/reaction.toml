@@ -8,6 +8,9 @@
 # Submit work with:
 #   autodft submit       --config config/reaction.toml ...
 #
+# Keys not set here take config/default.toml, which lists every key with its
+# default; README.md "Configure" has the reference table.
+#
 # Any setting can also be overridden via environment variables, e.g.
 #   AUTODFT_DATA_PATH=/mnt/share/dft_calculations/autodft_data
 #   AUTODFT_PARTITION=CPU
