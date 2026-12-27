@@ -168,19 +168,10 @@ def _uks_t1(session: Session, opt: Optional[ComputationTask]) -> Optional[float]
 def _rate(ctx: _Rates, rate: str, tasks: Optional[list[ComputationTask]],
           states: tuple[str, str]) -> tuple[dict, list[str]]:
     """One rate and its flags from its tasks: one, or one per part (``esd_inputs.parts``) combined in order."""
-    name, session, inputs = NAMES[rate], ctx.session, ctx.inputs
+    name, session = NAMES[rate], ctx.session
     flags: list[str] = []
     if not tasks:
-        for state in states:
-            if photophysics.input_status(inputs[state]) == "failed":
-                return {"status": "blocked", "reason": _blocker(session, state, inputs[state])}, flags
-        for state in states:
-            broken = results.broken_bonds(session, inputs[state][0])
-            if broken:
-                label = "S0*" if state == "S0" else state
-                return {"status": "blocked", "reason": f"{label} geometry {broken} "
-                        f"(optimisation task {inputs[state][0].id}); no rates on a broken geometry"}, flags
-        return {"status": "waiting"}, flags
+        return _not_started(session, ctx.inputs, states), flags
     # An HT rate's FC tail with diagnostics only never costs the rate, as in one input.
     lost = [t for t in tasks if t.status == TaskStatus.failed and _diagnostics_only(t)]
     for t in lost:
@@ -202,7 +193,26 @@ def _rate(ctx: _Rates, rate: str, tasks: Optional[list[ComputationTask]],
         if not found:
             return {"status": "unavailable"}, flags
         parts.append((json.loads(task.inputs_json or "{}").get("computed", {}), found))
+    return _combine(ctx, rate, parts, flags), flags
 
+
+def _not_started(session: Session, inputs: dict, states: tuple[str, str]) -> dict:
+    """A rate with no task yet: blocked by a failed input or a broken geometry, else waiting."""
+    for state in states:
+        if photophysics.input_status(inputs[state]) == "failed":
+            return {"status": "blocked", "reason": _blocker(session, state, inputs[state])}
+    for state in states:
+        broken = results.broken_bonds(session, inputs[state][0])
+        if broken:
+            label = "S0*" if state == "S0" else state
+            return {"status": "blocked", "reason": f"{label} geometry {broken} "
+                    f"(optimisation task {inputs[state][0].id}); no rates on a broken geometry"}
+    return {"status": "waiting"}
+
+
+def _combine(ctx: _Rates, rate: str, parts: list[tuple[dict, list]], flags: list[str]) -> dict:
+    """The rate entry from each part's (computed plan, ORCA rates); flags are appended to *flags*."""
+    name = NAMES[rate]
     pairs, checks, incomplete, n_jobs = [], [], [], 0
     for k, (computed, found) in enumerate(parts, 1):
         part_pairs, by_job, missing = _part_pairs(name, computed, found, flags)
@@ -263,7 +273,7 @@ def _rate(ctx: _Rates, rate: str, tasks: Optional[list[ComputationTask]],
         entry["diagnostics"] = checks
     if ctx.detail:
         entry["jobs"] = rows
-    return entry, flags
+    return entry
 
 
 def _diagnostics_only(task: ComputationTask) -> bool:
