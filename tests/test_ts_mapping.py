@@ -86,13 +86,47 @@ def test_sn2_two_to_two():
     assert sorted(found.mapping[2:5]) == [2, 3, 4]
 
 
-def test_h_transfer_between_carbons_breaks_and_forms_one_c_h():
-    methane = "5\n\nC 0 0 0\nH 0.63 0.63 0.63\nH -0.63 -0.63 0.63\nH -0.63 0.63 -0.63\nH 0.63 -0.63 -0.63\n"
-    methyl = "4\n\nC 4 0 0\nH 5.08 0 0\nH 3.46 0.94 0\nH 3.46 -0.94 0\n"
-    found = mapping.map_reaction([methane, methyl], [methyl, methane])
-    assert len(found.formed) == len(found.broken) == 1
+METHANE = "5\n\nC 0 0 0\nH 0.63 0.63 0.63\nH -0.63 -0.63 0.63\nH -0.63 0.63 -0.63\nH 0.63 -0.63 -0.63\n"
+METHYL = "4\n\nC 4 0 0\nH 5.08 0 0\nH 3.46 0.94 0\nH 3.46 -0.94 0\n"
+
+
+def test_identical_sides_ask_for_a_mapped_smiles():
+    with pytest.raises(MappingError, match="same bonds.*mapped SMILES"):
+        mapping.map_reaction([METHANE, METHYL], [METHYL, METHANE])
+    with pytest.raises(MappingError, match="same bonds"):
+        _map(["vinyl_alcohol"], ["vinyl_alcohol"])
+
+
+def test_degenerate_h_transfer_by_mapped_smiles():
+    text = ("[C:1]([H:2])([H:3])([H:4])[H:5].[C:6]([H:7])([H:8])[H:9]>>"
+            "[C:1]([H:2])([H:3])[H:4].[C:6]([H:5])([H:7])([H:8])[H:9]")
+    found = mapping.map_reaction([METHANE, METHYL], [METHYL, METHANE], text)
     (c, h), = found.broken
     assert (c, found.formed) == (0, [(h, 5)])
+
+
+def test_h_transfer_between_different_carbons_is_found():
+    ethane = ("8\n\nC 0 0 0\nC 1.53 0 0\nH -0.39 1.03 0\nH -0.39 -0.51 0.89\nH -0.39 -0.51 -0.89\n"
+              "H 1.92 -1.03 0\nH 1.92 0.51 0.89\nH 1.92 0.51 -0.89\n")
+    ethyl = ("7\n\nC 0 0 0\nC 1.49 0 0\nH -0.39 1.03 0\nH -0.39 -0.51 0.89\nH -0.39 -0.51 -0.89\n"
+             "H 2.03 -0.94 0\nH 2.03 0.94 0\n")
+    found = mapping.map_reaction([ethane, METHYL], [ethyl, METHANE])
+    assert len(found.formed) == len(found.broken) == 1
+    assert found.formed[0][1] == 8 and found.broken[0][0] in (0, 1)
+
+
+def test_match_cap_is_reported(monkeypatch):
+    assert not _map(["butadiene", "ethylene"], ["cyclohexene"]).truncated
+    monkeypatch.setattr(mapping, "MAX_MATCHES", 4)
+    found = _map(["butadiene", "ethylene"], ["cyclohexene"])
+    assert found.truncated and found.n_matches == 8
+
+
+def test_override_time_limit_does_not_ask_for_a_mapped_smiles(monkeypatch):
+    monkeypatch.setattr(mapping, "TIME_LIMIT_S", 0)
+    with pytest.raises(MappingError, match="mapped SMILES took more than") as err:
+        _map(["hcn"], ["hnc"], "[H:3][C:1]#[N:2]>>[C-:1]#[N+:2][H:3]")
+    assert "give a mapped SMILES" not in str(err.value)
 
 
 def test_mapped_smiles_without_a_bond_change_is_refused():

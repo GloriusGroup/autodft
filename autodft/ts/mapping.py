@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import logging
 import math
 import time
 from collections import Counter
@@ -19,6 +20,8 @@ MAX_MATCHES = 1000
 TIME_LIMIT_S = 10
 _ASK = "give a mapped SMILES"
 
+logger = logging.getLogger(__name__)
+
 
 class MappingError(ValueError):
     """A reaction that cannot be mapped, with the reason."""
@@ -30,6 +33,7 @@ class MappingResult(NamedTuple):
     broken: list
     n_matches: int
     n_rearrangements: int
+    truncated: bool = False  # some isomorphisms past MAX_MATCHES were not scored
 
 
 class Side(NamedTuple):
@@ -206,19 +210,21 @@ def _score(reactant: Side, product: Side, m: list) -> float:
     return sum(rmsd_aligned(reactant.xyz[rs], product.xyz[[m[r] for r in rs]]) for rs in parts.values())
 
 
-def _best(reactant: Side, product: Side, candidates: Iterable[tuple], deadline: float) -> Optional[MappingResult]:
+def _best(reactant: Side, product: Side, candidates: Iterable[tuple], deadline: float,
+          too_slow: str) -> Optional[MappingResult]:
     """The isomorphism of lowest RMSD over every rearrangement in *candidates*."""
     zr, er = _z(reactant.graph), _edges(reactant.graph)
-    best, n_matches, n_rearr = None, 0, 0
+    best, n_matches, n_rearr, truncated = None, 0, 0, False
     for formed, broken in candidates:
         edited = _graph_mol(zr, (er | set(formed)) - set(broken))
         matches = edited.GetSubstructMatches(product.graph, uniquify=False, maxMatches=MAX_MATCHES)
         if not matches:
             continue
         n_rearr += 1
+        truncated |= len(matches) >= MAX_MATCHES
         for match in matches:
             if time.perf_counter() > deadline:
-                raise MappingError(f"ambiguous: no answer within {TIME_LIMIT_S} s; {_ASK}")
+                raise MappingError(too_slow)
             m = [0] * len(zr)
             for p, r in enumerate(match):
                 m[r] = p
@@ -229,7 +235,9 @@ def _best(reactant: Side, product: Side, candidates: Iterable[tuple], deadline: 
     if best is None:
         return None
     (_, m), formed, broken = best
-    return MappingResult(m, formed, broken, n_matches, n_rearr)
+    if truncated:
+        logger.warning("mapping scored only the first %d isomorphisms of a rearrangement", MAX_MATCHES)
+    return MappingResult(m, formed, broken, n_matches, n_rearr, truncated)
 
 
 def _check_atoms(reactant: Side, product: Side) -> None:
@@ -238,6 +246,10 @@ def _check_atoms(reactant: Side, product: Side) -> None:
         raise MappingError("reactants and products do not contain the same atoms")
     if species.has_metal(zr):
         raise MappingError("reactions with a metal are not supported: bonds to metals are not perceived")
+
+
+def _isomorphic(a, b) -> bool:
+    return a.GetNumBonds() == b.GetNumBonds() and a.HasSubstructMatch(b)
 
 
 def map_reaction(reactants: list, products: list, mapped_smiles: Optional[str] = None) -> MappingResult:
@@ -250,9 +262,13 @@ def map_reaction(reactants: list, products: list, mapped_smiles: Optional[str] =
     min_form, min_break = bond_changes(reactant, product)
     nf, nb = sum(min_form.values()), sum(min_break.values())
     _limit(nf, nb)
+    if not (nf or nb) and _isomorphic(reactant.graph, product.graph):
+        raise MappingError(f"reactants and products have the same bonds: for a transfer between equivalent atoms "
+                           f"{_ASK}")
+    too_slow = f"ambiguous: no answer within {TIME_LIMIT_S} s; {_ASK}"
     # the fewest changes first, at least one; then bonds of one element pair broken and re-formed
     for exchange in range(0 if nf or nb else 1, MAX_BONDS - max(nf, nb) + 1):
-        found = _best(reactant, product, rearrangements(reactant, product, deadline, exchange), deadline)
+        found = _best(reactant, product, rearrangements(reactant, product, deadline, exchange), deadline, too_slow)
         if found is not None:
             return found
     raise MappingError(f"no mapping with at most {MAX_BONDS} formed and {MAX_BONDS} broken bonds; {_ASK}")
@@ -324,11 +340,16 @@ def from_mapped_smiles(text: str, reactant: Side, product: Side) -> MappingResul
     _limit(len(after - before), len(before - after))
     deadline = time.perf_counter() + TIME_LIMIT_S
     seen = set()
-    for match in reactant.graph.GetSubstructMatches(rgraph, uniquify=False, maxMatches=MAX_MATCHES):
+    matches = reactant.graph.GetSubstructMatches(rgraph, uniquify=False, maxMatches=MAX_MATCHES)
+    for match in matches:
         at = {k: match[i] for k, i in rnum.items()}
         seen.add((tuple(sorted(_bond(*(at[k] for k in e)) for e in after - before)),
                   tuple(sorted(_bond(*(at[k] for k in e)) for e in before - after))))
-    found = _best(reactant, product, sorted(seen), deadline)
+    found = _best(reactant, product, sorted(seen), deadline,
+                  f"the mapped SMILES took more than {TIME_LIMIT_S} s to apply: the species are too symmetric")
     if found is None:
         raise MappingError("the mapped SMILES does not turn the reactant species into the product species")
+    if len(matches) >= MAX_MATCHES and not found.truncated:
+        logger.warning("mapped SMILES applied through only the first %d reactant isomorphisms", MAX_MATCHES)
+        found = found._replace(truncated=True)
     return found
