@@ -143,7 +143,7 @@ def place(a: str, b: str, active_a: Sequence[int], active_b: Sequence[int], dist
     """A then B in one block: B's active atoms *distance* from A's along A's outward direction, facing A.
 
     B is turned about that axis to bring the (A atom, B atom) *pairs* closest to *distance*, then to the
-    widest contact.
+    widest contact, among the turns without a contact below _CLASH.
     """
     sa, xa, _ = _read(a)
     sb, xb, _ = _read(b)
@@ -154,13 +154,15 @@ def place(a: str, b: str, active_a: Sequence[int], active_b: Sequence[int], dist
     for k in range(_SPINS):
         x = faced @ _about(ua, 2 * math.pi * k / _SPINS).T + pa + distance * ua
         contact = float(np.linalg.norm(xa[:, None] - x[None], axis=-1).min())
+        if contact < _CLASH:
+            continue
         miss = sum((float(np.linalg.norm(xa[i] - x[j])) - distance) ** 2 for i, j in pairs)
         key = (round(miss, 6), -round(contact, 6))
         if best is None or key < best[0]:
-            best = (key, contact, x)
-    if best[1] < _CLASH:
+            best = (key, x)
+    if best is None:
         raise EndpointError(f"the two reactants cannot be placed without a contact below {_CLASH} Å")
-    return _block(sa + sb, np.vstack([xa, best[2]]), comment)
+    return _block(sa + sb, np.vstack([xa, best[1]]), comment)
 
 
 def _settle_h(px: np.ndarray, rx: np.ndarray, symbols: list, kept: set, fixed: set) -> np.ndarray:

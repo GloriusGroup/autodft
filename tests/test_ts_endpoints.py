@@ -233,6 +233,17 @@ def test_reactant_complex_pulls_only_bonds_between_the_reactants():
     assert [c[1:3] for c in ends.pc_constraints] == [(0, 5), (2, 3), (0, 1)]
 
 
+def test_a_clashing_turn_never_beats_a_clear_one():
+    a = "4\n\nC 0 0 0\nH 1 0 -0.4\nH -0.5 0.87 -0.4\nH -0.5 -0.87 -0.4\n"
+    water = "3\n\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n"
+    free = _coords(endpoints.place(a, water, [0], [0], 3.0, [(0, 0), (1, 1)]))
+    # an atom of A exactly where the best turn puts B's H1
+    x, y, z = free[5]
+    blocked = a.replace("4\n", "5\n", 1) + f"Ar {x} {y} {z}\n"
+    out = endpoints.place(blocked, water, [0], [0], 3.0, [(0, 0), (1, 1)])
+    assert endpoints.min_contact(out, [0] * 5 + [1] * 3) >= 0.8
+
+
 def test_placement_that_cannot_avoid_a_clash_is_refused():
     # an H sits 0.1 A from the approach point on either face of the planar C
     a = "7\n\nC 0 0 0\nH 1 0 0\nH -0.5 0.87 0\nH -0.5 -0.87 0\nH 0 0 2.9\nH 0 0 -2.9\nH 0 0.3 3.1\n"
