@@ -10,12 +10,14 @@ from sqlmodel import select
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine.state_machine import (
+    _build_job,
     _create_job_for_task,
     _followups_were_expected,
     start_followup_tasks,
 )
 from autodft.models import (
     ComputationHeader,
+    ComputationJob,
     ComputationTask,
     MoleculeGeometry,
     MoleculeState,
@@ -182,7 +184,7 @@ class TestJobInput:
         reference = render_orca_input(SP, 0, 1)
         assert text == reference
 
-    def test_a_header_conflict_fails_the_job(self, session, tmp_path):
+    def test_a_header_conflict_fails_the_task(self, session, tmp_path):
         state, opt = _s0_with_opt(session, {categories.UVVIS: True})
         header = session.get(ComputationHeader, state.singlepoint_header_id)
         header.header_text = "!B3LYP\n%TDDFT nroots 5 end\n"
@@ -195,5 +197,6 @@ class TestJobInput:
         )
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
-        assert job.success is False and "%tddft" in job.fail_reason
+        assert not _build_job(session, task, 1, Settings(), OrcaParser())
+        job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
+        assert job.success is False and "%tddft" in job.fail_reason and task.status == TaskStatus.failed

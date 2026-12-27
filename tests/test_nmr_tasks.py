@@ -7,7 +7,7 @@ import pytest
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine.state_machine import (
-    _category_followups,
+    category_followups,
     _create_job_for_task,
     _followups_were_expected,
     start_followup_tasks,
@@ -101,11 +101,11 @@ class TestMethod:
 class TestCategoryFollowups:
     def test_uvvis_before_nmr(self):
         meta = {categories.UVVIS: True, categories.NMR: True}
-        assert _category_followups("S0", meta) == [TaskType.singlepoint_uvvis, TaskType.singlepoint_nmr]
+        assert category_followups("S0", meta) == [TaskType.singlepoint_uvvis, TaskType.singlepoint_nmr]
 
     def test_only_on_s0(self):
         meta = {categories.UVVIS: True, categories.NMR: True}
-        assert _category_followups("T1", meta) == []
+        assert category_followups("T1", meta) == []
 
 
 class TestFollowup:

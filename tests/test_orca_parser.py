@@ -413,3 +413,50 @@ class TestNoSpuriousLogging:
         assert result.success is True
         assert result.checks["Imaginary Frequencies"] is True
         assert result.free_energy_correction == pytest.approx(0.042567)
+
+
+class TestEnsembleTableEnds:
+    """The GOAT table ends at its first non-row line; later 5-token lines are no conformers."""
+
+    def test_a_later_five_token_line_is_not_a_conformer(self):
+        goat = (Path(__file__).parent / "fixtures" / "orca" / "goat_final_ensemble.out").read_text()
+        trailing = goat + "\n 7     -1.000     1      99.00     100.00\n"
+        assert OrcaParser._parse_ensemble_table(trailing) == OrcaParser._parse_ensemble_table(goat)
+        assert len(OrcaParser._parse_ensemble_table(goat)) == 7
+
+
+class TestCopyBack:
+    """submit.cmd marks a failed copy out of scratch; the job fails on that alone."""
+
+    def test_marker_in_output_fails_as_copy_back(self, tmp_path: Path):
+        from autodft.qm.orca.parser import COPY_BACK, COPY_BACK_MARKER
+
+        partial = "Some initial output...\n"
+        (tmp_path / "output.out").write_text(f"{partial}\n{COPY_BACK_MARKER} results kept in /tmp/x on n1\n")
+        result = OrcaParser().check_output(tmp_path, "optimization")
+        assert result.success is False and result.checks == {COPY_BACK: False}
+
+    def test_marker_in_slurm_err_fails_as_copy_back(self, tmp_path: Path):
+        from autodft.qm.orca.parser import COPY_BACK, COPY_BACK_MARKER
+
+        (tmp_path / "output.out").write_text("Some initial output...\n")
+        (tmp_path / "slurm-1.err").write_text(f"{COPY_BACK_MARKER} results kept in /tmp/x on n1\n")
+        assert OrcaParser().check_output(tmp_path, "singlepoint").checks == {COPY_BACK: False}
+
+
+class TestFailedChecks:
+    def test_round_trip_and_free_text(self):
+        from autodft.qm.orca.parser import failed_checks, format_checks
+
+        assert format_checks(["Termination", "OUT_OF_MEMORY"]) == "['Termination', 'OUT_OF_MEMORY']"
+        assert failed_checks("['Termination', 'OUT_OF_MEMORY']") == {"Termination", "OUT_OF_MEMORY"}
+        assert failed_checks("unsatisfiable: PartitionConfig") == {"unsatisfiable: PartitionConfig"}
+        assert failed_checks("[broken") == {"[broken"}
+        assert failed_checks(None) == frozenset() and failed_checks("") == frozenset()
+
+
+def test_missing_output_logs_no_error(tmp_path: Path, caplog):
+    with caplog.at_level(logging.WARNING):
+        result = OrcaParser().check_output(tmp_path, "singlepoint")
+    assert result.success is False and result.checks["Termination"] is False
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []

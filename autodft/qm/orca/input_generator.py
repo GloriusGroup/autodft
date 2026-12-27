@@ -10,10 +10,11 @@ from typing import Optional
 
 from jinja2 import Environment, FileSystemLoader
 
+from autodft.qm.orca.resources import slurm_mem
+
 __all__ = [
     "render_orca_input",
     "render_submit_script",
-    "write_xyz_file",
 ]
 
 logger = logging.getLogger(__name__)
@@ -80,9 +81,7 @@ def render_submit_script(
         job_path: The job directory the script runs in.
         job_name: SLURM job name (``--job-name``).
         nprocs: Number of tasks / cores (``--ntasks-per-node``).
-        mem_per_core: Memory per core in MB. Total memory is computed as
-                      ``nprocs * (mem_per_core + 50)`` to leave a small
-                      buffer for ORCA overhead.
+        mem_per_core: Memory per core in MB; ``--mem`` is :func:`resources.slurm_mem` of it.
         time_limit: Wall-time string, e.g. ``"2-00:00:00"``.
         partition: SLURM partition name.
         nice: Optional SLURM nice value (skipped when 0).
@@ -109,7 +108,7 @@ def render_submit_script(
         stall_minutes: Stall watchdog threshold; 0 runs ORCA in the foreground.
         sync_minutes: Copy output.out back this often while the watchdog runs.
     """
-    total_mem = nprocs * (mem_per_core + 50)
+    total_mem = slurm_mem(nprocs, mem_per_core)
 
     env = _get_jinja_env()
     template = env.get_template("submit.cmd.j2")
@@ -137,28 +136,3 @@ def render_submit_script(
         stall_minutes=stall_minutes,
         sync_minutes=sync_minutes,
     )
-
-
-# ------------------------------------------------------------------
-# XYZ file
-# ------------------------------------------------------------------
-
-
-def write_xyz_file(job_path: Path, xyz_data: str) -> Path:
-    """Write ``input.xyz`` into *job_path*.
-
-    Args:
-        job_path: Target directory.
-        xyz_data: Full XYZ-format string (including the atom-count and
-                  comment lines).
-
-    Returns:
-        Path to the written ``input.xyz``.
-    """
-    job_path = Path(job_path)
-    job_path.mkdir(parents=True, exist_ok=True)
-
-    xyz_path = job_path / "input.xyz"
-    xyz_path.write_text(xyz_data, encoding="utf-8")
-    logger.debug("Wrote XYZ file: %s", xyz_path)
-    return xyz_path

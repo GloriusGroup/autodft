@@ -18,7 +18,7 @@ from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
     TaskStatus, TaskType,
 )
-from autodft.qm.orca.parser import DENSITY_CUBES, OrcaParser
+from autodft.qm.orca.parser import DENSITY_CUBES, NBO_RESULTS, OrcaParser
 from autodft.qm.orca.retry import FailureInfo, build_strategies
 from autodft.qm.orca.spectra_parser import (
     AtomCharge, parse_hirshfeld, parse_polarizability, parse_quadrupole, parse_s2, parse_stability,
@@ -29,6 +29,13 @@ FIXTURES = Path(__file__).parent / "fixtures" / "orca"
 CLOSED = (FIXTURES / "reactivity_relaxed_closed.out").read_text()
 OPEN = (FIXTURES / "reactivity_vert_open.out").read_text()
 PLAIN = "FINAL SINGLE POINT ENERGY     -230.5\n****ORCA TERMINATED NORMALLY****\n"
+
+
+def _nbo_out_of_memory(output: str) -> str:
+    """*output* with NBO's body replaced by an out-of-memory line; it still says it completed."""
+    start = output.index("Now starting NBO")
+    end = output.index("NBO analysis completed")
+    return output[:start] + "Now starting NBO....\n Insufficient memory: need 900000000 words\n" + output[end:]
 
 
 class TestHirshfeld:
@@ -190,10 +197,30 @@ class TestCheck:
         assert result.success, result.checks
 
     def test_missing_nbo_fails(self, tmp_path):
-        output = CLOSED.replace("NBO analysis completed", "NBO analysis aborted")
+        output = _nbo_out_of_memory(CLOSED)
+        assert "NBO analysis completed" in output
         result = OrcaParser().check_output(_job_dir(tmp_path / "j", output), "singlepoint_reactivity")
         assert not result.success
-        assert [k for k, v in result.checks.items() if not v] == ["Reactivity: NBO missing"]
+        assert [k for k, v in result.checks.items() if not v] == [NBO_RESULTS]
+
+    def test_missing_wiberg_fails_when_bndidx_is_asked_for(self, tmp_path):
+        output = CLOSED.replace("Wiberg bond index matrix in the NAO basis:", "Something else:")
+        path = _job_dir(tmp_path / "j", output)
+        assert OrcaParser().check_output(path, "singlepoint_reactivity").success
+        (path / "input.inp").write_text(
+            '!B3LYP def2-SVP Hirshfeld NBO\n%nbo\n  NBOKEYLIST = "$NBO BNDIDX ARCHIVE $END"\nend\n'
+            "*xyzfile 0 1 input.xyz\n"
+        )
+        result = OrcaParser().check_output(path, "singlepoint_reactivity")
+        assert [k for k, v in result.checks.items() if not v] == [NBO_RESULTS]
+
+    @pytest.mark.parametrize("check_type", ["singlepoint", "singlepoint_densities", "singlepoint_vert_ox"])
+    def test_nbo_category_singlepoint_is_checked(self, tmp_path, check_type):
+        path = _job_dir(tmp_path / "j", _nbo_out_of_memory(CLOSED))
+        result = OrcaParser().check_output(path, check_type)
+        assert not result.success and result.checks[NBO_RESULTS] is False
+        (path / "output.out").write_text(CLOSED)
+        assert OrcaParser().check_output(path, check_type).checks[NBO_RESULTS] is True
 
     def test_missing_polarizability_fails(self, tmp_path):
         output = CLOSED.replace("Isotropic polarizability", "Isotropic something")
@@ -201,8 +228,14 @@ class TestCheck:
         assert [k for k, v in result.checks.items() if not v] == ["Reactivity: Polarizability missing"]
 
     def test_plain_singlepoint_is_not_checked(self, tmp_path):
-        result = OrcaParser().check_output(_job_dir(tmp_path / "j", PLAIN), "singlepoint")
-        assert result.success and not any(k.startswith("Reactivity") for k in result.checks)
+        path = _job_dir(tmp_path / "j", PLAIN)
+        (path / "input.inp").write_text("!B3LYP def2-SVP\n*xyzfile 0 1 input.xyz\n")
+        result = OrcaParser().check_output(path, "singlepoint")
+        assert result.success and not any(k.startswith("Reactivity") or k == NBO_RESULTS for k in result.checks)
+
+    def test_optimization_with_nbo_in_its_header_is_not_checked(self, tmp_path):
+        result = OrcaParser().check_output(_job_dir(tmp_path / "j", PLAIN), "optimization")
+        assert NBO_RESULTS not in result.checks
 
     def test_densities_cubes_are_checked_too(self, tmp_path):
         path = _job_dir(tmp_path / "j")
@@ -215,11 +248,11 @@ class TestCheck:
         (path / "ElDens.cube").write_text("cube\n")
         assert OrcaParser().check_output(path, "singlepoint_reactivity").success
 
-    def test_no_retry_strategy_escalates(self, tmp_path):
-        path = _job_dir(tmp_path / "j")
-        failure = FailureInfo(fail_reason="['Reactivity: NBO missing']", previous_job_path=str(path), attempt=2)
-        for strategy in build_strategies(Settings()):
-            assert not strategy.applies(failure, "singlepoint_vert_ox"), type(strategy).__name__
+    def test_only_nbo_memory_is_raised(self, tmp_path):
+        path = _job_dir(tmp_path / "j", _nbo_out_of_memory(CLOSED))
+        failure = FailureInfo(fail_reason=str([NBO_RESULTS]), previous_job_path=str(path), attempt=2)
+        applied = [type(s).__name__ for s in build_strategies(Settings()) if s.applies(failure, "singlepoint_vert_ox")]
+        assert applied == ["IncreaseNBOMemory"]
 
 
 def _task(session, metadata, task_type=TaskType.singlepoint) -> ComputationTask:
@@ -265,7 +298,7 @@ def test_check_type_leaves_other_tasks(session):
 
 def test_failure_uses_the_normal_retry_budget(session, tmp_path):
     task = _task(session, ON, TaskType.singlepoint_vert_ox)
-    output = OPEN.replace("NBO analysis completed", "NBO analysis aborted")
+    output = _nbo_out_of_memory(OPEN)
     for attempt in (1, 2, 3):
         job = ComputationJob(
             task_id=task.id, attempt=attempt, job_path=str(_job_dir(tmp_path / f"job_{attempt}", output)),
@@ -274,7 +307,7 @@ def test_failure_uses_the_normal_retry_budget(session, tmp_path):
         session.add(job)
         session.commit()
         process_finished_jobs(session, OrcaParser())
-        assert job.success is False and job.fail_reason == "['Reactivity: NBO missing']"
+        assert job.success is False and job.fail_reason == str([NBO_RESULTS])
     task.task_path = str(tmp_path)
     session.add(task)
     session.commit()

@@ -7,7 +7,6 @@ which is what keeps projects already in flight unaffected.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Optional
 
@@ -197,8 +196,8 @@ def rejection(
 ) -> Optional[str]:
     """Why the requested categories cannot run for this molecule, or None.
 
-    *check* carries the reference's ``multiplicity``; the closed-shell rules of
-    later categories read only that. With *advanced* the optimisations always run Freq.
+    *check* carries the reference's ``multiplicity`` and ``max_atomic_number``.
+    With *advanced* the optimisations always run Freq.
     """
     if metadata.get(ESD_HT) and not metadata.get(ESD):
         return "request_esd_ht only applies together with request_esd."
@@ -222,169 +221,218 @@ def rejection(
         labels = ", ".join(sorted(LABELS[key] for key in wanted))
         return f"{labels} needs the optimisation stage."
 
-    if ESD in wanted:
-        if not metadata.get("request_singlepoint", True):
-            return (
-                "ESD needs the energy singlepoint stage; its energies pick the "
-                "lowest conformer and set the rates."
-            )
-        if advanced is None and not _FREQ_RE.search(header_optimization or ""):
-            return (
-                "ESD needs Freq in the optimisation header; the rates are built "
-                "from the S0, S1 and T1 Hessians."
-            )
-        if _TDDFT_RE.search(header_optimization or ""):
-            return (
-                "ESD adds its own %tddft block to the optimisation header for the "
-                "S1 optimisation; pick an optimisation header without one."
-            )
-        if _NATIVE_B88_RE.search(header_optimization or ""):
-            return (
-                "ESD's S1 optimisation needs TDDFT gradients, which ORCA 6.1 cannot "
-                "compute with a native B88 functional (B3LYP, BLYP, BP86, ...); use "
-                "its LibXC version in the optimisation header, e.g. !LibXC(B3LYP)."
-            )
-        if _NO_TDDFT_GRADIENT_RE.search(header_optimization or ""):
-            return (
-                "ESD's S1 optimisation needs TDDFT gradients, which ORCA 6.1 cannot "
-                "compute with wB97X-D4 / wB97X-D3BJ; use an optimisation header with "
-                "wB97X-D3 for ESD."
-            )
-        if ((check.get("max_atomic_number") or 0) >= ECP_MIN_Z
-                and not _RELATIVISTIC_RE.search(header_singlepoint or "")):
-            return (
-                "ESD needs spin-orbit coupling, which ORCA cannot compute for "
-                "atoms on an effective core potential (def2 puts one on every "
-                "element past Kr, e.g. I). Use a singlepoint header with a "
-                "scalar-relativistic all-electron setup (ZORA/DKH/X2C) instead."
-            )
-        if ((check.get("max_atomic_number") or 0) >= ECP_MIN_Z and metadata.get(ESD_HT)
-                and metadata.get("esd_ht_method") == "opt"
-                and not _RELATIVISTIC_RE.search(header_optimization or "")):
-            return (
-                "Herzberg-Teller at the optimisation level runs spin-orbit coupling on the "
-                "optimisation header, which has no scalar-relativistic all-electron setup "
-                "for the elements past Kr; use esd_ht_method sp."
-            )
-        window = metadata.get("esd_tn_window_ev", OPTIONS[ESD]["esd_tn_window_ev"])
-        if not _number(window) or not 0 <= window <= 1:
-            return "The ESD triplet window must be between 0 and 1 eV (esd_tn_window_ev)."
-        temperature = metadata.get("esd_temperature_k", OPTIONS[ESD]["esd_temperature_k"])
-        if not _number(temperature) or not 0 < temperature <= 1000:
-            return "The ESD temperature must be above 0 and at most 1000 K (esd_temperature_k)."
-        if not isinstance(metadata.get("esd_ic", False), bool):
-            return "esd_ic must be true or false."
-        if metadata.get("esd_ht_scope", OPTIONS[ESD]["esd_ht_scope"]) not in ESD_HT_SCOPES:
-            return f"esd_ht_scope must be one of {', '.join(ESD_HT_SCOPES)}."
-        if metadata.get("esd_ht_method", OPTIONS[ESD]["esd_ht_method"]) not in ESD_HT_METHODS:
-            return f"esd_ht_method must be one of {', '.join(ESD_HT_METHODS)}."
-
-    if UVVIS in wanted:
-        nroots = metadata.get("uvvis_nroots", OPTIONS[UVVIS]["uvvis_nroots"])
-        if (isinstance(nroots, bool) or not isinstance(nroots, int)
-                or not 1 <= nroots <= UVVIS_NROOTS_MAX):
-            return f"UV/Vis needs between 1 and {UVVIS_NROOTS_MAX} excited states (uvvis_nroots)."
-
-    if NMR in wanted:
-        nuclei = metadata.get("nmr_nuclei", OPTIONS[NMR]["nmr_nuclei"])
-        if (not isinstance(nuclei, list) or not nuclei
-                or any(n not in NMR_NUCLEI for n in nuclei)):
-            return (
-                f"NMR nuclei must be a non-empty subset of "
-                f"{', '.join(NMR_NUCLEI)} (nmr_nuclei)."
-            )
-        method = metadata.get("nmr_method", OPTIONS[NMR]["nmr_method"])
-        if method not in NMR_METHODS:
-            return f"The NMR method must be one of {', '.join(NMR_METHODS)} (nmr_method)."
-        if metadata.get("nmr_reference", OPTIONS[NMR]["nmr_reference"]) not in NMR_REFERENCES:
-            return f"The NMR reference must be one of {', '.join(NMR_REFERENCES)} (nmr_reference)."
-        nprocs = metadata.get("nmr_dh_nprocs", OPTIONS[NMR]["nmr_dh_nprocs"])
-        maxcore = metadata.get("nmr_dh_maxcore", OPTIONS[NMR]["nmr_dh_maxcore"])
-        low, high = NMR_DH_MAXCORE_RANGE
-        if method == "dh" and not (_integer(nprocs) and 1 <= nprocs <= NMR_DH_NPROCS_MAX):
-            return f"High-accuracy NMR cores must be an integer from 1 to {NMR_DH_NPROCS_MAX} (nmr_dh_nprocs)."
-        if method == "dh" and not (_integer(maxcore) and low <= maxcore <= high):
-            return f"High-accuracy NMR memory must be {low}-{high} MB per core (nmr_dh_maxcore)."
-        if method == "dh" and nprocs * (maxcore + 50) > NMR_DH_MAX_JOB_MB:
-            return (f"High-accuracy NMR asks for {nprocs} x {maxcore} MB; one job must stay within "
-                    f"{NMR_DH_MAX_JOB_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
-        if method == "dh" and (check.get("max_atomic_number") or 0) > NMR_DH_MAX_Z:
-            return (
-                "High-accuracy NMR runs in the pcSseg-3 basis, which ORCA only "
-                "has for H to Kr; this molecule has an element past Kr "
-                f"(Z = {check.get('max_atomic_number')}). Use the singlepoint method instead."
-            )
-
-    if IR in wanted and advanced is None and not _FREQ_RE.search(header_optimization or ""):
-        return (
-            "IR needs Freq in the optimisation header; its spectrum comes from "
-            "the frequency calculation."
-        )
-
-    if DENSITIES in wanted:
-        if not metadata.get("request_singlepoint", True):
-            return (
-                "Densities needs the energy singlepoint stage; the cube files "
-                "come from that job."
-            )
-        if _DENSITY_CONFLICT[0].search(header_singlepoint or ""):
-            return (
-                f"The singlepoint header already contains {_DENSITY_CONFLICT[1]}. "
-                f"Densities adds its own %plots block; use the tick box instead."
-            )
-        defaults = OPTIONS[DENSITIES]
-        if not (metadata.get("density_eldens", defaults["density_eldens"])
-                or metadata.get("density_spindens", defaults["density_spindens"])):
-            return "Densities needs at least one of density_eldens / density_spindens."
-        grid = metadata.get("density_grid", defaults["density_grid"])
-        if isinstance(grid, bool) or not isinstance(grid, int) or not 10 <= grid <= 300:
-            return "density_grid must be an integer between 10 and 300."
-        eldens_file = metadata.get("density_eldens_file", defaults["density_eldens_file"])
-        spindens_file = metadata.get("density_spindens_file", defaults["density_spindens_file"])
-        if (not isinstance(eldens_file, str) or not isinstance(spindens_file, str)
-                or not _CUBE_NAME_RE.match(eldens_file) or not _CUBE_NAME_RE.match(spindens_file)):
-            return (
-                "density_eldens_file and density_spindens_file must look like "
-                "NAME.cube (letters, digits, _.- only)."
-            )
-        if eldens_file == spindens_file:
-            return "density_eldens_file and density_spindens_file must differ."
-
-    if NBO in wanted:
-        if not metadata.get("request_singlepoint", True):
-            return "NBO needs the energy singlepoint stage; it runs inside that job."
-        for pattern, label in _NBO_CONFLICTS:
-            if pattern.search(header_singlepoint or ""):
-                return (
-                    f"The singlepoint header already contains {label}. NBO adds "
-                    f"its own %nbo block; use the tick box instead."
-                )
-        keywords = metadata.get("nbo_keywords", OPTIONS[NBO]["nbo_keywords"])
-        if not isinstance(keywords, str) or not _NBO_KEYWORDS_RE.match(keywords):
-            return (
-                "nbo_keywords may only contain letters, digits, spaces and "
-                "=_.,+- -- no $, quotes or newlines (nbo_keywords)."
-            )
-
-    if REACTIVITY in wanted:
-        if not metadata.get("request_singlepoint", True):
-            return "Reactivity needs the energy singlepoint stage; it runs inside those jobs."
-        for pattern, label in _REACTIVITY_CONFLICTS:
-            if pattern.search(header_singlepoint or ""):
-                return (
-                    f"The singlepoint header already contains {label}. Reactivity adds "
-                    f"Hirshfeld, %elprop, NBO and stability analysis itself; pick a header without it."
-                )
+    headers = (header_optimization or "", header_singlepoint or "")
+    for key, rule in _CATEGORY_RULES:
+        if key in wanted:
+            reason = rule(check, metadata, *headers, advanced)
+            if reason:
+                return reason
 
     if wanted & _ON_SP_HEADER:
         for pattern, label in _SP_CONFLICTS:
-            if pattern.search(header_singlepoint or ""):
+            if pattern.search(headers[1]):
                 return (
                     f"The singlepoint header already contains {label}. UV/Vis, "
                     f"NMR and ESD add their own blocks to it; pick a plain "
                     f"singlepoint header."
                 )
     return None
+
+
+def _esd_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                   advanced: Optional[dict]) -> Optional[str]:
+    """Why ESD cannot run, or None."""
+    if not metadata.get("request_singlepoint", True):
+        return (
+            "ESD needs the energy singlepoint stage; its energies pick the "
+            "lowest conformer and set the rates."
+        )
+    if advanced is None and not _FREQ_RE.search(header_optimization):
+        return (
+            "ESD needs Freq in the optimisation header; the rates are built "
+            "from the S0, S1 and T1 Hessians."
+        )
+    if _TDDFT_RE.search(header_optimization):
+        return (
+            "ESD adds its own %tddft block to the optimisation header for the "
+            "S1 optimisation; pick an optimisation header without one."
+        )
+    if _NATIVE_B88_RE.search(header_optimization):
+        return (
+            "ESD's S1 optimisation needs TDDFT gradients, which ORCA 6.1 cannot "
+            "compute with a native B88 functional (B3LYP, BLYP, BP86, ...); use "
+            "its LibXC version in the optimisation header, e.g. !LibXC(B3LYP)."
+        )
+    if _NO_TDDFT_GRADIENT_RE.search(header_optimization):
+        return (
+            "ESD's S1 optimisation needs TDDFT gradients, which ORCA 6.1 cannot "
+            "compute with wB97X-D4 / wB97X-D3BJ; use an optimisation header with "
+            "wB97X-D3 for ESD."
+        )
+    past_kr = (check.get("max_atomic_number") or 0) >= ECP_MIN_Z
+    if past_kr and not _RELATIVISTIC_RE.search(header_singlepoint):
+        return (
+            "ESD needs spin-orbit coupling, which ORCA cannot compute for "
+            "atoms on an effective core potential (def2 puts one on every "
+            "element past Kr, e.g. I). Use a singlepoint header with a "
+            "scalar-relativistic all-electron setup (ZORA/DKH/X2C) instead."
+        )
+    if (past_kr and metadata.get(ESD_HT) and metadata.get("esd_ht_method") == "opt"
+            and not _RELATIVISTIC_RE.search(header_optimization)):
+        return (
+            "Herzberg-Teller at the optimisation level runs spin-orbit coupling on the "
+            "optimisation header, which has no scalar-relativistic all-electron setup "
+            "for the elements past Kr; use esd_ht_method sp."
+        )
+    window = metadata.get("esd_tn_window_ev", OPTIONS[ESD]["esd_tn_window_ev"])
+    if not _number(window) or not 0 <= window <= 1:
+        return "The ESD triplet window must be between 0 and 1 eV (esd_tn_window_ev)."
+    temperature = metadata.get("esd_temperature_k", OPTIONS[ESD]["esd_temperature_k"])
+    if not _number(temperature) or not 0 < temperature <= 1000:
+        return "The ESD temperature must be above 0 and at most 1000 K (esd_temperature_k)."
+    if not isinstance(metadata.get("esd_ic", False), bool):
+        return "esd_ic must be true or false."
+    if metadata.get("esd_ht_scope", OPTIONS[ESD]["esd_ht_scope"]) not in ESD_HT_SCOPES:
+        return f"esd_ht_scope must be one of {', '.join(ESD_HT_SCOPES)}."
+    if metadata.get("esd_ht_method", OPTIONS[ESD]["esd_ht_method"]) not in ESD_HT_METHODS:
+        return f"esd_ht_method must be one of {', '.join(ESD_HT_METHODS)}."
+    return None
+
+
+def _uvvis_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                     advanced: Optional[dict]) -> Optional[str]:
+    """Why UV/Vis cannot run, or None."""
+    nroots = metadata.get("uvvis_nroots", OPTIONS[UVVIS]["uvvis_nroots"])
+    if isinstance(nroots, bool) or not isinstance(nroots, int) or not 1 <= nroots <= UVVIS_NROOTS_MAX:
+        return f"UV/Vis needs between 1 and {UVVIS_NROOTS_MAX} excited states (uvvis_nroots)."
+    return None
+
+
+def _nmr_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                   advanced: Optional[dict]) -> Optional[str]:
+    """Why NMR cannot run, or None."""
+    from autodft.qm.orca.resources import slurm_mem
+
+    nuclei = metadata.get("nmr_nuclei", OPTIONS[NMR]["nmr_nuclei"])
+    if not isinstance(nuclei, list) or not nuclei or any(n not in NMR_NUCLEI for n in nuclei):
+        return (
+            f"NMR nuclei must be a non-empty subset of "
+            f"{', '.join(NMR_NUCLEI)} (nmr_nuclei)."
+        )
+    method = metadata.get("nmr_method", OPTIONS[NMR]["nmr_method"])
+    if method not in NMR_METHODS:
+        return f"The NMR method must be one of {', '.join(NMR_METHODS)} (nmr_method)."
+    if metadata.get("nmr_reference", OPTIONS[NMR]["nmr_reference"]) not in NMR_REFERENCES:
+        return f"The NMR reference must be one of {', '.join(NMR_REFERENCES)} (nmr_reference)."
+    if method != "dh":
+        return None
+    nprocs = metadata.get("nmr_dh_nprocs", OPTIONS[NMR]["nmr_dh_nprocs"])
+    maxcore = metadata.get("nmr_dh_maxcore", OPTIONS[NMR]["nmr_dh_maxcore"])
+    low, high = NMR_DH_MAXCORE_RANGE
+    if not (_integer(nprocs) and 1 <= nprocs <= NMR_DH_NPROCS_MAX):
+        return f"High-accuracy NMR cores must be an integer from 1 to {NMR_DH_NPROCS_MAX} (nmr_dh_nprocs)."
+    if not (_integer(maxcore) and low <= maxcore <= high):
+        return f"High-accuracy NMR memory must be {low}-{high} MB per core (nmr_dh_maxcore)."
+    if slurm_mem(nprocs, maxcore) > NMR_DH_MAX_JOB_MB:
+        return (f"High-accuracy NMR asks for {nprocs} x {maxcore} MB; one job must stay within "
+                f"{NMR_DH_MAX_JOB_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
+    if (check.get("max_atomic_number") or 0) > NMR_DH_MAX_Z:
+        return (
+            "High-accuracy NMR runs in the pcSseg-3 basis, which ORCA only "
+            "has for H to Kr; this molecule has an element past Kr "
+            f"(Z = {check.get('max_atomic_number')}). Use the singlepoint method instead."
+        )
+    return None
+
+
+def _ir_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                  advanced: Optional[dict]) -> Optional[str]:
+    """Why IR cannot run, or None."""
+    if advanced is None and not _FREQ_RE.search(header_optimization):
+        return (
+            "IR needs Freq in the optimisation header; its spectrum comes from "
+            "the frequency calculation."
+        )
+    return None
+
+
+def _densities_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                         advanced: Optional[dict]) -> Optional[str]:
+    """Why Densities cannot run, or None."""
+    if not metadata.get("request_singlepoint", True):
+        return (
+            "Densities needs the energy singlepoint stage; the cube files "
+            "come from that job."
+        )
+    if _DENSITY_CONFLICT[0].search(header_singlepoint):
+        return (
+            f"The singlepoint header already contains {_DENSITY_CONFLICT[1]}. "
+            f"Densities adds its own %plots block; use the tick box instead."
+        )
+    defaults = OPTIONS[DENSITIES]
+    if not (metadata.get("density_eldens", defaults["density_eldens"])
+            or metadata.get("density_spindens", defaults["density_spindens"])):
+        return "Densities needs at least one of density_eldens / density_spindens."
+    grid = metadata.get("density_grid", defaults["density_grid"])
+    if isinstance(grid, bool) or not isinstance(grid, int) or not 10 <= grid <= 300:
+        return "density_grid must be an integer between 10 and 300."
+    eldens_file = metadata.get("density_eldens_file", defaults["density_eldens_file"])
+    spindens_file = metadata.get("density_spindens_file", defaults["density_spindens_file"])
+    if (not isinstance(eldens_file, str) or not isinstance(spindens_file, str)
+            or not _CUBE_NAME_RE.match(eldens_file) or not _CUBE_NAME_RE.match(spindens_file)):
+        return (
+            "density_eldens_file and density_spindens_file must look like "
+            "NAME.cube (letters, digits, _.- only)."
+        )
+    if eldens_file == spindens_file:
+        return "density_eldens_file and density_spindens_file must differ."
+    return None
+
+
+def _nbo_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                   advanced: Optional[dict]) -> Optional[str]:
+    """Why NBO cannot run, or None."""
+    if not metadata.get("request_singlepoint", True):
+        return "NBO needs the energy singlepoint stage; it runs inside that job."
+    for pattern, label in _NBO_CONFLICTS:
+        if pattern.search(header_singlepoint):
+            return (
+                f"The singlepoint header already contains {label}. NBO adds "
+                f"its own %nbo block; use the tick box instead."
+            )
+    keywords = metadata.get("nbo_keywords", OPTIONS[NBO]["nbo_keywords"])
+    if not isinstance(keywords, str) or not _NBO_KEYWORDS_RE.match(keywords):
+        return (
+            "nbo_keywords may only contain letters, digits, spaces and "
+            "=_.,+- -- no $, quotes or newlines (nbo_keywords)."
+        )
+    return None
+
+
+def _reactivity_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
+                          advanced: Optional[dict]) -> Optional[str]:
+    """Why Reactivity cannot run, or None."""
+    if not metadata.get("request_singlepoint", True):
+        return "Reactivity needs the energy singlepoint stage; it runs inside those jobs."
+    for pattern, label in _REACTIVITY_CONFLICTS:
+        if pattern.search(header_singlepoint):
+            return (
+                f"The singlepoint header already contains {label}. Reactivity adds "
+                f"Hirshfeld, %elprop, NBO and stability analysis itself; pick a header without it."
+            )
+    return None
+
+
+# Each category's own rules, in the order its rejection is reported.
+_CATEGORY_RULES = (
+    (ESD, _esd_rejection),
+    (UVVIS, _uvvis_rejection),
+    (NMR, _nmr_rejection),
+    (IR, _ir_rejection),
+    (DENSITIES, _densities_rejection),
+    (NBO, _nbo_rejection),
+    (REACTIVITY, _reactivity_rejection),
+)
 
 
 def nbo_unavailable(settings) -> Optional[str]:
@@ -423,7 +471,7 @@ def extension(
 def present(session: Session, project_name: str, canonical_smiles: str) -> set[str]:
     """The categories the molecule's S0 states already ask for (empty if it does not exist)."""
     from autodft.models.molecule import Molecule
-    from autodft.models.state import MoleculeState
+    from autodft.models.state import MoleculeState, state_metadata
 
     molecule = session.exec(
         select(Molecule).where(Molecule.smiles == canonical_smiles, Molecule.project_name == project_name)
@@ -434,7 +482,7 @@ def present(session: Session, project_name: str, canonical_smiles: str) -> set[s
     for state in session.exec(
         select(MoleculeState).where(MoleculeState.molecule_id == molecule.id, MoleculeState.description == "S0")
     ).all():
-        have |= requested(json.loads(state.metadata_json) if state.metadata_json else {})
+        have |= requested(state_metadata(state))
     return have
 
 
@@ -452,7 +500,7 @@ def existing_conflict(
     """
     from autodft.models.header import ComputationHeader
     from autodft.models.molecule import Molecule
-    from autodft.models.state import MoleculeState
+    from autodft.models.state import MoleculeState, state_metadata
 
     molecule = session.exec(
         select(Molecule).where(
@@ -477,7 +525,7 @@ def existing_conflict(
             MoleculeState.description == "S0",
         )
     ).all():
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         have |= requested(metadata)
         stored_metadata.update(metadata)
         same_headers = header_ids == (

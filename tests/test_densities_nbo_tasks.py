@@ -6,8 +6,10 @@ import pytest
 
 from autodft import categories
 from autodft.config import Settings
-from autodft.engine.state_machine import _create_job_for_task
-from autodft.models import ComputationTask, TaskStatus, TaskType
+from sqlmodel import select
+
+from autodft.engine.state_machine import _build_job, _create_job_for_task
+from autodft.models import ComputationJob, ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import blocks
 from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import SP, _s0_with_opt
@@ -177,6 +179,8 @@ def test_nbo_without_a_configured_executable_fails_the_job(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
-    assert job.success is False
-    assert "nbo_exe" in job.fail_reason
+    assert not _build_job(session, task, 1, Settings(), OrcaParser())
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
+    assert job.success is False and "nbo_exe" in job.fail_reason
+    # Deterministic: the task fails at once instead of burning every attempt.
+    assert task.status == TaskStatus.failed and not (tmp_path / "sp" / f"job_{job.id}").exists()

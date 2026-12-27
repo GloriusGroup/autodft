@@ -16,11 +16,15 @@ WORK_DIR="{{ job_path }}"
 {% if tmp_dir %}TMP_DIR="{{ tmp_dir }}/{{ job_name }}.${SLURM_JOB_ID:-$$}"
 {% endif %}
 {% if nbo_exe %}export NBOEXE={{ nbo_exe }}
+{% endif %}{% if runs_nbo %}# NBO7 overflows the default 8 MB stack on larger systems and dies silently.
+ulimit -s unlimited
+{% endif %}{% if mpi_env %}source {{ mpi_env }}
 {% endif %}
 {% if tmp_dir %}
 mkdir -p "$TMP_DIR"
 cp "$WORK_DIR"/input.inp "$TMP_DIR"/
-if [ -f "$WORK_DIR"/input.xyz ]; then
+{% for name in extra_inputs %}cp "$WORK_DIR"/{{ name }} "$TMP_DIR"/
+{% endfor %}if [ -f "$WORK_DIR"/input.xyz ]; then
     cp "$WORK_DIR"/input.xyz "$TMP_DIR"/
     cp "$WORK_DIR"/input.xyz "$TMP_DIR"/input_original.xyz
 fi
@@ -31,18 +35,80 @@ cd "$WORK_DIR"
 {% endif %}
 
 # Run ORCA — full path or 'orca' from the [orca].path config field.
-{{ orca_path }} input.inp{% if orca_extra_args %} "{{ orca_extra_args }}"{% endif %} > output.out
+{% if stall_minutes %}# Stall watchdog: stop ORCA once no file here has changed for {{ stall_minutes }} min.
+# A background job of a non-interactive shell is no group leader, so setsid
+# does not fork: $! is the session id shared by ORCA and all its MPI ranks.
+setsid -w {{ orca_path }} input.inp{% if orca_extra_args %} "{{ orca_extra_args }}"{% endif %} > output.out &
+ORCA_PID=$!
+trap 'pkill -TERM -s "$ORCA_PID"' TERM
+STALL_SEC={{ stall_minutes * 60 }}
+STALLED=0
+TICK=0
+ESD_CPU=0
+while kill -0 "$ORCA_PID" 2>/dev/null; do
+    # Poll every 5 s so a finished job frees its allocation promptly; act once a minute.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        sleep 5
+        kill -0 "$ORCA_PID" 2>/dev/null || break 2
+    done
+    TICK=$((TICK + 1))
+{% if tmp_dir and sync_minutes %}    if [ $((TICK % {{ sync_minutes }})) -eq 0 ]; then
+        cp output.out "$WORK_DIR"/.output.out.part 2>/dev/null && mv -f "$WORK_DIR"/.output.out.part "$WORK_DIR"/output.out
+        # The current geometry, so a retry after a timeout resumes from it.
+        cp input.xyz "$WORK_DIR"/.input.xyz.part 2>/dev/null && mv -f "$WORK_DIR"/.input.xyz.part "$WORK_DIR"/input.xyz
+    fi
+{% endif %}    # orca_esd computes correlation functions serially for hours without writing:
+    # while it burns CPU, that is progress. (Hung MPI ranks spin in other programs.)
+    NOW_CPU=$(ps -s "$ORCA_PID" -o comm=,times= 2>/dev/null | awk '$1 == "orca_esd" {s += $2} END {print s + 0}')
+    [ "$NOW_CPU" -ge $((ESD_CPU + 30)) ] && touch .autodft_busy
+    ESD_CPU=$NOW_CPU
+    if kill -0 "$ORCA_PID" 2>/dev/null \
+            && [ -z "$(find . -newermt "@$(( $(date +%s) - STALL_SEC ))" -print -quit)" ]; then
+        STALLED=1
+        STALL_PS=$(ps -o pid,etime,time,args -s "$ORCA_PID")
+        pkill -TERM -s "$ORCA_PID"; sleep 30; pkill -KILL -s "$ORCA_PID"
+        break
+    fi
+done
+wait "$ORCA_PID"
 ORCA_EXIT=$?
-
+# MPI ranks that outlived ORCA's main process.
+pkill -KILL -s "$ORCA_PID" 2>/dev/null
+if [ "$STALLED" -eq 1 ]; then
+    # Appended only after ORCA is dead: its own non-append writes would overwrite it.
+    printf '\nAUTODFT STALLED: no file changed for %s min on %s at %s\n%s\n' \
+        "{{ stall_minutes }}" "$(hostname)" "$(date -Is)" "$STALL_PS" >> output.out
+    ORCA_EXIT=124
+fi
+{% else %}{{ orca_path }} input.inp{% if orca_extra_args %} "{{ orca_extra_args }}"{% endif %} > output.out
+ORCA_EXIT=$?
+{% endif %}
 {% if tmp_dir %}
-# Copy results back to the shared job directory
+# Copy results back. output.out and the geometry decide the job: if either copy fails,
+# the scratch dir is kept and the marker tells the parser that the copy, not ORCA, failed.
+COPY_OK=1
+for f in output.out input.xyz; do
+    [ -f "$f" ] && { cp "$f" "$WORK_DIR"/ || COPY_OK=0; }
+done
+GLOBIGNORE=output.out:input.xyz
 cp *.out *.txt *.xyz "$WORK_DIR"/ 2>/dev/null || true
+unset GLOBIGNORE
 {% if keep_wavefunction %}cp *.gbw                                "$WORK_DIR"/ 2>/dev/null || true
 {% endif %}{% if keep_densities %}cp *.densities *.densitiesinfo *.cube   "$WORK_DIR"/ 2>/dev/null || true
+{% endif %}{% if keep_hessian %}cp *.hess                               "$WORK_DIR"/ 2>/dev/null || true
+{% endif %}{% if keep_cubes %}cp *.cube "$WORK_DIR"/ 2>/dev/null || true
+{% endif %}{% if keep_mp2resp %}cp *.mp2resp_* "$WORK_DIR"/ 2>/dev/null || true
+{% endif %}{% if keep_esd_files %}cp *.FS.hess *.GS.hess *.ES.hess *.spectrum* *.corrfunc "$WORK_DIR"/ 2>/dev/null || true
 {% endif %}cp input.finalensemble.xyz              "$WORK_DIR"/ 2>/dev/null || true
 
 cd /
-rm -rf "$TMP_DIR"
+if [ "$COPY_OK" -eq 1 ]; then
+    rm -rf "$TMP_DIR"
+else
+    printf '\nAUTODFT COPY-BACK FAILED: results kept in %s on %s\n' "$TMP_DIR" "$(hostname)" \
+        | tee -a "$WORK_DIR"/output.out >&2
+    ORCA_EXIT=74
+fi
 {% endif %}
 
 exit $ORCA_EXIT

@@ -2,21 +2,22 @@
 
 Reads ``output.out`` (and optionally ``input.finalensemble.xyz``) produced
 by an ORCA calculation and extracts energies, frequencies, normal modes,
-and conformer ensembles.  All regex patterns are preserved from the
-original ``orca_output_processor.py``.
+and conformer ensembles.
 """
 
+import ast
 import logging
 import math
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
 from autodft.qm.base import QMEngine, QMResult
 
-__all__ = ["OrcaParser"]
+__all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,10 @@ IMAG_FREQ_TOLERANCE_MIN = -300.0
 
 # Written into output.out by submit.cmd when its watchdog kills a hung ORCA.
 STALL_MARKER = "AUTODFT STALLED:"
+# Written into output.out and the SLURM .err by submit.cmd when copying results back failed.
+COPY_BACK_MARKER = "AUTODFT COPY-BACK FAILED:"
+# fail_reason check of such a job: ORCA's result never reached the job folder.
+COPY_BACK = "Copy-back"
 # A rank killed by SIGSEGV/SIGBUS, as mpirun/ORCA report it on stderr.
 CRASH_RE = re.compile(r"Segmentation fault|Bus error")
 # An NMR job whose MP2 response lacked memory per rank; its log names the shortfall.
@@ -46,19 +51,54 @@ _MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need ([\d.
 _N_TOTAL_RE = re.compile(r"N\(Total\)\s*:\s*(\d+\.\d+)")
 # A densities singlepoint's requested cubes are missing or empty.
 DENSITY_CUBES = "Density Cubes"
-# Blocks a Reactivity singlepoint must print, by the name its failure reports.
-REACTIVITY_MARKERS = (("NBO", "NBO analysis completed"), ("Polarizability", "Isotropic polarizability"))
+# A singlepoint whose input runs NBO printed no NPA summary (or no Wiberg indices it asked for).
+NBO_RESULTS = "NBO Results"
+# The response block a Reactivity singlepoint must print, by the name its failure reports.
+REACTIVITY_POLARIZABILITY = ("Reactivity: Polarizability missing", "Isotropic polarizability")
 _PLOTS_RE = re.compile(r"^\s*%plots\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _CUBE_FILE_RE = re.compile(r'\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
+_NBO_KEYWORD_RE = re.compile(r"^\s*![^#\n]*\bNBO\b", re.IGNORECASE | re.MULTILINE)
+_BNDIDX_RE = re.compile(r'NBOKEYLIST\s*=\s*"[^"]*\bBNDIDX\b', re.IGNORECASE)
+# orca_plot's own failure (e.g. a spin density of a closed shell): the job itself is fine.
+_PLOT_ERROR = "orca finished by error termination in plot"
+# GOAT conformers kept: those above this share (%) of the ensemble, at most this many.
+MIN_CONFORMER_PERCENT = 0.1
+MAX_CONFORMERS = 20
+
+
+def failed_checks(fail_reason: Optional[str]) -> frozenset[str]:
+    """The check names a job's ``fail_reason`` lists; a free-text reason is one entry of its own."""
+    if not fail_reason:
+        return frozenset()
+    if fail_reason.startswith("["):
+        try:
+            names = ast.literal_eval(fail_reason)
+        except (ValueError, SyntaxError):
+            names = None
+        if isinstance(names, list) and all(isinstance(n, str) for n in names):
+            return frozenset(names)
+    return frozenset({fail_reason})
+
+
+def format_checks(names: list[str]) -> str:
+    """The ``fail_reason`` of a job that failed *names*, as every stored row has it."""
+    return str(list(names))
+
+
+def _input_text(job_path: Path) -> Optional[str]:
+    """*job_path*'s ``input.inp``, or None when it cannot be read."""
+    try:
+        return (Path(job_path) / "input.inp").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
 
 
 def _esd_main_jobs(job_path: Path) -> Optional[int]:
     """ORCA jobs in *job_path*'s input before its FC diagnostics (all of them without any)."""
     from autodft.qm.orca.esd_inputs import DIAGNOSTICS_MARKER
 
-    try:
-        text = (Path(job_path) / "input.inp").read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    text = _input_text(job_path)
+    if text is None:
         return None
     main, marker, _ = text.partition(DIAGNOSTICS_MARKER)
     if marker and not main.strip():
@@ -89,6 +129,119 @@ def mp2_response_memory_short(job_path: Path) -> Optional[float]:
     return max(found) if found else None
 
 
+@dataclass
+class _Output:
+    """What the per-type checks read: the judged text and the checks every job gets."""
+
+    job_path: Path
+    content: str
+    task_type: str
+    main_jobs: Optional[int]
+    checks: dict[str, bool]
+
+
+def _ensemble_checks(out: _Output) -> dict[str, bool]:
+    # A conformer search without an ensemble leaves the state with nothing to optimise.
+    return {"Conformer Ensemble": bool(OrcaParser._parse_ensemble_table(out.content))}
+
+
+def _absorption_checks(out: _Output) -> dict[str, bool]:
+    # A TDDFT that died after the SCF still terminates normally.
+    from autodft.qm.orca.spectra_parser import parse_absorption
+
+    return {"Absorption Spectrum": bool(parse_absorption(out.content))}
+
+
+def _cube_checks(out: _Output) -> dict[str, bool]:
+    # An input without %plots asks for no cubes.
+    return {DENSITY_CUBES: not OrcaParser.missing_cubes(out.job_path)}
+
+
+def _reactivity_checks(out: _Output) -> dict[str, bool]:
+    # The response runs after the SCF; it can die and ORCA still ends normally.
+    name, marker = REACTIVITY_POLARIZABILITY
+    return {name: marker in out.content}
+
+
+def _shielding_checks(out: _Output) -> dict[str, bool]:
+    from autodft.qm.orca.spectra_parser import parse_shieldings
+
+    return {"Shieldings": bool(parse_shieldings(out.content))}
+
+
+def _soc_checks(out: _Output) -> dict[str, bool]:
+    from autodft.qm.orca import esd_parser
+
+    # An unstable reference shows up as negative roots.
+    roots = [*esd_parser.excitation_energies(out.content, "SINGLETS").values(),
+             *esd_parser.excitation_energies(out.content, "TRIPLETS").values()]
+    return {"Excited States": bool(roots) and min(roots) > 0,
+            "SOC Matrix": bool(esd_parser.socme(out.content))}
+
+
+def _libxc_checks(out: _Output) -> dict[str, bool]:
+    from autodft.qm.orca import esd_parser
+
+    # A native B88 functional fails the same way on every retry.
+    return {"LibXC Needed": not esd_parser.needs_libxc(out.content)}
+
+
+def _rate_checks(out: _Output) -> dict[str, bool]:
+    from autodft.qm.orca import esd_parser
+
+    found = esd_parser.rates(out.content)
+    # One rate per main ORCA job; a missing sublevel would skew the sum or mean.
+    return {"ESD Rate": bool(found) and all(math.isfinite(r.rate) for r in found) and (
+        out.main_jobs is None or len(found) == out.main_jobs)}
+
+
+def _excited_opt_checks(out: _Output) -> dict[str, bool]:
+    from autodft.qm.orca import esd_parser
+
+    # Below 0.1 eV the followed root has collapsed onto S0.
+    gap = esd_parser.followed_root_energy(out.content)
+    return {
+        "Excited Root": gap is not None and gap >= 0.1 * esd_parser.EV_TO_EH,
+        # A converged S1 with a small gap is a bound state, not a dissociation.
+        "S1 Stays Bound": out.checks["Optimization Convergence"] or not esd_parser.s1_dissociates(out.content),
+    }
+
+
+def _nbo_checks(out: _Output) -> dict[str, bool]:
+    """NBO judged by what it printed: NBO7 says it completed even when it bailed out early."""
+    from autodft.qm.orca.spectra_parser import parse_natural_charges, parse_wiberg
+
+    text = _input_text(out.job_path) or ""
+    if not _NBO_KEYWORD_RE.search(text):
+        return {}
+    ok = bool(parse_natural_charges(out.content)) and (
+        not _BNDIDX_RE.search(text) or parse_wiberg(out.content) is not None)
+    return {NBO_RESULTS: ok}
+
+
+_Check = Callable[[_Output], dict[str, bool]]
+# Checks on top of the common ones, by check type (see state_machine._check_type).
+_TYPE_CHECKS: dict[str, tuple[_Check, ...]] = {
+    "confsearch": (_ensemble_checks,),
+    "singlepoint_uvvis": (_absorption_checks,),
+    "singlepoint_densities": (_cube_checks,),
+    "singlepoint_reactivity": (_cube_checks, _reactivity_checks),
+    "singlepoint_nmr": (_shielding_checks,),
+    "singlepoint_soc": (_soc_checks,),
+    "optimization_excited": (_libxc_checks, _excited_opt_checks),
+}
+_RATE_CHECKS: tuple[_Check, ...] = (_libxc_checks, _rate_checks)
+
+
+def _type_checks(task_type: str) -> tuple[_Check, ...]:
+    """The checks a job of check type *task_type* gets beyond the common ones."""
+    if task_type.startswith("esd_"):
+        return _RATE_CHECKS
+    extra = _TYPE_CHECKS.get(task_type, ())
+    # Any singlepoint may run NBO: the NBO category, Reactivity or the header itself.
+    return (*extra, _nbo_checks) if task_type.startswith("singlepoint") else extra
+
+
 class OrcaParser(QMEngine):
     """Concrete :class:`QMEngine` implementation for ORCA.
 
@@ -116,90 +269,42 @@ class OrcaParser(QMEngine):
 
         Args:
             job_path: Directory containing ``output.out``.
-            task_type: E.g. ``"optimization"``, ``"singlepoint"``,
-                       ``"confsearch"``.
+            task_type: A task type, or a check type from ``state_machine._check_type``
+                       (``optimization_excited``, ``singlepoint_densities``,
+                       ``singlepoint_reactivity``); ``esd_*`` rate types get the rate checks.
             imag_freq_tolerance: Fail on any mode below it (cm^-1); None: -50.
-
-        Returns:
-            Populated :class:`QMResult`.
         """
         job_path = Path(job_path)
         content = self._load_output(job_path)
         if STALL_MARKER in content:
             # Killed by the submit script's watchdog: a hang, not a result.
             return QMResult(success=False, checks={"Stalled": False})
-        if "orca finished by error termination in plot" in content.lower():
-            # Not a failure of the job, but its cube files are missing or empty.
+        if self._copy_back_failed(job_path, content):
+            # ORCA's files stayed in node scratch; output.out is at best a partial sync.
+            return QMResult(success=False, checks={COPY_BACK: False})
+        lowered = content.lower()
+        if _PLOT_ERROR in lowered:
             logger.warning("orca_plot failed in %s; cube files missing or empty", job_path)
 
         main_jobs = _esd_main_jobs(job_path) if task_type.startswith("esd_") else None
         main_content = _before_diagnostics(content, main_jobs)
         if main_content is not None:
             # FC diagnostics never cost the rate: whatever they do, judge the main jobs only.
-            content = main_content
+            content, lowered = main_content, main_content.lower()
         checks: dict[str, bool] = {
             "Termination": main_content is not None or self._check_normal_termination(content),
-            "Optimization Convergence": self._check_for_optimization_convergence(
-                content, task_type
-            ),
-            "SCF Convergence": self._check_scf_convergence(content),
+            "Optimization Convergence": self._check_for_optimization_convergence(content, task_type),
+            "SCF Convergence": self._check_scf_convergence(lowered),
             "Imaginary Frequencies": self._check_for_imaginary_frequencies(
                 content,
                 IMAGINARY_FREQ_THRESHOLD if imag_freq_tolerance is None else imag_freq_tolerance,
             ),
-            # ORCA prints its normal-termination banner even after an
-            # internal module has given up, so the banner alone is not
-            # evidence of a usable result.
-            "No Error Banner": self._check_no_error_banner(content),
+            # ORCA prints its normal-termination banner even after a module gave up.
+            "No Error Banner": self._check_no_error_banner(lowered),
         }
-        if task_type == "confsearch":
-            # A conformer search that produced no ensemble has nothing for
-            # the rest of the chain to consume. Scoring it successful left
-            # the state with zero optimizations and no error recorded
-            # anywhere -- the calculation simply stopped.
-            checks["Conformer Ensemble"] = bool(self._parse_ensemble_table(content))
-        if task_type == "singlepoint_uvvis":
-            # A TDDFT that died after the SCF still terminates normally.
-            from autodft.qm.orca.spectra_parser import parse_absorption
-
-            checks["Absorption Spectrum"] = bool(parse_absorption(content))
-        if task_type in ("singlepoint_densities", "singlepoint_reactivity"):
-            # A Reactivity input without %plots asks for no cubes.
-            checks[DENSITY_CUBES] = not self.missing_cubes(job_path)
-        if task_type == "singlepoint_reactivity":
-            # NBO and the response run after the SCF; either can die and ORCA still ends normally.
-            for name, marker in REACTIVITY_MARKERS:
-                checks[f"Reactivity: {name} missing"] = marker in content
-        if task_type == "singlepoint_nmr":
-            from autodft.qm.orca.spectra_parser import parse_shieldings
-
-            checks["Shieldings"] = bool(parse_shieldings(content))
-        if task_type == "singlepoint_soc" or task_type.startswith("esd_") \
-                or task_type == "optimization_excited":
-            from autodft.qm.orca import esd_parser
-
-            if task_type == "singlepoint_soc":
-                # An unstable reference shows up as negative roots.
-                roots = [*esd_parser.excitation_energies(content, "SINGLETS").values(),
-                         *esd_parser.excitation_energies(content, "TRIPLETS").values()]
-                checks["Excited States"] = bool(roots) and min(roots) > 0
-                checks["SOC Matrix"] = bool(esd_parser.socme(content))
-            else:
-                # A native B88 functional fails the same way on every retry.
-                checks["LibXC Needed"] = not esd_parser.needs_libxc(content)
-            if task_type.startswith("esd_"):
-                found = esd_parser.rates(content)
-                # One rate per main ORCA job; a missing sublevel would skew the sum or mean.
-                checks["ESD Rate"] = bool(found) and all(math.isfinite(r.rate) for r in found) and (
-                    main_jobs is None or len(found) == main_jobs
-                )
-            if task_type == "optimization_excited":
-                # Below 0.1 eV the followed root has collapsed onto S0.
-                gap = esd_parser.followed_root_energy(content)
-                checks["Excited Root"] = gap is not None and gap >= 0.1 * esd_parser.EV_TO_EH
-                # A converged S1 with a small gap is a bound state, not a dissociation.
-                checks["S1 Stays Bound"] = checks["Optimization Convergence"] \
-                    or not esd_parser.s1_dissociates(content)
+        out = _Output(job_path, content, task_type, main_jobs, checks)
+        for check in _type_checks(task_type):
+            checks.update(check(out))
 
         success = all(checks.values())
         if not success and task_type == "singlepoint_nmr" and mp2_response_memory_short(job_path) is not None:
@@ -210,7 +315,7 @@ class OrcaParser(QMEngine):
             return QMResult(success=False, checks={"Crashed": False})
 
         energy = self.extract_electronic_energy(content)
-        # Only optimisations have this block; a singlepoint never did anyway.
+        # Only optimisations have this block.
         free_energy_correction = (
             self.extract_free_energy_correction(content) if "G-E(el)" in content else None
         )
@@ -293,10 +398,7 @@ class OrcaParser(QMEngine):
     @staticmethod
     def missing_cubes(job_path: Path) -> list[str]:
         """The cube files input.inp's ``%plots`` block asks for that are missing or empty."""
-        try:
-            text = (Path(job_path) / "input.inp").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return []
+        text = _input_text(job_path) or ""
         names = [name for block in _PLOTS_RE.findall(text) for name in _CUBE_FILE_RE.findall(block)]
         missing = []
         for name in names:
@@ -310,18 +412,27 @@ class OrcaParser(QMEngine):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _crashed(job_path: Path) -> bool:
+    def _slurm_errors(job_path: Path) -> list[str]:
+        """The text of the job's SLURM ``.err`` files."""
+        return [err.read_text(encoding="utf-8", errors="replace") for err in job_path.glob("slurm-*.err")]
+
+    @classmethod
+    def _crashed(cls, job_path: Path) -> bool:
         """Whether a process of this job died of SIGSEGV/SIGBUS."""
-        return any(CRASH_RE.search(err.read_text(encoding="utf-8", errors="replace"))
-                   for err in job_path.glob("slurm-*.err"))
+        return any(CRASH_RE.search(err) for err in cls._slurm_errors(job_path))
+
+    @classmethod
+    def _copy_back_failed(cls, job_path: Path, content: str) -> bool:
+        """Whether submit.cmd reported that copying the results out of scratch failed."""
+        return COPY_BACK_MARKER in content or any(COPY_BACK_MARKER in err for err in cls._slurm_errors(job_path))
 
     @staticmethod
     def _load_output(job_path: Path) -> str:
-        """Read ``output.out`` from *job_path* and return its text."""
+        """``output.out`` of *job_path*; empty when there is none, which fails Termination."""
         output_file = job_path / "output.out"
         if not output_file.exists():
-            logger.error("Output file does not exist: %s", output_file)
-            return "Error: Output file not found."
+            logger.debug("Output file does not exist: %s", output_file)
+            return ""
         return output_file.read_text(encoding="utf-8", errors="replace")
 
     # ------------------------------------------------------------------
@@ -343,7 +454,7 @@ class OrcaParser(QMEngine):
             energy = float(matches[-1].group(1))
             logger.debug("Extracted electronic energy: %f Hartree", energy)
             return energy
-        logger.error("Electronic energy not found in the output file.")
+        logger.debug("Electronic energy not found in the output file.")
         return None
 
     @staticmethod
@@ -363,7 +474,7 @@ class OrcaParser(QMEngine):
                 "Extracted free energy correction (G-E(el)): %f Hartree", correction
             )
             return correction
-        logger.error("Free energy correction (G-E(el)) not found in the output file.")
+        logger.debug("Free energy correction (G-E(el)) not found in the output file.")
         return None
 
     # ------------------------------------------------------------------
@@ -403,7 +514,7 @@ class OrcaParser(QMEngine):
         """
         frequencies = cls._extract_frequencies(content)
         if not frequencies:
-            logger.warning("No vibrational frequencies found in the output file.")
+            logger.debug("No vibrational frequencies found in the output file.")
             return []
 
         imag = [f for f in frequencies if f < 0]
@@ -498,7 +609,7 @@ class OrcaParser(QMEngine):
         cls,
         job_path: Path,
         content: str,
-        max_conformers: int = 20,
+        max_conformers: int = MAX_CONFORMERS,
     ) -> Optional[list[str]]:
         """Extract conformers from a GOAT-type calculation.
 
@@ -520,8 +631,7 @@ class OrcaParser(QMEngine):
             logger.warning("No conformers found in the output file.")
             return None
 
-        # Already sorted by energy; keep those contributing > 0.1 %.
-        used = [c[0] for c in contributions if c[1] > 0.1][:max_conformers]
+        used = [c[0] for c in cls._kept(contributions, max_conformers)]
 
         ensemble_file = job_path / "input.finalensemble.xyz"
         conformers: list[str] = []
@@ -535,7 +645,7 @@ class OrcaParser(QMEngine):
     def extract_conformer_ensemble_energies(
         cls,
         content: str,
-        max_conformers: int = 20,
+        max_conformers: int = MAX_CONFORMERS,
     ) -> Optional[list[float]]:
         """Per-conformer energies matching :meth:`extract_conformer_ensemble`.
 
@@ -545,19 +655,24 @@ class OrcaParser(QMEngine):
         contributions = cls._parse_ensemble_table(content)
         if not contributions:
             return None
-        return [c[2] for c in contributions if c[1] > 0.1][:max_conformers]
+        return [c[2] for c in cls._kept(contributions, max_conformers)]
 
     @classmethod
     def extract_conformer_ensemble_degeneracies(
         cls,
         content: str,
-        max_conformers: int = 20,
+        max_conformers: int = MAX_CONFORMERS,
     ) -> Optional[list[Optional[int]]]:
         """GOAT's per-conformer degeneracy (``Degen.``), index-aligned like the energies."""
         contributions = cls._parse_ensemble_table(content)
         if not contributions:
             return None
-        return [c[3] for c in contributions if c[1] > 0.1][:max_conformers]
+        return [c[3] for c in cls._kept(contributions, max_conformers)]
+
+    @staticmethod
+    def _kept(contributions: list[list], max_conformers: int) -> list[list]:
+        """The energy-sorted table rows above :data:`MIN_CONFORMER_PERCENT`, at most *max_conformers*."""
+        return [c for c in contributions if c[1] > MIN_CONFORMER_PERCENT][:max_conformers]
 
     @staticmethod
     def _parse_ensemble_table(content: str) -> list[list]:
@@ -567,20 +682,16 @@ class OrcaParser(QMEngine):
         extractors so the two can never drift out of alignment.
         """
         contributions: list[list] = []
-        start_reading = False
-
-        for line in content.splitlines():
+        lines = iter(content.splitlines())
+        for line in lines:
             if "# Final ensemble info #" in line:
-                start_reading = True
-                continue
-            if start_reading:
-                if "Conformer" in line or "----" in line:
-                    continue
-                parts = line.strip().split()
-                if len(parts) == 5 and parts[0].isdigit():
-                    contributions.append(
-                        [int(parts[0]), float(parts[3]), float(parts[1]), _degeneracy(parts[2])]
-                    )
+                break
+        for line in lines:
+            parts = line.split()
+            if len(parts) == 5 and parts[0].isdigit():
+                contributions.append([int(parts[0]), float(parts[3]), float(parts[1]), _degeneracy(parts[2])])
+            elif contributions:
+                break  # the first line after the rows ends the table
 
         contributions.sort(key=lambda x: x[2])
         return contributions
@@ -640,12 +751,7 @@ class OrcaParser(QMEngine):
     def _check_for_imaginary_frequencies(
         cls, content: str, threshold: float = IMAGINARY_FREQ_THRESHOLD,
     ) -> bool:
-        """Return ``True`` if there are no *significant* imaginary frequencies.
-
-        Modes softer than ``IMAGINARY_FREQ_THRESHOLD`` are numerical noise on
-        floppy rotors, not saddle points. Failing on those meant a -42 cm^-1
-        mode burned the full retry budget exactly like a -230 cm^-1 one.
-        """
+        """Return ``True`` unless a mode lies below *threshold* (cm^-1; the state's tolerance)."""
         # A singlepoint has no such block at all; nothing to warn about.
         if "VIBRATIONAL FREQUENCIES" not in content:
             return True
@@ -658,18 +764,14 @@ class OrcaParser(QMEngine):
         return len(significant) == 0
 
     @staticmethod
-    def _check_scf_convergence(content: str) -> bool:
-        """Return ``False`` when ORCA reports the SCF failing to converge.
-
-        Was hardcoded to ``True``, so a non-converged SCF passed every check
-        and its last FINAL SINGLE POINT ENERGY was extracted as if valid.
-        """
+    def _check_scf_convergence(lowered: str) -> bool:
+        """Return ``False`` when the lower-cased output reports the SCF failing to converge."""
         for marker in (
-            "SCF NOT CONVERGED AFTER",
-            "SCF CONVERGENCE FAILED",
-            "This wavefunction IS NOT FULLY CONVERGED",
+            "scf not converged after",
+            "scf convergence failed",
+            "this wavefunction is not fully converged",
         ):
-            if marker.lower() in content.lower():
+            if marker in lowered:
                 logger.warning("SCF convergence failure detected: %r", marker)
                 return False
         return True
@@ -681,23 +783,13 @@ class OrcaParser(QMEngine):
         return float(counts[-1]) if counts else None
 
     @staticmethod
-    def _check_no_error_banner(content: str) -> bool:
-        """Return ``False`` when ORCA printed a fatal error.
+    def _check_no_error_banner(lowered: str) -> bool:
+        """Return ``False`` when the lower-cased output has a fatal error banner (orca_plot's excepted).
 
-        ORCA can print ``****ORCA TERMINATED NORMALLY****`` after a module
-        has already aborted -- a real GOAT run in this project ended with
-        ``GOAT ERROR: No structure was left after collecting the data!`` and
-        still terminated "normally" in 4.5 s, and was recorded as a success
-        with no downstream calculations.
+        ORCA can print its normal-termination banner after a module aborted
+        (e.g. ``GOAT ERROR: No structure was left ...``).
         """
-        lowered = content.lower()
-
-        # orca_plot can't build a spin density for a closed-shell reference and
-        # aborts with this banner, but the calculation itself is fine -- only
-        # this module's error termination is ignored.
-        plot_error = "orca finished by error termination in plot"
-        if plot_error in lowered:
-            lowered = lowered.replace(plot_error, "")
+        lowered = lowered.replace(_PLOT_ERROR, "")
 
         for marker in (
             "goat error",
@@ -708,10 +800,7 @@ class OrcaParser(QMEngine):
                 logger.warning("ORCA error banner detected: %r", marker)
                 return False
 
-        # "Aborting the run" is also printed by the internal-coordinate
-        # optimiser, which then recovers with "Trying Cartesian step" -- on
-        # its own it would fail healthy jobs. Only treat it as fatal when the
-        # optimiser really did give up.
+        # The internal-coordinate optimiser also aborts and then recovers in Cartesians.
         if "aborting the run" in lowered and "geometry optimization failed" in lowered:
             logger.warning("ORCA aborted the run and the optimisation failed")
             return False

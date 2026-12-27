@@ -25,7 +25,7 @@ from autodft.models.geometry import MoleculeGeometry
 from autodft.models.header import ComputationHeader
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
-from autodft.models.state import MoleculeState
+from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.enums import TaskType, TaskStatus
 from autodft.qm.orca import advanced
@@ -105,24 +105,66 @@ def _process_entrypoint_body(
     smiles = entrypoint.smiles
     metadata = json.loads(entrypoint.request_metadata) if entrypoint.request_metadata else {}
 
-    # 1. Determine charge / multiplicity from SMILES.
-    #
-    # Everything that needs no database access happens first, on purpose.
-    # This function runs inside the worker's write transaction, and SQLite
-    # allows one writer at a time for the whole process -- including the API
-    # thread serving /api/submit. RDKit embedding is a second or two of pure
-    # computation per molecule; done after the first INSERT it held the write
-    # lock for that whole time and blocked concurrent submissions.
+    # Everything without database access first: this runs inside the worker's write
+    # transaction, and SQLite's one writer would block the API's submissions meanwhile.
     charge, multiplicity = get_charge_and_multiplicity(smiles)
+    headers = (entrypoint.header_confsearch, entrypoint.header_optimization, entrypoint.header_singlepoint)
+    # Validated before anything is created: a raise rolls back what this molecule already made.
+    metadata, by_user, added = _checked_request(session, settings, entrypoint, metadata, multiplicity, headers)
 
-    # Validate before creating anything: process_next_entrypoint rolls the
-    # session back on failure, so raising midway would discard the S0 / ox /
-    # red states already created for this molecule.
-    # A diradical is computed as a triplet and nothing else. The reference is
-    # already the two-electron-excited state, so S0 -> T1 has no meaning, and
-    # ox/red off a triplet has no unambiguous multiplicity (removing one
-    # electron could give a doublet or a quartet). Checked before the T1 rule
-    # below so a diradical gets the diradical message.
+    # One embedded geometry shared by every state, so cross-state quantities compare one
+    # conformer (the embedder is unseeded); an extension reuses S0's below.
+    initial_xyz = None if metadata.get("extend") else _generate_initial_xyz(smiles)
+
+    # The first write of the transaction.
+    molecule = _get_or_create_molecule(
+        session, smiles, metadata, entrypoint.request_metadata,
+        priority=entrypoint.priority,
+    )
+
+    for_user = by_user and not metadata.get("extend")
+    cs_header = _get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
+    opt_header = _get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
+    sp_header = _get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
+    header_ids = {
+        "confsearch": cs_header.id if cs_header else None,
+        "optimization": opt_header.id if opt_header else None,
+        "singlepoint": sp_header.id if sp_header else None,
+    }
+
+    s0 = _check_extension(session, molecule, header_ids, added) if metadata.get("extend") else None
+    if s0 is not None and by_user and any(h is not None and h.deleted for h in (cs_header, opt_header, sp_header)):
+        raise ValueError(f"{EXTEND_DELETED_HEADER} Nothing was submitted for this molecule.")
+    if s0 is not None:
+        initial_xyz = _initial_geometry(session, s0) or _generate_initial_xyz(smiles)
+        metadata = _with_s0_settings(metadata, s0)
+
+    _create_states(
+        session, molecule, smiles, charge, multiplicity, metadata, header_ids,
+        settings.comp_data_path, initial_xyz, added,
+    )
+    if s0 is not None:
+        _extend_s0(session, s0, metadata, added)
+
+    # NMR shifts need reference shieldings at the same method.
+    if categories.NMR in added:
+        nmr_references.ensure_references(session, entrypoint, metadata)
+
+    entrypoint.time_started = datetime.now(timezone.utc)
+    session.add(entrypoint)
+    session.flush()
+
+    logger.info("Entrypoint %d processed successfully", entrypoint.id)
+    return True
+
+
+def _checked_request(
+    session: Session, settings: Settings, entrypoint: CalculationEntrypoint,
+    metadata: dict, multiplicity: int, headers: tuple,
+) -> tuple[dict, bool, set[str]]:
+    """``(metadata, submitted by a user, categories to add)``; raises ValueError when the request can't run."""
+    smiles = entrypoint.smiles
+    # A diradical is a triplet only: S0 -> T1 means nothing, ox/red have no one multiplicity.
     extra_states = [k for k in ("request_T1", "request_ox", "request_red")
                     if metadata.get(k, False)]
     if multiplicity == 3 and extra_states:
@@ -131,16 +173,8 @@ def _process_entrypoint_body(
             f"only calculated in the triplet state. Nothing was submitted for "
             f"this molecule; resubmit with the triplet reference alone."
         )
-
     if metadata.get("request_T1", False) and multiplicity != 1:
-        # The spin-change chain (S0 <-> T1 and the vert_spin_change
-        # singlepoints hanging off it) is only defined from a closed-shell
-        # reference. Deriving T1 as S0 + 2 keeps the electron-count parity
-        # correct, but for an open-shell reference the result is not a
-        # triplet at all: a doublet would give a quartet, and a reference
-        # that is already a triplet would give a duplicate of S0 whose
-        # "triplet energy" comes out as ~0. Reject instead of computing
-        # something that looks fine and isn't.
+        # S0 + 2 from an open-shell reference is no triplet (a doublet gives a quartet).
         raise ValueError(
             f"T1 was requested for a reference state with multiplicity "
             f"{multiplicity}. The S0 -> T1 spin change is only defined from a "
@@ -149,7 +183,6 @@ def _process_entrypoint_body(
         )
 
     # The API and CLI decided the mode: an entrypoint without ``advanced`` is legacy.
-    headers = (entrypoint.header_confsearch, entrypoint.header_optimization, entrypoint.header_singlepoint)
     reason = _legacy_header_error(metadata, entrypoint.header_optimization)
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
@@ -159,16 +192,14 @@ def _process_entrypoint_body(
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved
 
-    # A header admin deleted is revoked for users; Extend checks the project's own rows below.
+    # A header admin deleted is revoked for users; Extend checks the project's own rows later.
     by_user = _submitted_by_user(session, metadata)
-    for_user = by_user and not metadata.get("extend")
-    if for_user:
+    if by_user and not metadata.get("extend"):
         reason = _deleted_header_error(session, headers)
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
 
-    # Opt-in categories. Validated here as well as at the API, because the
-    # CLI and direct inserts skip the API.
+    # Checked here as well as at the API: the CLI and direct inserts skip the API.
     reason = categories.rejection(
         {"multiplicity": multiplicity,
          "max_atomic_number": validate_smiles(smiles).get("max_atomic_number")}, metadata,
@@ -196,45 +227,14 @@ def _process_entrypoint_body(
         )
     if conflict:
         raise ValueError(conflict)
+    return metadata, by_user, added
 
-    # The initial geometry is embedded ONCE and shared by every state.
-    # _create_state used to call _generate_initial_xyz() itself, so S0, T1,
-    # ox and red each started from a *different* random ETKDG conformer of
-    # the same molecule (the embedder is unseeded). With a conformer search
-    # in front that washes out, but on the skip_confsearch path each state
-    # optimises straight from its own random starting point, so every
-    # cross-state quantity -- adiabatic IP/EA, the S0->T1 gap -- becomes a
-    # difference between two different conformers rather than between two
-    # states of one conformer. It also embeds 4x more often than needed.
-    # An extension reuses S0's initial geometry (below) instead.
-    initial_xyz = None if metadata.get("extend") else _generate_initial_xyz(smiles)
 
-    # 2. Create / find molecule -- the first write of the transaction.
-    molecule = _get_or_create_molecule(
-        session, smiles, metadata, entrypoint.request_metadata,
-        priority=entrypoint.priority,
-    )
-
-    # 3. Create / find header entries
-    cs_header = _get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
-    opt_header = _get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
-    sp_header = _get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
-
-    header_ids = {
-        "confsearch": cs_header.id if cs_header else None,
-        "optimization": opt_header.id if opt_header else None,
-        "singlepoint": sp_header.id if sp_header else None,
-    }
-
-    base_path = settings.comp_data_path
-    s0 = _check_extension(session, molecule, header_ids, added) if metadata.get("extend") else None
-    if s0 is not None and by_user and any(h is not None and h.deleted for h in (cs_header, opt_header, sp_header)):
-        raise ValueError(f"{EXTEND_DELETED_HEADER} Nothing was submitted for this molecule.")
-    if s0 is not None:
-        initial_xyz = _initial_geometry(session, s0) or _generate_initial_xyz(smiles)
-        metadata = _with_s0_settings(metadata, s0)
-
-    # 4. Create states.
+def _create_states(
+    session: Session, molecule: Molecule, smiles: str, charge: int, multiplicity: int,
+    metadata: dict, header_ids: dict, base_path: Path, initial_xyz: str, added: set[str],
+) -> None:
+    """S0, the ESD states and the requested T1 / ox / red, each with its first task unless deferred."""
     # verticals_lowest_s0: S0's verticals run on S0* alone (engine.s0_seed).
     lowest = {s0_seed.VERTICALS_LOWEST_S0: True} if metadata.get(s0_seed.VERTICALS_LOWEST_S0) else None
     _create_state(
@@ -264,43 +264,19 @@ def _process_entrypoint_body(
     # seed_from_s0: no conformer search of their own; S0* seeds them (engine.s0_seed).
     seeded = {"defer": True, "extra_metadata": {s0_seed.SEED_FROM_S0: True}} \
         if metadata.get(s0_seed.SEED_FROM_S0) else {}
-
     if metadata.get("request_T1", False):
         _create_state(
             session, molecule, smiles, "T1", multiplicity + 2, charge,
             metadata, header_ids, base_path, initial_xyz, **seeded,
         )
-
-    if metadata.get("request_ox", False):
-        ox_charge = charge + 1
-        ox_mult = calculate_altered_multiplicity(multiplicity, charge, ox_charge)
-        _create_state(
-            session, molecule, smiles, "ox", ox_mult, ox_charge,
-            metadata, header_ids, base_path, initial_xyz, **seeded,
-        )
-
-    if metadata.get("request_red", False):
-        red_charge = charge - 1
-        red_mult = calculate_altered_multiplicity(multiplicity, charge, red_charge)
-        _create_state(
-            session, molecule, smiles, "red", red_mult, red_charge,
-            metadata, header_ids, base_path, initial_xyz, **seeded,
-        )
-
-    if s0 is not None:
-        _extend_s0(session, s0, metadata, added)
-
-    # NMR shifts need reference shieldings at the same method.
-    if categories.NMR in added:
-        nmr_references.ensure_references(session, entrypoint, metadata)
-
-    # 5. Mark entrypoint as started
-    entrypoint.time_started = datetime.now(timezone.utc)
-    session.add(entrypoint)
-    session.flush()
-
-    logger.info("Entrypoint %d processed successfully", entrypoint.id)
-    return True
+    for description, delta in (("ox", 1), ("red", -1)):
+        if metadata.get(f"request_{description}", False):
+            new_charge = charge + delta
+            _create_state(
+                session, molecule, smiles, description,
+                calculate_altered_multiplicity(multiplicity, charge, new_charge), new_charge,
+                metadata, header_ids, base_path, initial_xyz, **seeded,
+            )
 
 
 def _state(session: Session, molecule: Molecule, description: str, header_ids: dict) -> Optional[MoleculeState]:
@@ -319,10 +295,11 @@ def _state(session: Session, molecule: Molecule, description: str, header_ids: d
 def _regular_t1(session: Session, molecule: Molecule, header_ids: dict) -> bool:
     """Whether *molecule* has a T1 state of its own (not ESD's triplet) with these headers."""
     state = _state(session, molecule, "T1", header_ids)
-    return state is not None and not json.loads(state.metadata_json or "{}").get("esd_role")
+    return state is not None and not state_metadata(state).get("esd_role")
 
 
 def _initial_geometry(session: Session, state: MoleculeState) -> Optional[str]:
+    """The XYZ *state* started from (its ``initial`` geometry), if it has one."""
     geometry = session.exec(
         select(MoleculeGeometry).where(MoleculeGeometry.state_id == state.id, MoleculeGeometry.label == "initial")
     ).first()
@@ -332,7 +309,7 @@ def _initial_geometry(session: Session, state: MoleculeState) -> Optional[str]:
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
     """*metadata* with S0's imaginary-mode cutoff keys and ``advanced`` in place of the request's."""
     keys = ("imag_freq_tolerance", "strict_convergence", "advanced")
-    s0_metadata = json.loads(s0.metadata_json or "{}")
+    s0_metadata = state_metadata(s0)
     return {**{k: v for k, v in metadata.items() if k not in keys},
             **{k: s0_metadata[k] for k in keys if k in s0_metadata}}
 
@@ -367,7 +344,7 @@ def _extend_s0(session: Session, s0: MoleculeState, metadata: dict, added: set[s
     Conformers still optimising get them from their follow-ups, which read the
     updated metadata.
     """
-    from autodft.engine.state_machine import _category_followups, _create_singlepoint_task
+    from autodft.engine.state_machine import category_followups, create_singlepoint_task
 
     if not added:
         return
@@ -376,12 +353,12 @@ def _extend_s0(session: Session, s0: MoleculeState, metadata: dict, added: set[s
         flags[categories.ESD_HT] = bool(metadata.get(categories.ESD_HT))
     subset = {**flags, **{name: metadata[name] for key in added
                           for name in categories.OPTIONS.get(key, {}) if name in metadata}}
-    state_metadata = json.loads(s0.metadata_json) if s0.metadata_json else {}
-    state_metadata.update(categories.snapshot(subset))
+    s0_metadata = state_metadata(s0)
+    s0_metadata.update(categories.snapshot(subset))
     if categories.ESD in added:
         # Its conformers ran at the header's own Opt level; later ones stay there too (no TightOpt).
-        state_metadata[ESD_ADDED_LATER] = True
-    s0.metadata_json = json.dumps(state_metadata)
+        s0_metadata[ESD_ADDED_LATER] = True
+    s0.metadata_json = json.dumps(s0_metadata)
     session.add(s0)
     for opt in _finished_optimisations(session, s0):
         if opt.has_followups or opt.output_geometry_id is None:
@@ -389,14 +366,15 @@ def _extend_s0(session: Session, s0: MoleculeState, metadata: dict, added: set[s
         have = {t.task_type for t in session.exec(
             select(ComputationTask).where(ComputationTask.depends_on_task_id == opt.id)
         ).all()}
-        for task_type in _category_followups("S0", subset):
+        for task_type in category_followups("S0", subset):
             if task_type not in have:
-                _create_singlepoint_task(session, s0.id, s0.singlepoint_header_id,
+                create_singlepoint_task(session, s0.id, s0.singlepoint_header_id,
                                          opt.output_geometry_id, opt.id, task_type)
     logger.info("Extended S0 state %d with %s", s0.id, ", ".join(sorted(added)))
 
 
 def _finished_optimisations(session: Session, state: MoleculeState) -> list[ComputationTask]:
+    """*state*'s successful optimisation tasks."""
     return session.exec(
         select(ComputationTask).where(
             ComputationTask.state_id == state.id,
@@ -416,7 +394,7 @@ def _job_file(session: Session, task: ComputationTask, name: str) -> bool:
 
 
 # ======================================================================
-# Electronic-structure helpers (ported from electronic_utils.py)
+# Electronic-structure helpers
 # ======================================================================
 
 def count_radical_centers(mol) -> int:
@@ -462,25 +440,19 @@ def mol_from_smiles(smiles: str):
 
 
 def get_charge_and_multiplicity(smiles: str) -> Tuple[int, int]:
-    """Determine charge and spin multiplicity from a SMILES string.
+    """Charge and spin multiplicity of a SMILES string, from RDKit.
 
-    Uses RDKit when available; falls back to charge=0, multiplicity=1
-    if RDKit is not installed.
+    Raises ValueError when RDKit is missing or cannot parse it: a guessed neutral
+    singlet would run a charged or radical molecule as the wrong species.
     """
     try:
         from rdkit import Chem
-
-        mol = mol_from_smiles(smiles)
-        if mol is None:
-            logger.warning("RDKit could not parse SMILES '%s'; defaulting to 0/1", smiles)
-            return 0, 1
-
-        charge = Chem.GetFormalCharge(mol)
-        return charge, count_radical_centers(mol) + 1
-
-    except ImportError:
-        logger.warning("RDKit not available; defaulting charge=0, multiplicity=1")
-        return 0, 1
+    except ImportError as exc:
+        raise ValueError(f"RDKit is not installed, so the charge and multiplicity of {smiles!r} are unknown") from exc
+    mol = mol_from_smiles(smiles)
+    if mol is None:
+        raise ValueError(f"RDKit could not parse {smiles!r}, so its charge and multiplicity are unknown")
+    return Chem.GetFormalCharge(mol), count_radical_centers(mol) + 1
 
 
 def calculate_altered_multiplicity(
@@ -835,7 +807,6 @@ def _create_state(
     opt_hid = header_ids.get("optimization")
     sp_hid = header_ids.get("singlepoint")
 
-    # Check for duplicate
     existing = session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
@@ -848,68 +819,20 @@ def _create_state(
     if nmr_references.is_reference_project(metadata.get("project_name", "")):
         # A reference at the same headers but another NMR method or Advanced method settings is its own state.
         key = (categories.options(metadata).get("nmr_method"), advanced.stored_method_settings(metadata))
-        stored = [(s, json.loads(s.metadata_json or "{}")) for s in existing]
+        stored = [(s, state_metadata(s)) for s in existing]
         existing = [s for s, meta in stored
                     if (nmr_references.method_key(meta), advanced.stored_method_settings(meta)) == key]
-    existing = existing[0] if existing else None
-
-    if existing is not None:
+    if existing:
         logger.info("State '%s' already exists for molecule %d (state_id=%d)",
-                     description, molecule.id, existing.id)
+                    description, molecule.id, existing[0].id)
         return
-
-    # Build per-state metadata
-    # Defaults must match what the followup code assumes, because storing a
-    # key at all means the consumer's own default never applies. Defaulting
-    # everything to False (the previous behaviour) turned an omitted
-    # `request_optimization` into "no optimizations", and an omitted
-    # `max_conformers_<state>` into `conformer_geoms[:False]` == an empty
-    # list -- a state that finished its conformer search and then silently
-    # stopped. Both submitters populate every key today, so this was latent,
-    # but direct DB inserts and older clients hit it.
-    _defaults = {
-        "request_optimization": True,
-        "request_singlepoint": True,
-        "request_singlepoint_vertical_excitations": True,
-        "request_singlepoint_nbo": False,
-        f"max_conformers_{description}": 1,
-    }
-    state_metadata = {
-        k: metadata.get(k, default)
-        for k, default in _defaults.items()
-    }
-
-    # Categories hang off S0 only, and only when requested, so an unflagged
-    # submission's metadata is exactly what it always was.
-    if description == "S0":
-        state_metadata.update(categories.snapshot(metadata))
-
-    if conformer_selection.DIVERSITY_WINDOW in metadata:
-        state_metadata[conformer_selection.DIVERSITY_WINDOW] = float(metadata[conformer_selection.DIVERSITY_WINDOW])
-
-    # See results.imaginary_cutoff; an entrypoint queued before the tolerance keeps the old rule.
-    if "imag_freq_tolerance" in metadata:
-        state_metadata["imag_freq_tolerance"] = float(metadata["imag_freq_tolerance"])
-    elif metadata.get("strict_convergence") is False:
-        state_metadata["strict_convergence"] = False
-
-    # Densities, NBO and Reactivity apply to every state's own energy singlepoint, not
-    # only S0's -- harmless for S1, which has none. {} when neither is
-    # requested, so this never contradicts the snapshot above.
-    state_metadata.update(categories.every_state_snapshot(metadata))
-
-    if "advanced" in metadata:
-        state_metadata["advanced"] = metadata["advanced"]
-
-    if extra_metadata:
-        state_metadata.update(extra_metadata)
 
     state = MoleculeState(
         molecule_id=molecule.id,
         description=description,
         multiplicity=multiplicity,
         charge=charge,
-        metadata_json=json.dumps(state_metadata),
+        metadata_json=json.dumps(_new_state_metadata(description, metadata, extra_metadata)),
         confsearch_header_id=cs_hid,
         optimization_header_id=opt_hid,
         singlepoint_header_id=sp_hid,
@@ -918,84 +841,79 @@ def _create_state(
     session.flush()
     logger.info("Created state '%s' id=%d for molecule %d", description, state.id, molecule.id)
 
-    # Create directories
     _create_state_directories(base_path, molecule.id, state.id, description)
-
-    # Every state of a molecule starts from the same embedded geometry --
-    # see the note at the call site.
-    geom = MoleculeGeometry(
-        state_id=state.id,
-        xyz_data=initial_xyz,
-        energy=None,
-        label="initial",
-    )
+    # Every state of a molecule starts from the same embedded geometry.
+    geom = MoleculeGeometry(state_id=state.id, xyz_data=initial_xyz, energy=None, label="initial")
     session.add(geom)
     session.flush()
 
     if defer:
         logger.info("State '%s' id=%d waits for its seed geometry", description, state.id)
         return
+    _create_first_task(session, state, geom, metadata, base_path)
 
-    do_confsearch = metadata.get("request_confsearch", True) and cs_hid is not None
 
-    if do_confsearch:
-        # Standard path: conformer search -> optimization -> singlepoint
-        task = ComputationTask(
-            task_type=TaskType.confsearch,
-            state_id=state.id,
-            header_id=cs_hid,
-            input_geometry_id=geom.id,
-            has_followups=True,
-            status=TaskStatus.created,
-        )
-        session.add(task)
-        session.flush()
+def _new_state_metadata(description: str, metadata: dict, extra_metadata: Optional[dict]) -> dict:
+    """A new state's metadata from the request's."""
+    # Stored keys override their consumer's own default, so these must be the consumers' defaults.
+    defaults = {
+        "request_optimization": True,
+        "request_singlepoint": True,
+        "request_singlepoint_vertical_excitations": True,
+        "request_singlepoint_nbo": False,
+        f"max_conformers_{description}": conformer_selection.MAX_CONFORMERS_DEFAULT,
+    }
+    state_meta = {k: metadata.get(k, default) for k, default in defaults.items()}
 
-        task_dir = (
-            base_path
-            / f"mol_{molecule.id}"
-            / f"state_{state.id}_{description}"
-            / "tasks"
-            / f"{task.id}_{TaskType.confsearch.value}"
-        )
-        task_dir.mkdir(parents=True, exist_ok=True)
-        task.task_path = str(task_dir)
-        session.add(task)
-        session.flush()
-        logger.info("Created confsearch task id=%d for state %d", task.id, state.id)
+    # Categories hang off S0 only, and only when requested.
+    if description == "S0":
+        state_meta.update(categories.snapshot(metadata))
+    if conformer_selection.DIVERSITY_WINDOW in metadata:
+        state_meta[conformer_selection.DIVERSITY_WINDOW] = float(metadata[conformer_selection.DIVERSITY_WINDOW])
+    # See results.imaginary_cutoff; an entrypoint queued before the tolerance keeps the old rule.
+    if "imag_freq_tolerance" in metadata:
+        state_meta["imag_freq_tolerance"] = float(metadata["imag_freq_tolerance"])
+    elif metadata.get("strict_convergence") is False:
+        state_meta["strict_convergence"] = False
+    # Densities, NBO and Reactivity apply to every state's own energy singlepoint ({} when unrequested).
+    state_meta.update(categories.every_state_snapshot(metadata))
+    if "advanced" in metadata:
+        state_meta["advanced"] = metadata["advanced"]
+    if extra_metadata:
+        state_meta.update(extra_metadata)
+    return state_meta
 
+
+def _create_first_task(
+    session: Session, state: MoleculeState, geom: MoleculeGeometry, metadata: dict, base_path: Path,
+) -> None:
+    """The state's conformer search, or without one its optimisation from the initial geometry."""
+    from autodft.engine.state_machine import task_dir
+
+    if metadata.get("request_confsearch", True) and state.confsearch_header_id is not None:
+        task_type, header_id = TaskType.confsearch, state.confsearch_header_id
+    elif state.optimization_header_id is not None:
+        task_type, header_id = TaskType.optimization, state.optimization_header_id
     else:
-        # Skip conformer search: go directly to optimization with initial geometry
-        if opt_hid is None:
-            logger.warning("No optimization header for state %d; skipping task creation", state.id)
-            return
+        logger.warning("No optimization header for state %d; skipping task creation", state.id)
+        return
 
-        task = ComputationTask(
-            task_type=TaskType.optimization,
-            state_id=state.id,
-            header_id=opt_hid,
-            input_geometry_id=geom.id,
-            has_followups=True,
-            status=TaskStatus.created,
-        )
-        session.add(task)
-        session.flush()
-
-        task_dir = (
-            base_path
-            / f"mol_{molecule.id}"
-            / f"state_{state.id}_{description}"
-            / "tasks"
-            / f"{task.id}_{TaskType.optimization.value}"
-        )
-        task_dir.mkdir(parents=True, exist_ok=True)
-        task.task_path = str(task_dir)
-        session.add(task)
-        session.flush()
-        logger.info(
-            "Created optimization task id=%d for state %d (skipping confsearch, using RDKit geometry)",
-            task.id, state.id,
-        )
+    task = ComputationTask(
+        task_type=task_type,
+        state_id=state.id,
+        header_id=header_id,
+        input_geometry_id=geom.id,
+        has_followups=True,
+        status=TaskStatus.created,
+    )
+    session.add(task)
+    session.flush()
+    path = task_dir(base_path, state, task)
+    path.mkdir(parents=True, exist_ok=True)
+    task.task_path = str(path)
+    session.add(task)
+    session.flush()
+    logger.info("Created %s task id=%d for state %d", task_type.value, task.id, state.id)
 
 
 def _create_state_directories(
@@ -1005,11 +923,12 @@ def _create_state_directories(
     description: str,
 ) -> None:
     """Create the directory structure for a state."""
-    mol_dir = base_path / f"mol_{molecule_id}"
-    state_dir = mol_dir / f"state_{state_id}_{description}"
-    (state_dir / "geometries").mkdir(parents=True, exist_ok=True)
-    (state_dir / "tasks").mkdir(parents=True, exist_ok=True)
-    logger.debug("Created directories for state %d at %s", state_id, state_dir)
+    from autodft.engine.state_machine import state_dir
+
+    path = state_dir(base_path, molecule_id, state_id, description)
+    (path / "geometries").mkdir(parents=True, exist_ok=True)
+    (path / "tasks").mkdir(parents=True, exist_ok=True)
+    logger.debug("Created directories for state %d at %s", state_id, path)
 
 
 # Two atoms placed closer than this (in Å) are taken as a sign that the

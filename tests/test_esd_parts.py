@@ -10,8 +10,10 @@ import pytest
 from autodft import categories
 from autodft.config import Settings
 from autodft.engine import photophysics
-from autodft.engine.state_machine import _create_job_for_task
-from autodft.models import TaskStatus, TaskType
+from sqlmodel import select
+
+from autodft.engine.state_machine import _build_job, _create_job_for_task
+from autodft.models import ComputationJob, TaskStatus, TaskType
 from autodft.qm.orca import esd_inputs
 from autodft.qm.orca.parser import OrcaParser
 from tests.test_esd_analysis import _analyse
@@ -167,5 +169,7 @@ def test_a_part_whose_inputs_changed_is_refused(session, esd):
     session.add(task)
     session.commit()
     task.task_path = str(esd["tmp_path"] / "rates" / "changed")
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    assert not _build_job(session, task, 1, Settings(), OrcaParser())
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
     assert job.success is False and "no longer runs the jobs" in job.fail_reason
+    assert task.status == TaskStatus.failed

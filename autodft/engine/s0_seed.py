@@ -11,11 +11,12 @@ import json
 import logging
 
 from sqlalchemy.exc import SQLAlchemyError
-from sqlmodel import Session, col, select
+from sqlmodel import Session, select
 
 from autodft.engine import photophysics
 from autodft.engine.state_machine import create_verticals, paused_project_names
-from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
+from autodft.models import Molecule, MoleculeState
+from autodft.models.state import metadata_value, state_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,7 @@ def _waiting(session: Session, flag: str, done: str) -> list[tuple[Molecule, Mol
     """States flagged *flag* without their *done* record, of live molecules."""
     paused = paused_project_names(session)
     states = session.exec(
-        select(MoleculeState).where(
-            col(MoleculeState.metadata_json).contains(f'"{flag}": true'),
-            ~col(MoleculeState.metadata_json).contains(f'"{done}"'),
-        )
+        select(MoleculeState).where(metadata_value(flag) == 1, metadata_value(done).is_(None))
     ).all()
     out = []
     for state in states:
@@ -54,6 +52,7 @@ def _waiting(session: Session, flag: str, done: str) -> list[tuple[Molecule, Mol
 
 
 def _guarded(step, what: str) -> None:
+    """Run *step*; any error but the database's is logged and stops only this molecule."""
     try:
         step()
     except SQLAlchemyError:
@@ -63,26 +62,16 @@ def _guarded(step, what: str) -> None:
 
 
 def _seed(session: Session, molecule: Molecule, s0: MoleculeState, state: MoleculeState) -> None:
+    """Start *state*'s optimisation from S0* once S0 is finished, or record why there is none."""
     if not photophysics.s0_finished(session, s0):
         return
     opt, geometry, error = photophysics.s0_star(session, molecule, s0)
-    metadata = json.loads(state.metadata_json or "{}")
+    metadata = state_metadata(state)
     if geometry is None:
         metadata["s0_seed"] = {"error": error}
         logger.warning("Molecule %d: no S0 conformer to seed %s from: %s", molecule.id, state.description, error)
     else:
-        # Labelled as ESD's seeds are, so a rerun of S0* removes the seeded work too.
-        seed = MoleculeGeometry(state_id=state.id, xyz_data=geometry.xyz_data, label=f"seed_from_task_{opt.id}")
-        session.add(seed)
-        session.flush()
-        session.add(ComputationTask(
-            task_type=TaskType.optimization,
-            state_id=state.id,
-            header_id=state.optimization_header_id,
-            input_geometry_id=seed.id,
-            has_followups=True,
-            status=TaskStatus.created,
-        ))
+        photophysics.seed_optimisation(session, state, geometry, opt)
         metadata["s0_seed"] = {"task": opt.id}
         logger.info("Molecule %d: %s seeded from S0 optimisation %d", molecule.id, state.description, opt.id)
     state.metadata_json = json.dumps(metadata)
@@ -90,10 +79,11 @@ def _seed(session: Session, molecule: Molecule, s0: MoleculeState, state: Molecu
 
 
 def _verticals(session: Session, molecule: Molecule, s0: MoleculeState) -> None:
+    """Create S0's verticals on S0* once S0 is finished, or record why there is none."""
     if not photophysics.s0_finished(session, s0):
         return
     opt, geometry, error = photophysics.s0_star(session, molecule, s0)
-    metadata = json.loads(s0.metadata_json or "{}")
+    metadata = state_metadata(s0)
     if geometry is None:
         metadata["s0_verticals"] = {"error": error}
         logger.warning("Molecule %d: no S0 conformer for the verticals: %s", molecule.id, error)
