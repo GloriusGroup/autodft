@@ -351,20 +351,7 @@ class PipelineExtractor:
         family = bool(stored.shared_descriptions(states.values()))
         rows = []
         for r in results:
-            row = {
-                "molecule_id": r.molecule_id,
-                "smiles": r.smiles,
-                "state": r.state,
-                "conformer_index": r.conformer_index,
-                "opt_task_id": r.opt_task_id,
-                "e_singlepoint": r.e_singlepoint,
-                "e_correction": r.e_correction,
-                "e_combined": r.e_combined,
-                "e_vert_spin_change": r.e_vert_spin_change,
-                "e_vert_ox": r.e_vert_ox,
-                "e_vert_red": r.e_vert_red,
-                "note": r.note,
-            }
+            row = {field: getattr(r, field) for field in _SUMMARY_FIELDS}
             if family:
                 row["state_id"] = r.state_id
                 # A state that arrived since the states were read has no headers here.

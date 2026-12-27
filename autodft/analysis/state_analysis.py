@@ -249,6 +249,9 @@ def _parse_float(s: Optional[str]) -> Optional[float]:
         return None
 
 
+_ENERGY_KEYS = ("e_singlepoint", "e_correction", "e_combined", "e_vert_spin_change", "e_vert_ox", "e_vert_red")
+
+
 def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
     """ConformerResult rows from an archive's summary CSV (Hartree energies, opt_task_id for the geometries)."""
     results: list[ConformerResult] = []
@@ -267,13 +270,8 @@ def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
                 state=row.get("state", ""),
                 conformer_index=conf_idx,
                 opt_task_id=opt_task_id,
-                e_singlepoint=_parse_float(row.get("e_singlepoint")),
-                e_correction=_parse_float(row.get("e_correction")),
-                e_combined=_parse_float(row.get("e_combined")),
-                e_vert_spin_change=_parse_float(row.get("e_vert_spin_change")),
-                e_vert_ox=_parse_float(row.get("e_vert_ox")),
-                e_vert_red=_parse_float(row.get("e_vert_red")),
                 note=row.get("note") or None,
+                **{key: _parse_float(row.get(key)) for key in _ENERGY_KEYS},
             ))
     return results
 
