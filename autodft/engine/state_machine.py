@@ -1523,10 +1523,11 @@ def _render_job(
         time_limit=stage_config.time_limit,
         partition=settings.slurm.partition,
         nice=settings.slurm.nice,
-        keep_hessian=_keeps_hessian(state, task),
+        # Every optimisation, so ESD can be added later (Extend).
+        keep_hessian=task.task_type == TaskType.optimization,
         keep_cubes=_keeps_cubes(state, task),
         runs_nbo=_runs_nbo(state, task),
-        keep_wavefunction=_keeps_wavefunction(state, task),
+        keep_wavefunction=_is_reactivity(state, task),
         # Its log names how much memory per rank an MP2 response lacked.
         keep_mp2resp=task.task_type == TaskType.singlepoint_nmr,
         keep_esd_files=task.task_type.value.startswith("esd_"),
@@ -1804,11 +1805,6 @@ def _electron_count_tolerance(session: Session, task: ComputationTask) -> Option
     return float(value) if value is not None else None
 
 
-def _keeps_hessian(state: MoleculeState, task: ComputationTask) -> bool:
-    """Whether a job copies its Hessian back: every optimisation, so ESD can be added later (Extend)."""
-    return task.task_type == TaskType.optimization
-
-
 def _keeps_cubes(state: MoleculeState, task: ComputationTask) -> bool:
     """Whether a singlepoint's density cubes feed the Densities category."""
     if task.task_type != TaskType.singlepoint:
@@ -1823,11 +1819,6 @@ def _runs_nbo(state: MoleculeState, task: ComputationTask) -> bool:
     if task.task_type != TaskType.singlepoint:
         return False
     return bool(state_metadata(state).get(categories.NBO))
-
-
-def _keeps_wavefunction(state: MoleculeState, task: ComputationTask) -> bool:
-    """Whether a job copies its ``.gbw`` back: Reactivity singlepoints."""
-    return _is_reactivity(state, task)
 
 
 def _is_reactivity(state: MoleculeState, task: ComputationTask) -> bool:

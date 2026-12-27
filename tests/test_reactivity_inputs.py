@@ -12,7 +12,7 @@ from autodft import categories
 from autodft.config import Settings
 from sqlmodel import select
 
-from autodft.engine.state_machine import _build_job, _keeps_wavefunction, _runs_nbo
+from autodft.engine.state_machine import _build_job, _is_reactivity, _runs_nbo
 from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca import blocks
 from autodft.qm.orca.parser import OrcaParser
@@ -182,11 +182,11 @@ def test_gates():
     plain = MoleculeState(id=2, molecule_id=1, description="S0", charge=0, multiplicity=1, metadata_json="{}")
     for task_type in categories.REACTIVITY_TYPES:
         task = ComputationTask(task_type=TaskType(task_type), state_id=1, header_id=1)
-        assert _runs_nbo(state, task) and _keeps_wavefunction(state, task)
-        assert not _runs_nbo(plain, task) and not _keeps_wavefunction(plain, task)
+        assert _runs_nbo(state, task) and _is_reactivity(state, task)
+        assert not _runs_nbo(plain, task) and not _is_reactivity(plain, task)
     for task_type in ("singlepoint_uvvis", "singlepoint_nmr", "optimization"):
         task = ComputationTask(task_type=TaskType(task_type), state_id=1, header_id=1)
-        assert not _runs_nbo(state, task) and not _keeps_wavefunction(state, task)
+        assert not _runs_nbo(state, task) and not _is_reactivity(state, task)
 
 
 def test_reactivity_vertical_job(session, tmp_path):
