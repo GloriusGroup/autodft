@@ -1070,7 +1070,7 @@ def _submit_job(
                        job.id, adopted)
         result = SubmitResult(success=True, job_id=adopted)
     else:
-        result = scheduler.submit(submit_script, nice=settings.slurm.nice)
+        result = scheduler.submit(submit_script)
     if result.success:
         job.slurm_jobid = int(result.job_id)  # type: ignore[arg-type]
         job.slurm_status = SlurmStatus.PENDING

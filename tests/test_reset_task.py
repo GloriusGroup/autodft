@@ -460,7 +460,7 @@ def test_a_reset_during_a_submission_tick_neither_orphans_nor_doubles(tmp_path, 
         def get_queue_length(self):
             return 0
 
-        def submit(self, script, nice=0):
+        def submit(self, script):
             self.calls.append(Path(script).parent.name)
             if len(self.calls) == 1:  # the CLI's --force runs while this sbatch hangs
                 with Session(engine) as cli:

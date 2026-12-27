@@ -338,7 +338,7 @@ class TestTickPause:
             def get_queue_length(self):
                 return 0
 
-            def submit(self, script, nice=0):
+            def submit(self, script):
                 self.calls.append(Path(script).parent.name)
                 if len(self.calls) == 1:  # the archive starts while this sbatch runs
                     with get_session() as api:
@@ -486,7 +486,7 @@ class TestPossiblySent:
                 raise self.found
             return self.found
 
-        def submit(self, script, nice=0):
+        def submit(self, script):
             raise AssertionError("a paused project's job must not be sbatched")
 
     def _tick(self, env, found):

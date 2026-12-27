@@ -46,7 +46,7 @@ class Scheduler(ABC):
     """Interface that every job scheduler must implement."""
 
     @abstractmethod
-    def submit(self, script_path: Path, nice: int = 0) -> SubmitResult:
+    def submit(self, script_path: Path) -> SubmitResult:
         """Submit a job script and return the result."""
         ...
 
@@ -131,19 +131,10 @@ class SlurmScheduler(Scheduler):
         "socket error", "authentication", "munge",
     )
 
-    def submit(self, script_path: Path, nice: int | None = None) -> SubmitResult:
-        """Run ``sbatch`` on *script_path* and parse the returned job ID.
-
-        Args:
-            script_path: Absolute path to the ``submit.cmd`` file.
-            nice: SLURM nice value (overrides instance default if given).
-
-        Returns:
-            A :class:`SubmitResult` with the SLURM job ID on success.
-        """
-        nice_val = nice if nice is not None else self.nice
+    def submit(self, script_path: Path) -> SubmitResult:
+        """Run ``sbatch`` on *script_path* and parse the returned job ID."""
         script_path = Path(script_path)
-        cmd = self._command(["sbatch", f"--nice={nice_val}", str(script_path)])
+        cmd = self._command(["sbatch", f"--nice={self.nice}", str(script_path)])
 
         try:
             result = subprocess.run(
@@ -438,7 +429,7 @@ class LocalScheduler(Scheduler):
         self._counter: int = 0
         self._finished: dict[str, int] = {}  # job_id -> returncode
 
-    def submit(self, script_path: Path, nice: int = 0) -> SubmitResult:
+    def submit(self, script_path: Path) -> SubmitResult:
         """Execute the script in the background as a subprocess."""
         script_path = Path(script_path)
         if not script_path.exists():

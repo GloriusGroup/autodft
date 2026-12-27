@@ -498,7 +498,7 @@ class _StubScheduler:
     def get_status(self, job_id):
         return SlurmStatus.RUNNING
 
-    def submit(self, script, nice=0):
+    def submit(self, script):
         self.submitted += 1
 
         if self.succeed:
@@ -763,9 +763,9 @@ class TestPriorityThrottle:
         self._many_ready(session, sample_task, tmp_path, priority=1, count=60)
 
         class _SlowScheduler(_StubScheduler):
-            def submit(self, script, nice=0):
+            def submit(self, script):
                 time.sleep(0.02)
-                return super().submit(script, nice)
+                return super().submit(script)
 
         settings = Settings()
         settings.pipeline.max_submission_seconds_per_tick = 0.1
@@ -856,7 +856,7 @@ class TestPriorityThrottle:
             def get_queue_length(self):
                 return 0
 
-            def submit(self, script, nice=0):
+            def submit(self, script):
                 _CountOnly.submitted += 1
 
                 class _R:
