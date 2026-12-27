@@ -16,7 +16,7 @@ from autodft import categories
 from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.models.enums import TaskStatus, TaskType
-from autodft.models.molecule import Molecule
+from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.entrypoint import CalculationEntrypoint
@@ -98,7 +98,7 @@ class PipelineExtractor:
         with get_session() as session:
             mol_ids = [
                 m for m in session.exec(
-                    select(Molecule.id).where(Molecule.project_name == self.project_name)
+                    select(Molecule.id).where(Molecule.project_name == self.project_name, species())
                 ).all() if m is not None
             ]
             if not mol_ids:
@@ -143,7 +143,7 @@ class PipelineExtractor:
 
         with get_session() as session:
             molecules = session.exec(
-                select(Molecule).where(Molecule.project_name == self.project_name)
+                select(Molecule).where(Molecule.project_name == self.project_name, species())
             ).all()
 
             for mol in molecules:
@@ -203,7 +203,7 @@ class PipelineExtractor:
         with get_session() as session:
             states = {s.id: s for s in session.exec(
                 select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
-                .where(Molecule.project_name == self.project_name)
+                .where(Molecule.project_name == self.project_name, species())
             ).all()}
         if results is None:
             results = self.extract_results(all_conformers=all_conformers)
@@ -252,7 +252,7 @@ class PipelineExtractor:
         # Planned under a short session, copied with none open (see db.py).
         with get_session() as session:
             molecules = session.exec(
-                select(Molecule).where(Molecule.project_name == self.project_name)
+                select(Molecule).where(Molecule.project_name == self.project_name, species())
                 .order_by(col(Molecule.id))
             ).all()
             if molecules and all(m.archived for m in molecules):

@@ -23,7 +23,7 @@ from autodft.api.routes.common import (
     ProjectName,
     confirmation_error,
 )
-from autodft.models.molecule import project_is_archived
+from autodft.models.molecule import project_is_archived, species
 from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor
@@ -49,11 +49,11 @@ def api_projects(identity: Identity = Depends(current_identity)):
             names = [n for n in names if n in allowed]
 
         molecules = dict(session.exec(
-            select(Molecule.project_name, func.count()).group_by(Molecule.project_name)
+            select(Molecule.project_name, func.count()).where(species()).group_by(Molecule.project_name)
         ).all())
         archived = dict(session.exec(
             select(Molecule.project_name, func.count())
-            .where(Molecule.archived == True)  # noqa: E712
+            .where(Molecule.archived == True, species())  # noqa: E712
             .group_by(Molecule.project_name)
         ).all())
         tasks: dict[str, dict] = {}
@@ -92,7 +92,7 @@ def api_project_detail(name: ProjectName):
     with get_session() as session:
         mols = session.exec(
             select(Molecule)
-            .where(Molecule.project_name == name)
+            .where(Molecule.project_name == name, species())
             .order_by(col(Molecule.created_at).desc())
         ).all()
         mol_ids = [m.id for m in mols if m.id is not None]
@@ -196,7 +196,7 @@ def api_project_molecules_detail(name: ProjectName):
     with get_session() as session:
         mols = session.exec(
             select(Molecule)
-            .where(Molecule.project_name == name)
+            .where(Molecule.project_name == name, species())
             .order_by(col(Molecule.id).asc())
         ).all()
         if not mols:
@@ -305,6 +305,7 @@ def _project_tasks(session, name: str, task_types, *extra):
         .join(Molecule, MoleculeState.molecule_id == Molecule.id)
         .where(
             Molecule.project_name == name,
+            species(),
             ComputationTask.status == TaskStatus.successful,
             col(ComputationTask.task_type).in_(list(task_types)),
             *extra,
@@ -365,7 +366,7 @@ def api_project_sp_densities(name: ProjectName):
             st.id: (st, m) for st, m in session.exec(
                 select(MoleculeState, Molecule)
                 .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == name)
+                .where(Molecule.project_name == name, species())
             ).all()
             if densities.requested(m, st)
         }

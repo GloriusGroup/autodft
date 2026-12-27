@@ -18,6 +18,7 @@ from autodft.db import get_session
 from autodft.extraction import extractor, results
 from autodft.extraction.extractor import ConformerResult
 from autodft.models import ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
+from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 
 SP_KINDS = {
@@ -41,7 +42,7 @@ def _flagged_states(session: Session, project_name: str) -> list[tuple[Molecule,
     rows = session.exec(
         select(Molecule, MoleculeState)
         .join(MoleculeState, col(MoleculeState.molecule_id) == col(Molecule.id))
-        .where(Molecule.project_name == project_name,
+        .where(Molecule.project_name == project_name, species(),
                col(MoleculeState.metadata_json).contains(categories.REACTIVITY))
         .order_by(col(Molecule.id), col(MoleculeState.id))
     ).all()

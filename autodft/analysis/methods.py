@@ -18,6 +18,7 @@ from autodft.engine.state_machine import (
 )
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
+from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
@@ -141,7 +142,7 @@ def _cutoff(state: MoleculeState, metadata: dict) -> dict:
 def _project_rows(statement, project: str):
     return (statement.join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
             .join(Molecule, Molecule.id == MoleculeState.molecule_id)
-            .where(Molecule.project_name == project))
+            .where(Molecule.project_name == project, species()))
 
 
 def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
@@ -230,7 +231,7 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
     """Every group of *project*'s states with what it ran with, and the current pipeline config."""
     states = session.exec(
         select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
-        .where(Molecule.project_name == project).order_by(col(MoleculeState.id))
+        .where(Molecule.project_name == project, species()).order_by(col(MoleculeState.id))
     ).all()
     metas = {s.id: state_metadata(s) for s in states}
     newest: dict[int, dict] = {}

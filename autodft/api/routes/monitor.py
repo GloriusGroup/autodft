@@ -32,6 +32,7 @@ from autodft.models import (
     TaskType,
 )
 from autodft.models.enums import SLURM_STATUS_GROUPS
+from autodft.models.molecule import species
 
 router = APIRouter()
 
@@ -47,7 +48,7 @@ def api_overview(identity: Identity = Depends(current_identity)):
     with get_session() as session:
         molecule_count = session.exec(
             scope_molecules(
-                select(func.count()).select_from(Molecule), session, identity,
+                select(func.count()).select_from(Molecule).where(species()), session, identity,
             )
         ).one()
 
@@ -102,7 +103,7 @@ def api_molecules(
 ):
     """List molecules with optional project filter."""
     with get_session() as session:
-        stmt = select(Molecule).order_by(col(Molecule.created_at).desc())
+        stmt = select(Molecule).where(species()).order_by(col(Molecule.created_at).desc())
         if project:
             stmt = stmt.where(
                 Molecule.project_name == resolve_project(session, identity, project)

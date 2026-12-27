@@ -49,7 +49,7 @@ from autodft.models import (
     MoleculeState,
 )
 from autodft.models.geometry import MoleculeGeometry
-from autodft.models.molecule import project_is_archived
+from autodft.models.molecule import project_is_archived, species
 from autodft.models.result import JobResult
 from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header
@@ -296,7 +296,7 @@ def cache_signature(project_name: str) -> tuple:
         return (
             statement.join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
             .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-            .where(Molecule.project_name == project_name)
+            .where(Molecule.project_name == project_name, species())
         )
 
     with get_session() as session:
@@ -314,7 +314,7 @@ def cache_signature(project_name: str) -> tuple:
                 MoleculeState.optimization_header_id, MoleculeState.singlepoint_header_id,
             )
             .outerjoin(MoleculeState, MoleculeState.molecule_id == Molecule.id)
-            .where(Molecule.project_name == project_name)
+            .where(Molecule.project_name == project_name, species())
             .order_by(col(Molecule.id), col(MoleculeState.id))
         ).all()
         header_ids = sorted({hid for row in states for hid in row[5:] if hid is not None})
@@ -373,7 +373,7 @@ class _Project:
 def _load_project(project_name: str, all_results: list[ConformerResult]) -> _Project:
     with get_session() as session:
         mols = session.exec(
-            select(Molecule).where(Molecule.project_name == project_name).order_by(col(Molecule.id).asc())
+            select(Molecule).where(Molecule.project_name == project_name, species()).order_by(col(Molecule.id).asc())
         ).all()
         data = _Project(mols=list(mols))
         mol_ids = [m.id for m in mols if m.id is not None]

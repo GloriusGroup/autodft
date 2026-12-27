@@ -460,11 +460,11 @@ def extension(
 
 def present(session: Session, project_name: str, canonical_smiles: str) -> set[str]:
     """The categories the molecule's S0 states already ask for (empty if it does not exist)."""
-    from autodft.models.molecule import Molecule
+    from autodft.models.molecule import Molecule, species
     from autodft.models.state import MoleculeState, state_metadata
 
     molecule = session.exec(
-        select(Molecule).where(Molecule.smiles == canonical_smiles, Molecule.project_name == project_name)
+        select(Molecule).where(Molecule.smiles == canonical_smiles, Molecule.project_name == project_name, species())
     ).first()
     if molecule is None:
         return set()
@@ -490,7 +490,7 @@ def existing_conflict(
     extended, so a molecule computed before a category existed stays as it was.
     """
     from autodft.models.header import header_ids_for
-    from autodft.models.molecule import Molecule
+    from autodft.models.molecule import Molecule, species
     from autodft.models.state import MoleculeState, state_metadata
     from autodft.qm.orca import versions
 
@@ -498,6 +498,7 @@ def existing_conflict(
         select(Molecule).where(
             Molecule.smiles == canonical_smiles,
             Molecule.project_name == project_name,
+            species(),
         )
     ).first()
     if molecule is None:

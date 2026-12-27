@@ -36,6 +36,7 @@ from autodft.engine import entrypoint_processor
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.extraction.results import imaginary_cutoff
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
+from autodft.models.molecule import species
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import stored_method_settings
@@ -127,7 +128,7 @@ def api_submit(
 
 def _extend_scope(session, name: str) -> dict:
     """What a project's molecules already have, for Extend: headers, Advanced settings, categories, states, options."""
-    molecules = session.exec(select(Molecule).where(Molecule.project_name == name)).all()
+    molecules = session.exec(select(Molecule).where(Molecule.project_name == name, species())).all()
     live = [m for m in molecules if not m.archived]
     ids = [m.id for m in live]
     states = session.exec(select(MoleculeState).where(col(MoleculeState.molecule_id).in_(ids))).all() if ids else []
@@ -298,7 +299,7 @@ def _state_descriptions(session, project: str, canonical: str) -> set[str]:
     """The state descriptions *canonical* already has in *project*."""
     return set(session.exec(
         select(MoleculeState.description).join(Molecule, Molecule.id == MoleculeState.molecule_id)
-        .where(Molecule.project_name == project, Molecule.smiles == canonical)
+        .where(Molecule.project_name == project, species(), Molecule.smiles == canonical)
     ).all())
 
 

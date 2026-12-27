@@ -24,7 +24,7 @@ from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.geometry import MoleculeGeometry
 from autodft.models.header import ComputationHeader, header_ids_for
 from autodft.models.job import ComputationJob
-from autodft.models.molecule import Molecule
+from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.enums import TaskType, TaskStatus
@@ -223,7 +223,7 @@ def _checked_request(
     added = wanted
     if metadata.get("extend"):
         if not session.exec(select(Molecule.id).where(
-            Molecule.smiles == canonicalize_smiles(smiles), Molecule.project_name == project,
+            Molecule.smiles == canonicalize_smiles(smiles), Molecule.project_name == project, species(),
         )).first():
             raise ValueError(f"{smiles} is not in {project}; only its molecules can be extended.")
         # Extending a finished molecule adds only the categories it lacks.
@@ -553,6 +553,7 @@ def _get_or_create_molecule(
         select(Molecule).where(
             Molecule.smiles == canonical_smiles,
             Molecule.project_name == project_name,
+            species(),
         )
     ).first()
 
@@ -725,6 +726,7 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     rows = session.exec(
         select(MoleculeState.metadata_json).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
             Molecule.project_name == project,
+            species(),
             MoleculeState.description == "S0",
             MoleculeState.confsearch_header_id == ids[0],
             MoleculeState.optimization_header_id == ids[1],
