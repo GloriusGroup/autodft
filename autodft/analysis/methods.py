@@ -12,6 +12,7 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from autodft import categories
+from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
 from autodft.engine.state_machine import (
     _esd_role, _get_job_charge_multiplicity, _parse_resources_from_header, render_job_input,
@@ -21,13 +22,12 @@ from autodft.models import ComputationHeader, ComputationJob, ComputationTask, M
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
 from autodft.qm.orca.blocks import _keyword_lines, is_tight_optimization, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
-from autodft.qm.orca.retry import MAX_JOB_MEM_MB, build_strategies
+from autodft.qm.orca.retry import MAX_JOB_MEM_MB, MAX_MAXCORE_MB, build_strategies
 
 # Documented ORCA defaults; the others say "ORCA default" without a value.
 _ORCA_DEFAULTS = {"grid": "DEFGRID2", "geom_convergence": "Normal"}
 _LEVEL = r"(Sloppy|Loose|Normal|Medium|Strong|Tight|VeryTight|Extreme)"
 _RI = {name.lower(): name for name in ("RIJCOSX", "RIJONX", "RI-J", "RIJK", "NoRI", "RI")}
-_SOLVATION_RE = re.compile(r"(CPCMC?|SMD)(?:\((.*)\))?", re.IGNORECASE)
 _VERSION_RE = re.compile(r"Program Version\s+(\d+(?:\.\d+)+)")
 _VERSION_BYTES = 65536
 _PIPELINE_STAGES = ("confsearch", "optimization", "singlepoint", "excited_optimization", "esd", "esd_tddft",
@@ -36,9 +36,9 @@ _TYPE_ORDER = {t: i for i, t in enumerate(TaskType)}
 _RETRY_EFFECTS = {
     "IncreaseResources": lambda s: (
         f"abnormal termination or timeout: at least {s.nprocs} cores and {s.time_limit}; a memory failure "
-        f"instead keeps the job's cores and time, %maxcore up to {s.mem_per_core} MB, or 1.5x its own "
-        f"if already as high; never fewer cores or less memory; each SLURM OOM adds 25 % to --mem, compounding; "
-        f"--mem capped at {s.max_mem_per_job_mb or MAX_JOB_MEM_MB} MB"),
+        f"instead keeps the job's cores and time, %maxcore up to {min(s.mem_per_core, MAX_MAXCORE_MB)} MB, "
+        f"or 1.5x its own if already as high; never fewer cores or less memory; each SLURM OOM adds 25 % "
+        f"to --mem, compounding; --mem capped at {s.max_mem_per_job_mb or MAX_JOB_MEM_MB} MB"),
     "IncreaseMaxIter": lambda s: f"optimisation not converged: %geom MaxIter {s.max_iter}",
     "TightenConvergence": lambda s: "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened",
     "PerturbImaginaryMode": lambda s: (
@@ -84,7 +84,7 @@ def describe(header_text: str, stage: str) -> dict:
             found["ri"] = _RI[token.lower()]
         elif re.fullmatch(r"\S+/JK?|AutoAux", token, re.IGNORECASE):
             found["aux_basis"] = token
-        elif match := _SOLVATION_RE.fullmatch(token):
+        elif match := MODEL_TOKEN_RE.fullmatch(token):
             found["solvation"] = match.group(1).upper()
             if match.group(2):
                 found["solvent"] = match.group(2)
