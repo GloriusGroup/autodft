@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, List, Optional
 
+from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import Field, Relationship, SQLModel, col, select
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ class Molecule(SQLModel, table=True):
     states: List["MoleculeState"] = Relationship(back_populates="molecule")
 
 
-def species():
+def species() -> ColumnElement[bool]:
     """Filter keeping species molecules (not TS hosts)."""
     return col(Molecule.kind).is_(None)
 

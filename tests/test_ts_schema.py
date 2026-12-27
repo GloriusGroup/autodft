@@ -9,7 +9,8 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 import autodft.models  # noqa: F401 - registers every table
 from autodft.api import admin_ops
-from autodft.db import _migrate_sqlite_schema
+from autodft.config import Settings
+from autodft.db import _migrate_sqlite_schema, get_engine, init_db, reset_engine
 from autodft.models import Molecule, TaskType, TsReaction
 from autodft.models.molecule import species
 
@@ -78,10 +79,15 @@ def test_an_existing_database_gets_the_kind_column(tmp_path: Path):
 
 
 def test_init_db_creates_the_table(tmp_path: Path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'new.db'}")
-    SQLModel.metadata.create_all(engine)
-    with engine.connect() as conn:
-        tables = {row[0] for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    settings = Settings()
+    settings.storage.data_path = str(tmp_path)
+    reset_engine()
+    try:
+        init_db(settings)
+        with get_engine(settings).connect() as conn:
+            tables = {row[0] for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    finally:
+        reset_engine()
     assert "ts_reactions" in tables
 
 

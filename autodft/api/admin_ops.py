@@ -1434,9 +1434,9 @@ def preview_database_reset(session: Session) -> dict:
 
 # The tables a database reset empties, by the name its counts use.
 _TABLES = (
-    ("ts_reactions", TsReaction), ("molecules", Molecule), ("states", MoleculeState), ("tasks", ComputationTask),
-    ("geometries", MoleculeGeometry), ("jobs", ComputationJob), ("entrypoints", CalculationEntrypoint),
-    ("job_results", JobResult),
+    ("ts_reactions", TsReaction), ("molecules", Molecule), ("states", MoleculeState),
+    ("tasks", ComputationTask), ("geometries", MoleculeGeometry), ("jobs", ComputationJob),
+    ("entrypoints", CalculationEntrypoint), ("job_results", JobResult),
 )
 
 
