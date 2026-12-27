@@ -40,6 +40,7 @@ class HeaderUpdate(BaseModel):
 def api_headers(
     kind: Optional[str] = Query(None),
     include_deleted: bool = Query(False),
+    identity: Identity = Depends(current_identity),
 ):
     """List computation headers.
 
@@ -48,8 +49,8 @@ def api_headers(
     custom headers are NOT returned — tag them explicitly to make them
     appear in a slot's dropdown).
 
-    Soft-deleted headers are hidden by default; pass
-    ``?include_deleted=true`` to see them (used by the manager view).
+    Soft-deleted headers are hidden by default; admin passes
+    ``?include_deleted=true`` to see them (the manager view). Ignored for anyone else.
     """
     defaults = [
         {
@@ -79,7 +80,7 @@ def api_headers(
 
     with get_session() as session:
         stmt = select(ComputationHeader).order_by(ComputationHeader.id.desc())  # type: ignore[union-attr]
-        if not include_deleted:
+        if not (include_deleted and identity.is_admin):
             stmt = stmt.where(ComputationHeader.deleted == False)  # noqa: E712
         if kind:
             # Strict match — untagged custom headers are intentionally

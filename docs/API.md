@@ -72,6 +72,24 @@ requests get a **303** to `/login?next=<original-path>`. A key belonging
 to a deactivated account stops working immediately, as does a session
 cookie issued to it.
 
+A request signed in by **cookie** that is not `GET`/`HEAD`/`OPTIONS` must
+also send `X-Requested-With` (any value; the dashboard sends `autodft`),
+else **403**. Another web app on the same host counts as same-site, so
+`SameSite=Lax` alone would let it post with your cookie; it cannot add a
+custom header without a CORS preflight. Requests with an API key are not
+affected. `/login`, `/logout` and `/static/*` are the only paths served
+without a credential.
+
+### Transport
+
+The dashboard listens on `api.host` (default `0.0.0.0`) over **plain
+HTTP**, so keys typed at `/login`, `X-AutoDFT-API-Key` headers and session
+cookies cross the network in cleartext. Reach it from outside the cluster
+LAN through an SSH tunnel (`ssh -L 8085:localhost:8085 <controller>`, then
+`http://localhost:8085`) or behind a TLS reverse proxy. The session cookie
+is marked `Secure` only when the request itself arrived over HTTPS, so
+plain-HTTP sign-in on the LAN keeps working.
+
 ### Project namespaces
 
 Every project belongs to someone and is stored as `owner/project`, so two
@@ -1097,7 +1115,7 @@ present, addressed by the string ids `default_confsearch` /
 
 Strict `kind` filter: untagged custom headers are intentionally hidden
 from slot-specific responses; they're still listed when no `kind` is
-passed. Soft-deleted headers are excluded unless `include_deleted=true`.
+passed. Soft-deleted headers are excluded unless admin sends `include_deleted=true` (ignored for anyone else).
 `legacy` marks a header a submission with Advanced settings refuses
 (see `advanced` under `POST /api/submit`): for a confsearch header only
 `PALn`, `%pal` and `%maxcore`, for the others anything Advanced owns.

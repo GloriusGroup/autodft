@@ -777,6 +777,9 @@ def api_job_download(job_id: int, identity: Identity = Depends(current_identity)
             content={"detail": "This job did not produce a single downloadable file."},
         )
     path = Path(result["path"])
+    if not path.resolve().is_relative_to(get_active_settings().export_data_path.resolve()):
+        logger.error("Job %d names a file outside the export root: %s", job_id, path)
+        return JSONResponse(status_code=404, content={"detail": "The produced file is not in the export folder."})
     if not path.is_file():
         return JSONResponse(status_code=404, content={"detail": "The produced file is no longer on disk."})
     return FileResponse(path, filename=path.name)

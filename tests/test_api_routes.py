@@ -82,3 +82,82 @@ def test_a_user_is_deactivated_by_a_json_body(env):
     reply = client.post("/api/admin/users/owner", headers=env["admin"], json={"active": False})
     assert reply.status_code == 200 and reply.json()["active"] is False
     assert client.post("/api/admin/users/owner", headers=env["admin"], json={"activ": True}).status_code == 422
+
+
+def _login(client, username: str, key: str) -> None:
+    reply = client.post("/login", data={"username": username, "password": key}, follow_redirects=False)
+    assert reply.status_code == 303
+
+
+def test_a_cookie_post_needs_the_csrf_header(env):
+    client = env["client"]
+    _login(client, "admin", env["admin_key"])
+    assert client.post("/api/admin/submission-hold/release").status_code == 403
+    assert client.post("/api/admin/submission-hold/release",
+                       headers={"X-Requested-With": "autodft"}).status_code == 200
+    assert client.get("/api/whoami").status_code == 200
+
+
+def test_an_api_key_post_needs_no_csrf_header(env):
+    assert env["client"].post("/api/admin/submission-hold/release", headers=env["admin"]).status_code == 200
+
+
+def test_the_session_cookie_is_secure_only_over_https(env):
+    from autodft.api.auth import COOKIE_NAME
+
+    for base, secure in (("http://lan", False), ("https://lan", True)):
+        client = TestClient(env["client"].app, base_url=base)
+        reply = client.post("/login", data={"username": "owner", "password": env["owner_key"]},
+                            follow_redirects=False)
+        cookie = reply.headers["set-cookie"]
+        assert cookie.startswith(COOKIE_NAME) and ("secure" in cookie.lower()) is secure
+
+
+@pytest.mark.parametrize("path", ["/login-as", "/logout-all", "/loginx"])
+def test_only_the_exact_sign_in_paths_are_public(env, path):
+    reply = TestClient(env["client"].app).get(path, follow_redirects=False)
+    assert reply.status_code == 303 and reply.headers["location"].startswith("/login?next=")
+
+
+def test_the_breaker_listing_checks_admin_in_the_handler():
+    from fastapi import HTTPException
+
+    from autodft.api.identity import Identity
+    from autodft.api.routes.admin import api_circuit_breaker_status
+
+    with pytest.raises(HTTPException) as caught:
+        api_circuit_breaker_status(Identity(username="owner", is_admin=False, user_id=2))
+    assert caught.value.status_code == 403
+
+
+def test_a_download_outside_the_export_root_is_refused(env, tmp_path):
+    import json
+
+    from autodft.models import ProjectJob, ProjectJobKind, ProjectJobStatus
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not an export")
+    with get_session() as session:
+        job = ProjectJob(qualified_name="owner/p", kind=ProjectJobKind.export_csv,
+                         status=ProjectJobStatus.successful,
+                         result_json=json.dumps({"path": str(secret), "downloadable": True}))
+        session.add(job)
+        session.commit()
+        job_id = job.id
+    reply = env["client"].get(f"/api/jobs/{job_id}/download", headers=env["owner"])
+    assert reply.status_code == 404
+    assert "not an export" not in reply.text
+
+
+def test_deleted_headers_are_listed_for_admin_only(env):
+    with get_session() as session:
+        session.add(ComputationHeader(header_text="! PBE def2-SVP", deleted=True))
+        session.commit()
+    client = env["client"]
+
+    def deleted(who):
+        reply = client.get("/api/headers", params={"include_deleted": "true"}, headers=env[who]).json()
+        return [h for h in reply["custom"] if h["deleted"]]
+
+    assert deleted("owner") == []
+    assert len(deleted("admin")) == 1

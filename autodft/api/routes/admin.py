@@ -344,8 +344,9 @@ def api_reassign_project(
 
 
 @router.get("/api/admin/circuit-breaker")
-def api_circuit_breaker_status():
+def api_circuit_breaker_status(identity: Identity = Depends(current_identity)):
     """Each owner's failure breaker: the tripped ones and those with recent failures."""
+    require_admin(identity)
     settings = get_active_settings()
     window = settings.pipeline.failure_breaker_window
     tripped = circuit_breaker.tripped_owners(settings.data_path)

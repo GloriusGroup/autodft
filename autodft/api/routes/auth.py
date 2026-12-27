@@ -77,6 +77,8 @@ def login_submit(request: Request,
         max_age=settings.security.session_lifetime_seconds,
         httponly=True,
         samesite="lax",
+        # Only over HTTPS: on the plain-HTTP LAN a secure cookie would never come back.
+        secure=request.url.scheme == "https",
         path="/",
     )
     return resp

@@ -72,6 +72,11 @@ def _bearer_key(request: Request) -> str:
     return value.strip() if scheme.lower() == "bearer" else ""
 
 
+def has_key(request: Request) -> bool:
+    """Whether *request* names an API key, which then decides who it is (not the cookie)."""
+    return bool(request.headers.get(API_KEY_HEADER) or _bearer_key(request))
+
+
 def resolve_identity(
     request: Request, settings: Settings, session: Session,
 ) -> Optional[Identity]:
