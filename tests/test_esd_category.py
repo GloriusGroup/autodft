@@ -173,5 +173,5 @@ def test_cli_options():
 
     body = cli.submit_request(cli.default_options(esd=True, esd_tn_window_ev=0.1, esd_temperature_k=100.0,
                                                   esd_ic=True), "p")
-    meta = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
+    meta = json.loads(new_entrypoint(body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert (meta["esd_tn_window_ev"], meta["esd_temperature_k"], meta["esd_ic"]) == (0.1, 100.0, True)

@@ -90,7 +90,7 @@ class TestCli:
         from autodft.api.submission import new_entrypoint
 
         body = cli.submit_request(cli.default_options(nmr=True, nmr_nuclei="F", nmr_method="dh"), "p")
-        meta = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, OPT_FREQ, SP)).request_metadata)
+        meta = json.loads(new_entrypoint(body, "CCO", "nho/p", "nho", headers=(None, OPT_FREQ, SP)).request_metadata)
         assert (meta["nmr_nuclei"], meta["nmr_method"]) == (["F"], "dh")
 
     def test_a_radical_is_refused(self):

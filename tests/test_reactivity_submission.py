@@ -117,7 +117,7 @@ def test_cli_flag_sets_the_metadata():
     from autodft.api.submission import new_entrypoint
 
     body = cli.submit_request(cli.default_options(reactivity=True), "p")
-    entry = new_entrypoint(None, body, "c1ccccc1", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
+    entry = new_entrypoint(body, "c1ccccc1", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
     assert json.loads(entry.request_metadata)[categories.REACTIVITY] is True
 
 

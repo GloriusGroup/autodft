@@ -104,7 +104,7 @@ def api_submit(
             conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced)
             if conflict is not None:
                 raise SubmissionRefused(conflict, validation=check)
-            entry = new_entrypoint(session, body, body.smiles, project, identity.username, headers, advanced)
+            entry = new_entrypoint(body, body.smiles, project, identity.username, headers, advanced)
             queue_entries(session, project, [entry], owner=identity.username)
             session.refresh(entry)
             return {
@@ -250,7 +250,7 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
                 skipped.append(smiles)
                 continue
             queued_now.add(check["canonical"])
-            entry = new_entrypoint(session, body, check["canonical"], name, identity.username, headers, advanced)
+            entry = new_entrypoint(body, check["canonical"], name, identity.username, headers, advanced)
             entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True})
             accepted.append((smiles, entry))
         try:
@@ -326,7 +326,7 @@ def api_submit_batch(
                 except SubmissionRefused as exc:
                     rejected.append(_rejection(smiles, exc.detail))
                     continue
-                accepted.append((smiles, new_entrypoint(session, body, smiles, project, identity.username,
+                accepted.append((smiles, new_entrypoint(body, smiles, project, identity.username,
                                                         headers, advanced)))
             # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
             queue_entries(session, project, [entry for _, entry in accepted], owner=identity.username)

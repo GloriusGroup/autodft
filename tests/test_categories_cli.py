@@ -26,7 +26,7 @@ def _settings():
 
 def _meta(**opts) -> dict:
     body = cli.submit_request(cli.default_options(**opts), "p")
-    return json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=HEADERS).request_metadata)
+    return json.loads(new_entrypoint(body, "CCO", "nho/p", "nho", headers=HEADERS).request_metadata)
 
 
 def _refusal(smiles: str, headers=HEADERS, **opts) -> Optional[str]:

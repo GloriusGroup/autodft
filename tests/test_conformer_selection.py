@@ -137,7 +137,7 @@ def test_the_api_writes_the_window_only_when_set(session, window):
     from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window)
-    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(body, "c1ccccc1", "nho/p", "nho", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 
@@ -156,7 +156,7 @@ def test_the_cli_writes_the_window_only_when_set(window):
     from autodft.cli.submit import default_options, submit_request
 
     body = submit_request(default_options(conformer_diversity_window=window), "p")
-    entry = new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
+    entry = new_entrypoint(body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
     assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 

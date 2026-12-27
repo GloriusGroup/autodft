@@ -334,9 +334,8 @@ def queue_entries(session, project: str, entries: list[CalculationEntrypoint], o
 
 
 def new_entrypoint(
-    session, body: SubmitRequest, smiles: str,
-    project_name: Optional[str] = None, author: Optional[str] = None,
-    headers: Optional[tuple] = None, advanced: Optional[dict] = None,
+    body: SubmitRequest, smiles: str, project_name: str, author: str, headers: tuple,
+    advanced: Optional[dict] = None,
 ) -> CalculationEntrypoint:
     """Build (but do not add) the entrypoint row for one SMILES; ``advanced`` None is legacy."""
     legacy = body.max_conformers
@@ -346,8 +345,8 @@ def new_entrypoint(
     n_red = legacy if legacy is not None else body.max_conformers_red
 
     request_metadata = {
-        "project_name": project_name if project_name is not None else body.project,
-        "project_author": author if author is not None else body.author,
+        "project_name": project_name,
+        "project_author": author,
         "request_S1": False,
         "request_T1": body.request_t1,
         "request_ox": body.request_ox,
@@ -374,7 +373,7 @@ def new_entrypoint(
     if advanced is not None:
         request_metadata["advanced"] = advanced
 
-    h_cs, h_opt, h_sp = headers if headers is not None else resolved_headers(session, body)
+    h_cs, h_opt, h_sp = headers
     return CalculationEntrypoint(
         smiles=smiles,
         request_metadata=json.dumps(request_metadata),
