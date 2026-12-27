@@ -18,14 +18,8 @@ from autodft import accounts
 from autodft.api.submission import (
     SubmissionRefused,
     SubmitRequest,
-    check_molecule,
-    check_nbo,
-    check_options,
-    new_entrypoint,
+    plan_batch,
     queue_entries,
-    resolved_headers,
-    submission_advanced,
-    target_project,
 )
 from autodft.cli.options import cli_settings, required_config_option
 from autodft.config import set_active_settings
@@ -246,7 +240,6 @@ def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[i
     init_db(settings)
     set_active_settings(settings)  # the checks read nbo_exe and the [advanced] defaults from it
     body = submit_request(opts, project)
-    refused: list[str] = []
     with get_session() as session:
         if accounts.get_user_by_username(session, opts["user"]) is None:
             console.print(f"[red]No user named {opts['user']!r}. Create one on the admin page, "
@@ -254,26 +247,16 @@ def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[i
             raise typer.Exit(code=1)
         try:
             # The operator on the controller may set priority and header text, as admin may.
-            check_options(body, privileged=True)
-            qualified = target_project(opts["user"], body)
-            headers = resolved_headers(session, body)
-            advanced = submission_advanced(session, body, qualified, headers)
-            check_nbo(body)
-            entries = []
-            for smiles in smiles_list:
-                try:
-                    check = check_molecule(session, body, smiles, qualified, headers, advanced)
-                except SubmissionRefused as exc:
-                    refused.append(f"{exc.detail} — {smiles[:120]}")
-                    continue
+            qualified, accepted, refused = plan_batch(session, body, opts["user"], smiles_list, admin=True)
+            for _, _, check in accepted:
                 if check.get("warning"):
                     console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
-                entries.append(new_entrypoint(body, smiles, qualified, opts["user"], headers, advanced))
             if refused:
-                for line in refused:
-                    console.print(f"[red]{escape(line)}[/red]")
+                for smiles, detail in refused:
+                    console.print(f"[red]{escape(f'{detail} — {smiles[:120]}')}[/red]")
                 console.print(f"[red]Nothing queued:[/red] {len(refused)} of {len(smiles_list)} refused.")
                 raise typer.Exit(code=1)
+            entries = [entry for _, entry, _ in accepted]
             queue_entries(session, qualified, entries, owner=opts["user"])
             return [entry.id for entry in entries]
         except SubmissionRefused as exc:

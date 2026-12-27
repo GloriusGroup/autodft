@@ -11,7 +11,6 @@ from sqlmodel import select
 
 from autodft import accounts, categories, paths
 from autodft.api import project_jobs
-from autodft.api.identity import Identity
 from autodft.config import get_active_settings
 from autodft.engine import entrypoint_processor, nmr_references
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
@@ -176,9 +175,9 @@ def resolved_headers(session, body: SubmitRequest) -> tuple[Optional[str], Optio
     return tuple(texts)
 
 
-def check_header_access(session, identity: Identity, body: SubmitRequest) -> None:
+def check_header_access(session, admin: bool, body: SubmitRequest) -> None:
     """Refuse a non-admin a deleted header (400) or header text that is not stored (403)."""
-    if identity.is_admin:
+    if admin:
         return
     defaults = {DEFAULT_HEADER_CONFSEARCH, DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT}
     for slot in HEADER_SLOTS:
@@ -314,6 +313,31 @@ def check_molecule(session, body: SubmitRequest, smiles: str, project: str, head
     if detail is not None:
         raise SubmissionRefused(detail, validation=check)
     return check
+
+
+def plan_batch(
+    session, body: SubmitRequest, username: str, smiles_list: list[str], admin: bool,
+) -> tuple[str, list[tuple[str, CalculationEntrypoint, dict]], list[tuple[str, str]]]:
+    """``(project, accepted, rejected)`` for *smiles_list* under *body*, nothing added to *session*.
+
+    *accepted* holds ``(smiles, entrypoint, SMILES check)``, *rejected* ``(smiles, reason)``;
+    a refusal of the whole batch (options, headers, project, NBO, Advanced) raises SubmissionRefused.
+    """
+    check_options(body, admin)
+    check_header_access(session, admin, body)
+    headers = resolved_headers(session, body)
+    project = target_project(username, body)
+    check_nbo(body)
+    advanced = submission_advanced(session, body, project, headers)
+    accepted, rejected = [], []
+    for smiles in smiles_list:
+        try:
+            check = check_molecule(session, body, smiles, project, headers, advanced)
+        except SubmissionRefused as exc:
+            rejected.append((smiles, exc.detail))
+            continue
+        accepted.append((smiles, new_entrypoint(body, smiles, project, username, headers, advanced), check))
+    return project, accepted, rejected
 
 
 def queue_entries(session, project: str, entries: list[CalculationEntrypoint], owner: Optional[str] = None) -> None:
