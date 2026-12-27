@@ -16,6 +16,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from autodft.qm.base import QMResult
+from autodft.qm.orca.blocks import has_keyword
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -57,7 +58,6 @@ NBO_RESULTS = "NBO Results"
 REACTIVITY_POLARIZABILITY = ("Reactivity: Polarizability missing", "Isotropic polarizability")
 _PLOTS_RE = re.compile(r"^\s*%plots\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _CUBE_FILE_RE = re.compile(r'\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
-_NBO_KEYWORD_RE = re.compile(r"^\s*![^#\n]*\bNBO\b", re.IGNORECASE | re.MULTILINE)
 _BNDIDX_RE = re.compile(r'NBOKEYLIST\s*=\s*"[^"]*\bBNDIDX\b', re.IGNORECASE)
 # orca_plot's own failure (e.g. a spin density of a closed shell): the job itself is fine.
 _PLOT_ERROR = "orca finished by error termination in plot"
@@ -211,7 +211,7 @@ def _nbo_checks(out: _Output) -> dict[str, bool]:
     from autodft.qm.orca.spectra_parser import parse_natural_charges, parse_wiberg
 
     text = _input_text(out.job_path) or ""
-    if not _NBO_KEYWORD_RE.search(text):
+    if not has_keyword(text, "NBO"):
         return {}
     ok = bool(parse_natural_charges(out.content)) and (
         not _BNDIDX_RE.search(text) or parse_wiberg(out.content) is not None)
