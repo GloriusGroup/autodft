@@ -30,10 +30,8 @@ SP_TYPES = frozenset({
     TaskType.singlepoint, TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red,
     TaskType.singlepoint_vert_spin_change, TaskType.singlepoint_uvvis, TaskType.singlepoint_nmr,
 })
-# orca_plot's interactive menu (ORCA 6.1.1): option 1 = plot type, then 2 = SCF electron
-# density or 3 = SCF spin density, "y" = the default SCF density file; 4 = grid points;
-# 11 = generate the cube; 12 = exit.
-_MENU_TYPE, _MENU_GRID, _MENU_GENERATE, _MENU_EXIT = 1, 4, 11, 12
+# In orca_plot's plot-type menu: 2 = SCF electron density, 3 = SCF spin density, each followed
+# by "y" for the default SCF density file. The main menu's steps are the version's Dialect.
 _PLOT_TYPE = {"eldens": 2, "spindens": 3}
 PLOT_TIMEOUT_S = 300
 # orca_plot runs on the controller host: at most this many at once, the rest are turned away.
@@ -154,8 +152,10 @@ def orca_plot_binary(orca_path: str) -> str:
     return os.path.join(folder, "orca_plot") if folder else "orca_plot"
 
 
-def ensure_cube(job_dir: Path, kind: str, opts: Options, orca_plot: str) -> Path:
-    """The cube of *kind* in *job_dir*, built with orca_plot and cached there when missing."""
+def ensure_cube(
+    job_dir: Path, kind: str, opts: Options, orca_plot: str, menu: tuple[int, int, int, int],
+) -> Path:
+    """The cube of *kind* in *job_dir*, built with orca_plot and its *menu* (versions.Dialect), cached there."""
     target = cube_path(job_dir, opts.files[kind])
     if target is None:
         raise CubeError(f"Cube name {opts.files[kind]!r} is not a plain file name.")
@@ -178,7 +178,7 @@ def ensure_cube(job_dir: Path, kind: str, opts: Options, orca_plot: str) -> Path
         stem = _rebuild_stem(names)
         if stem is None:
             raise CubeError("No cube and no .gbw/.densities/.densitiesinfo to build one from.")
-        _build(job_dir, stem, kind, opts.grid, orca_plot, target)
+        _build(job_dir, stem, kind, opts.grid, orca_plot, menu, target)
     finally:
         with _guard:
             _building.discard(key)
@@ -193,7 +193,8 @@ def _nonempty(path: Path) -> bool:
         return False
 
 
-def _build(job_dir: Path, stem: str, kind: str, grid: int, orca_plot: str, target: Path) -> None:
+def _build(job_dir: Path, stem: str, kind: str, grid: int, orca_plot: str, menu: tuple[int, int, int, int],
+           target: Path) -> None:
     """Run orca_plot in a scratch folder inside *job_dir*, then rename its cube onto *target*."""
     try:
         work = Path(tempfile.mkdtemp(prefix=".autodft_plot_", dir=job_dir))
@@ -202,8 +203,8 @@ def _build(job_dir: Path, stem: str, kind: str, grid: int, orca_plot: str, targe
     try:
         for ext in ("gbw", "densities", "densitiesinfo"):
             (work / f"{stem}.{ext}").symlink_to(job_dir / f"{stem}.{ext}")
-        script = (f"{_MENU_TYPE}\n{_PLOT_TYPE[kind]}\ny\n{_MENU_GRID}\n{grid}\n"
-                  f"{_MENU_GENERATE}\n{_MENU_EXIT}\n")
+        plot_type, grid_points, generate, leave = menu
+        script = f"{plot_type}\n{_PLOT_TYPE[kind]}\ny\n{grid_points}\n{grid}\n{generate}\n{leave}\n"
         log = work / "plot.log"
         try:
             with log.open("w") as out:

@@ -73,9 +73,8 @@ partition = "CPU"
 nice = 1000
 
 [orca]
-# Absolute path to the ORCA binary on the compute nodes. Use "orca" only
-# if a module system has already placed it on PATH (no module system here).
-path       = "/mnt/share/public/software/orca-6.1.1-gxtb/orca"
+# The version new submissions run on unless they ask for another.
+default_version = "7.0"
 # Second arg to ORCA — controls MPI binding. Empty string disables it.
 extra_args = "--bind-to none"
 # Optional script sourced before ORCA runs. Empty: the image's Open MPI 5.0.3 (4.1.8 needs installing in the worker images first).
@@ -91,6 +90,13 @@ tmp_dir    = "/tmp"
 stall_minutes       = 240
 # Copy output.out back every 10 min so running jobs show progress.
 sync_output_minutes = 10
+
+[orca.versions]
+# ORCA binary per version on the compute nodes (no module system here). The
+# -gxtb folders are cp -a copies of the release with orca-6.1.1-gxtb's
+# otool_xtb, the xtb that knows --gxtb. States stored without a version run on 6.1.
+"6.1" = "/mnt/share/public/software/orca-6.1.1-gxtb/orca"
+"7.0" = "/mnt/share/public/software/orca-7.0.0-gxtb/orca"
 
 [api]
 enabled = true

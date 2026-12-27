@@ -101,7 +101,7 @@ class World:
 def env(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path / "data")
-    settings.orca.path = ORCA
+    settings.orca.versions = {"6.1": ORCA, "7.0": "/opt/orca-7.0.0/orca"}
     reset_engine()
     init_db(settings)
     with get_session(settings) as session:
@@ -441,6 +441,20 @@ class TestBuild:
         tasks = _get(env, "/api/projects/owner:p/sp-densities").json()["tasks"]
         assert tasks[str(env["ids"]["sp3"])]["build"] == {"eldens": True, "spindens": False}
 
+    def test_runs_the_orca_plot_of_the_state_version(self, env, monkeypatch):
+        # The .gbw is read by the orca_plot of the ORCA that wrote it; legacy states ran 6.1.
+        with get_session() as session:
+            state = session.get(MoleculeState, session.get(ComputationTask, env["ids"]["sp3"]).state_id)
+            state.metadata_json = json.dumps({**json.loads(state.metadata_json or "{}"), "orca_version": "7.0"})
+            session.add(state)
+            session.commit()
+        calls = []
+        monkeypatch.setattr(densities.subprocess, "run", _fake_orca_plot(calls))
+        assert _cube(env, "sp3", "spindens").status_code == 200
+        assert calls[0]["args"][0] == "/opt/orca-7.0.0/orca_plot"
+        # 7's menu has "grid boundaries" as 5: generate and exit move to 12 and 13.
+        assert calls[0]["input"] == "1\n3\ny\n4\n40\n12\n13\n"
+
     def test_default_grid_and_name(self, env, monkeypatch):
         calls = []
         monkeypatch.setattr(densities.subprocess, "run", _fake_orca_plot(calls))
@@ -477,7 +491,7 @@ class TestBuild:
 
         def click():
             try:
-                densities.ensure_cube(tmp_path, "eldens", opts, "orca_plot")
+                densities.ensure_cube(tmp_path, "eldens", opts, "orca_plot", (1, 4, 11, 12))
             except densities.CubeBusy as exc:
                 busy.append(str(exc))
 
@@ -522,7 +536,7 @@ class TestBuild:
         opts = densities.Options(20, {"eldens": "ElDens.cube", "spindens": "S.cube"},
                                  {"eldens": True, "spindens": True})
         with pytest.raises(densities.CubeError, match="exit 64"):
-            densities.ensure_cube(tmp_path, "eldens", opts, "orca_plot")
+            densities.ensure_cube(tmp_path, "eldens", opts, "orca_plot", (1, 4, 11, 12))
         assert "capture_output" not in seen and seen["stderr"] == subprocess.STDOUT
         assert sorted(p.name for p in tmp_path.iterdir()) == ["input.densities", "input.densitiesinfo", "input.gbw"]
 

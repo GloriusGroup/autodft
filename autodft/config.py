@@ -156,9 +156,11 @@ class SecurityConfig:
 
 @dataclass
 class OrcaConfig:
-    # Absolute path to the ORCA executable. Use "orca" if a module system
-    # puts it on PATH; on bare-metal clusters set the full path.
-    path: str = "orca"
+    # The ORCA executable per version ("6.1", "7.0"): an absolute path, or "orca"
+    # if a module system puts it on PATH. States stored without a version run on 6.1.
+    versions: dict[str, str] = field(default_factory=lambda: {"6.1": "orca", "7.0": "orca"})
+    # The version a submission runs on unless it asks for another.
+    default_version: str = "7.0"
     # Extra string passed as ORCA's second argument (e.g. MPI binding).
     # The old pipeline used "--bind-to none".
     extra_args: str = ""
@@ -336,6 +338,10 @@ def _merge(target: dict, source: dict) -> dict:
 
 def _type_ok(value: Any, ft: Any) -> bool:
     """Whether a TOML *value* fits the field type *ft*."""
+    if get_origin(ft) is dict:
+        key_type, value_type = get_args(ft)
+        return isinstance(value, dict) and all(
+            _type_ok(k, key_type) and _type_ok(v, value_type) for k, v in value.items())
     if get_origin(ft) is Union:
         return any(_type_ok(value, arg) for arg in get_args(ft))
     if ft is type(None):
@@ -348,9 +354,19 @@ def _type_ok(value: Any, ft: Any) -> bool:
 
 
 def _type_name(ft: Any) -> str:
+    if get_origin(ft) is dict:
+        return f"a table of {_type_name(get_args(ft)[1])}"
     if get_origin(ft) is Union:
         return " or ".join(_type_name(arg) for arg in get_args(ft) if arg is not type(None))
     return "table" if is_dataclass(ft) else ft.__name__
+
+
+# Keys a release removed, with what replaced them.
+_REPLACED_KEYS = {
+    "orca.path": ('orca.path was replaced by [orca.versions], one ORCA binary per version: move the path '
+                  'there under its version, e.g. "6.1" = "/path/to/orca-6.1.1/orca", and set '
+                  'orca.default_version'),
+}
 
 
 def _dict_to_dataclass(cls: type, data: dict[str, Any], prefix: str = "",
@@ -363,7 +379,7 @@ def _dict_to_dataclass(cls: type, data: dict[str, Any], prefix: str = "",
     for key, value in data.items():
         name = f"{prefix}{key}"
         if key not in field_types:
-            errors.append(f"unknown key {name}")
+            errors.append(_REPLACED_KEYS.get(name, f"unknown key {name}"))
             continue
         ft = field_types[key]
         if is_dataclass(ft) and isinstance(value, dict):
@@ -394,7 +410,7 @@ def _apply_env_overrides(data: dict[str, Any]) -> None:
         ("AUTODFT_PARTITION",      ["slurm", "partition"]),
         ("AUTODFT_API_PORT",       ["api", "port"]),
         ("AUTODFT_LOOP_INTERVAL",  ["pipeline", "loop_interval_seconds"]),
-        ("AUTODFT_ORCA_PATH",      ["orca", "path"]),
+        ("AUTODFT_ORCA_VERSION",   ["orca", "default_version"]),
         ("AUTODFT_ORCA_EXTRA",     ["orca", "extra_args"]),
         ("AUTODFT_NBO_EXE",        ["orca", "nbo_exe"]),
         ("AUTODFT_TMP_DIR",        ["orca", "tmp_dir"]),
@@ -443,10 +459,12 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
     # Environment variable overrides (highest priority)
     _apply_env_overrides(data)
 
+    from autodft.qm.orca import versions
     from autodft.qm.orca.advanced import check_defaults
 
     settings = _dict_to_dataclass(Settings, data)
     check_defaults(settings)
+    versions.check_config(settings)
     return settings
 
 

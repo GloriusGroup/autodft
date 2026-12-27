@@ -28,7 +28,7 @@ fi
 cd "$TMP_DIR"
 
 
-# Run ORCA — full path or 'orca' from the [orca].path config field.
+# Run ORCA — the state's version from [orca.versions]: a full path, or 'orca' on PATH.
 orca input.inp > output.out
 ORCA_EXIT=$?
 

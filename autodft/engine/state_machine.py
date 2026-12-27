@@ -40,7 +40,7 @@ from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
-from autodft.qm.orca import resources
+from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
     COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks,
     format_checks,
@@ -1495,6 +1495,10 @@ def _render_job(
     else:
         job_path, job_name = Path(task.task_path or ".") / "job_N", f"autodft_N_{task.task_type.value}"
     orca = settings.orca
+    try:
+        orca_path = versions.binary(settings, versions.of(metadata))
+    except ValueError as exc:
+        raise TaskCannotRun(str(exc)) from exc
     submit_text = render_submit_script(
         job_path=job_path,
         job_name=job_name,
@@ -1503,7 +1507,7 @@ def _render_job(
         time_limit=stage_config.time_limit,
         partition=settings.slurm.partition,
         nice=settings.slurm.nice,
-        orca_path=orca.path,
+        orca_path=orca_path,
         orca_extra_args=orca.extra_args,
         nbo_exe=orca.nbo_exe,
         mpi_env=orca.mpi_env,

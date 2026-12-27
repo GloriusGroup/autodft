@@ -93,10 +93,9 @@ pip install -e .             # uses pyproject.toml
 
 **Required on the compute nodes:**
 
-* **ORCA** — quantum-chemistry engine. The cluster's binary lives at
-  `/mnt/share/public/software/orca-6.1.1-gxtb/orca` (this is the build
-  that includes g-xTB; the seeded GOAT g-xTB header relies on it).
-  Point `[orca].path` at the absolute path — no `module load` happens.
+* **ORCA** 6.1 and 7.0 — quantum-chemistry engine, one install per version
+  in `[orca.versions]` (absolute paths; no `module load` happens). See
+  [ORCA versions](#orca-versions).
 * **SLURM** — `sbatch`, `squeue`, `sacct`.
 * **NBO 7** (optional) — set `[orca].nbo_exe` and the per-job submit
   script will export `NBOEXE` so `%nbo` blocks work.
@@ -127,7 +126,7 @@ defaults. An integer is accepted where a float is expected.
 
 Every key is commented where it is set: `config/default.toml` lists them all
 with their defaults, and `config/reaction.toml` is the production config
-(`data_path`, `[orca].path`, the stage resources). The reference:
+(`data_path`, `[orca.versions]`, the stage resources). The reference:
 
 | Key | Default | What it sets |
 | --- | --- | --- |
@@ -151,7 +150,8 @@ with their defaults, and `config/reaction.toml` is the production config
 | `[api] enabled`, `host`, `port` | true, `0.0.0.0`, 8080 | the dashboard / REST server |
 | `[security] session_secret` | unset | signs the session cookie; unset generates `<data_path>/.session_secret` |
 | `[security] session_lifetime_seconds` | 604800 | session cookie lifetime (7 days) |
-| `[orca] path` | `orca` | ORCA binary on the compute nodes (no `module load` happens) |
+| `[orca.versions]` | `"6.1"`, `"7.0"` = `orca` | ORCA binary per version on the compute nodes (no `module load` happens); see [ORCA versions](#orca-versions) |
+| `[orca] default_version` | `7.0` | the version a submission runs on unless it sets `orca_version` |
 | `[orca] extra_args` | `""` | ORCA's second argument, e.g. `--bind-to none` |
 | `[orca] nbo_exe` | unset | NBO 7 binary, exported as `NBOEXE`; needed for NBO and Reactivity |
 | `[orca] mpi_env` | `""` | script sourced before ORCA (e.g. another Open MPI) |
@@ -190,7 +190,7 @@ Override individual values without editing the file:
 | `AUTODFT_PARTITION`     | `slurm.partition`                         |
 | `AUTODFT_API_PORT`      | `api.port`                                |
 | `AUTODFT_LOOP_INTERVAL` | `pipeline.loop_interval_seconds`          |
-| `AUTODFT_ORCA_PATH`     | `orca.path`                               |
+| `AUTODFT_ORCA_VERSION`  | `orca.default_version`                    |
 | `AUTODFT_ORCA_EXTRA`    | `orca.extra_args`                         |
 | `AUTODFT_NBO_EXE`       | `orca.nbo_exe`                            |
 | `AUTODFT_TMP_DIR`       | `orca.tmp_dir`                            |
@@ -1173,7 +1173,7 @@ database through `_database.py` and run only on the controller host.
 autodft/
 ├── config/
 │   ├── default.toml      framework defaults (do not edit)
-│   └── reaction.toml     production config (data_path + [orca].path)
+│   └── reaction.toml     production config (data_path + [orca.versions])
 ├── autodft/
 │   ├── api/              FastAPI routes + SPA dashboard
 │   ├── cli/              Typer commands (submit / run / status / admin)

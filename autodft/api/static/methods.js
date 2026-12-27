@@ -83,12 +83,16 @@ function methodsPipelineCard(p) {
         return '<div><code>' + escHtml(t) + '</code> ' +
                (p.orca_versions[t] == null ? 'unknown' : escHtml(p.orca_versions[t])) + '</div>';
     }).join('');
+    var installs = Object.keys(p.orca.versions).sort().map(function (v) {
+        return escHtml(v) + (v === p.orca.default_version ? ' (default)' : '') + ' <code>' +
+               escHtml(p.orca.versions[v]) + '</code>';
+    }).join(', ');
     return '<div class="sa-card">' +
            '<div class="sa-card-head"><span class="sa-mol-id">Pipeline (current config)</span></div>' +
            '<div class="sa-picks"><div>Max attempts: ' + escHtml(p.max_attempts) + '</div>' +
            '<div>SLURM partition <code>' + escHtml(p.slurm.partition) + '</code>, nice ' +
            escHtml(p.slurm.nice) + '</div>' +
-           '<div>ORCA <code>' + escHtml(p.orca.path) + '</code>, mpi_env <code>' +
+           '<div>ORCA ' + installs + ', mpi_env <code>' +
            escHtml(p.orca.mpi_env || '–') + '</code></div></div>' +
            '<div class="sa-col-title" style="margin-top: 14px;">Retry strategies</div>' +
            '<div class="sa-picks">' + retry + '</div>' +

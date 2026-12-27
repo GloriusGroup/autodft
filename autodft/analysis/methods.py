@@ -236,7 +236,8 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
         "retry": retry,
         "stages": stages,
         "slurm": {"partition": settings.slurm.partition, "nice": settings.slurm.nice},
-        "orca": {"path": settings.orca.path, "mpi_env": settings.orca.mpi_env},
+        "orca": {"versions": dict(settings.orca.versions), "default_version": settings.orca.default_version,
+                 "mpi_env": settings.orca.mpi_env},
         "orca_versions": versions,
     }
 

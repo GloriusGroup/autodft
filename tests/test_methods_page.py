@@ -280,7 +280,7 @@ def test_pipeline_reports_the_current_config(seeded):
     assert pipeline["stages"]["optimization"] == {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                                   "default_mem_per_core": 1000}
     assert pipeline["slurm"] == {"partition": "CPU", "nice": 1000}
-    assert pipeline["orca"] == {"path": "orca", "mpi_env": ""}
+    assert pipeline["orca"] == {"versions": {"6.1": "orca", "7.0": "orca"}, "default_version": "7.0", "mpi_env": ""}
     assert pipeline["orca_versions"] == {"optimization": "6.1.0"}
 
 
@@ -429,7 +429,9 @@ def test_methods_cards_escape_text_and_fold_each_input():
         "pipeline": {"max_attempts": 3, "retry": {"IncreaseResources": "more cores"},
                      "stages": {"optimization": {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                                  "default_mem_per_core": 1000}},
-                     "slurm": {"partition": "CPU", "nice": 1000}, "orca": {"path": "orca", "mpi_env": ""},
+                     "slurm": {"partition": "CPU", "nice": 1000},
+                     "orca": {"versions": {"6.1": "/o6/orca", "7.0": "/o7/orca"}, "default_version": "7.0",
+                              "mpi_env": ""},
                      "orca_versions": {"optimization": "6.1.0", "singlepoint": None}},
     }
     script = (_functions("escHtml", "methodsValue", "methodsGroupCard", "methodsPipelineCard", "methodsCards")
@@ -439,5 +441,6 @@ def test_methods_cards_escape_text_and_fold_each_input():
     assert out.count("<details") == 2
     assert "DEFGRID2" in out and "ORCA default" in out and "legacy: -50" in out
     assert "Pipeline (current config)" in out and "6.1.0" in out and "more cores" in out
+    assert "7.0 (default) <code>/o7/orca</code>" in out
     assert "3 retried" in out
     assert "singlepoint · charge -1 · multiplicity 2" in out
