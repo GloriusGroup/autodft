@@ -76,12 +76,7 @@ def partner(session: Session, state: MoleculeState, description: str) -> Optiona
 
     "T1" is ESD's triplet, found by role: a requested T1 may sit beside it as "T1".
     """
-    query = select(MoleculeState).where(
-        MoleculeState.molecule_id == state.molecule_id,
-        MoleculeState.confsearch_header_id == state.confsearch_header_id,
-        MoleculeState.optimization_header_id == state.optimization_header_id,
-        MoleculeState.singlepoint_header_id == state.singlepoint_header_id,
-    )
+    query = select(MoleculeState).where(*results.same_family(state))
     if description == "T1":
         query = query.where(metadata_value("esd_role") == "T1")
     else:
@@ -98,13 +93,13 @@ def _seed(
         return
     opt, geometry, error = s0_star(session, molecule, s0)
     if geometry is None:
-        _mark(session, s1, esd_seed={"error": error})
+        mark(session, s1, esd_seed={"error": error})
         logger.warning("Molecule %d: no S0 conformer to seed ESD from", molecule.id)
         return
     folder = PipelineExtractor(molecule.project_name).successful_job_path(session, opt.id)
     if folder is None or not (folder / "input.hess").exists():
         # Every rate job copies it: stop here, not after days of S1 and T1 work.
-        _mark(session, s1, esd_seed={
+        mark(session, s1, esd_seed={
             "error": f"The lowest S0 conformer's optimisation (task {opt.id}) kept no Hessian (input.hess).",
         })
         logger.warning("Molecule %d: S0* optimisation %d kept no Hessian", molecule.id, opt.id)
@@ -115,7 +110,7 @@ def _seed(
     create_singlepoint_task(
         session, s0.id, s0.singlepoint_header_id, geometry.id, opt.id, TaskType.singlepoint_soc,
     )
-    _mark(session, s1, esd_seed={"task": opt.id})
+    mark(session, s1, esd_seed={"task": opt.id})
     logger.info("Molecule %d: ESD seeded from S0 optimisation %d", molecule.id, opt.id)
 
 
@@ -231,7 +226,7 @@ def _join(session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeSt
     molecule settles; a skipped input that is requeued reopens it.
     """
     if "task" not in state_metadata(s1)["esd_seed"]:
-        _mark(session, s1, esd_done=True)
+        mark(session, s1, esd_done=True)
         return
     wanted = wanted_rates(state_metadata(s1))
     states = {"S0": s0, "S1": s1, "T1": t1}
@@ -276,11 +271,11 @@ def _join(session: Session, s0: MoleculeState, s1: MoleculeState, t1: MoleculeSt
         logger.info("Molecule %d: created %s (%d part%s)", s1.molecule_id, rate, len(stored),
                     "" if len(stored) == 1 else "s")
     if skipped:
-        _mark(session, s1, esd_skipped=skipped)
+        mark(session, s1, esd_skipped=skipped)
     elif "esd_skipped" in state_metadata(s1):
         _unmark(session, s1, "esd_skipped")
     if {TaskType(rate) for rate in wanted} <= created | {TaskType(rate) for rate in skipped}:
-        _mark(session, s1, esd_done=True)
+        mark(session, s1, esd_done=True)
 
 
 def _failed_inputs(*pairs: tuple[Optional[ComputationTask], Optional[ComputationTask]]) -> list[int]:
@@ -398,8 +393,8 @@ def _ht_header(session: Session, state: MoleculeState) -> Optional[str]:
     return blocks.singlepoint_of(header.header_text)
 
 
-def _mark(session: Session, state: MoleculeState, **values) -> None:
-    """Record ESD progress in *state*'s metadata."""
+def mark(session: Session, state: MoleculeState, **values) -> None:
+    """Merge *values* into *state*'s metadata (ESD and S0* seeding progress)."""
     state.metadata_json = json.dumps({**state_metadata(state), **values})
     session.add(state)
 

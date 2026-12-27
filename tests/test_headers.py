@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
 from autodft import accounts
-from autodft.api.app import create_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -17,6 +15,7 @@ from autodft.qm.orca.defaults import (
     QZVPD_HEADER_SINGLEPOINT,
     SEED_HEADERS,
 )
+from tests.conftest import api_client
 
 
 def test_default_headers_are_method_only():
@@ -45,16 +44,8 @@ def test_seed_headers_are_method_only_and_unique():
 
 @pytest.fixture()
 def client(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        admin = accounts.get_user_by_username(session, "admin")
-        key = accounts.rotate_api_key(session, admin)
-    with TestClient(create_app(settings)) as c:
-        yield c, {"X-AutoDFT-API-Key": key}
-    reset_engine()
+    with api_client(tmp_path) as (c, headers, _):
+        yield c, headers
 
 
 def test_api_headers_defaults_carry_the_method_only_texts(client):
@@ -129,7 +120,7 @@ def test_a_text_edit_of_a_used_header_is_saved_as_a_new_header(client, via):
         task = session.get(ComputationTask, task_id)
         if via == "state":
             task.header_id = old_id
-        inp, _ = render_job_input(session, Settings(), task, session.get(MoleculeState, task.state_id), 1)
+        inp, _ = render_job_input(session, Settings(), task, session.get(MoleculeState, task.state_id))
     assert inp.startswith(OLD_TEXT.rstrip())
 
 

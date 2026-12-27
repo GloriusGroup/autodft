@@ -18,11 +18,12 @@ from typing import Iterable, Optional
 from sqlmodel import Session, col, select
 
 from autodft import categories
-from autodft.analysis.spectroscopy import OPEN, Conformer, ensemble
+from autodft.analysis.spectroscopy import OPEN, Conformer, ensemble, follow_up_status
 from autodft.analysis.state_analysis import parse_xyz
 from autodft.engine import nmr_references
 from autodft.extraction import results as stored
 from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header, stored_method_settings
 from autodft.qm.orca.spectra_parser import Efg, Shielding
 
@@ -138,7 +139,7 @@ def molecule_nmr(
     The summary carries counts, references and the number of signals per
     nucleus; *detail* adds the signals and the conformer weights.
     """
-    metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+    metadata = state_metadata(state)
     nuclei = categories.options(metadata).get("nmr_nuclei", list(categories.NMR_NUCLEI))
 
     items = []
@@ -260,7 +261,7 @@ def _reference(session: Session, canonical: str, method: NmrMethod) -> dict:
         if method.fingerprint is not None and ref["status"] == "ok" and ref["fingerprint"] == method.fingerprint:
             return ref
     for state, ref in found:
-        stored_as = NmrMethod.of(state, json.loads(state.metadata_json or "{}"), None)
+        stored_as = NmrMethod.of(state, state_metadata(state), None)
         if (stored_as.method, stored_as.settings) == (method.method, method.settings):
             return ref
     return {"status": "missing", "molecule_id": molecule.id}
@@ -296,20 +297,9 @@ def _reference_state(session: Session, molecule: Molecule, state: MoleculeState)
 
 def _status(session: Session, conformer: Conformer, results: dict) -> str:
     """Where this conformer's NMR job stands; a readable result lands in *results*."""
-    if conformer.opt.status in OPEN:
-        return "pending"
-    task = session.exec(
-        select(ComputationTask).where(
-            ComputationTask.depends_on_task_id == conformer.opt.id,
-            ComputationTask.task_type == TaskType.singlepoint_nmr,
-        )
-    ).first()
-    if task is None:
-        return "pending" if conformer.opt.has_followups else "failed"
-    if task.status in OPEN:
-        return "pending"
-    if task.status == TaskStatus.failed:
-        return "failed"
+    status, task = follow_up_status(session, conformer, TaskType.singlepoint_nmr)
+    if status:
+        return status
     shieldings, fingerprint, efg = _nmr_result(session, task.id)
     if not shieldings:
         return "unavailable"

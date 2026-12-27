@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
 from autodft import categories
@@ -24,7 +23,8 @@ from autodft.analysis.units import BOLTZMANN_HARTREE
 from autodft.db import get_session
 from autodft.extraction import results
 from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
-from autodft.paths import safe_subdirectory
+from autodft.models.state import metadata_value, state_metadata
+from autodft.paths import export_dir, safe_subdirectory
 from autodft.qm.orca.spectra_parser import IRMode
 
 logger = logging.getLogger(__name__)
@@ -234,7 +234,6 @@ def pending_nmr_references(project_name: str, settings=None) -> list[str]:
     A frozen molecule is never re-analysed, so its reference must be in
     before it can be archived. Unflagged projects pay one cheap query.
     """
-    meta = MoleculeState.metadata_json
     with get_session() as session:
         flagged = session.exec(
             select(MoleculeState.id)
@@ -242,7 +241,7 @@ def pending_nmr_references(project_name: str, settings=None) -> list[str]:
             .where(
                 Molecule.project_name == project_name,
                 MoleculeState.description == "S0",
-                case((func.json_valid(meta), func.json_extract(meta, "$.request_spec_nmr"))) == 1,
+                metadata_value("request_spec_nmr") == 1,
             )
         ).first()
     if flagged is None:
@@ -268,7 +267,7 @@ def _molecule_entries(session: Session, mol: Molecule, detail: bool, nmr_referen
         )
     ).all()
     for state in states:
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         wanted = categories.requested(metadata) & {
             categories.UVVIS, categories.IR, categories.NMR, categories.ESD,
         }
@@ -348,16 +347,9 @@ def frozen_dir(project_name: str, settings) -> Path:
 
 def _frozen_root(project_name: str, settings=None) -> Optional[Path]:
     """*project_name*'s frozen directory under *settings* (default: the active ones), or None when there isn't one."""
-    if settings is None:
-        from autodft.config import get_active_settings
-
-        settings = get_active_settings()
-    try:
-        directory = frozen_dir(project_name, settings)
-    except ValueError:
-        logger.exception("No frozen photophysics directory for project %r", project_name)
-        return None
-    return directory if directory.is_dir() else None
+    root = export_dir(project_name, settings)
+    directory = root / "photophysics" if root is not None else None
+    return directory if directory is not None and directory.is_dir() else None
 
 
 def _read_frozen(directory: Optional[Path], mol: Molecule) -> Optional[dict]:
@@ -405,12 +397,7 @@ def freeze(project_name: str, settings) -> int:
 def broken_geometries(session: Session, s0: MoleculeState) -> list[dict]:
     """Successful optimisations in *s0*'s state family whose geometry lost bonds, with their conformer numbers."""
     states = session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == s0.molecule_id,
-            MoleculeState.confsearch_header_id == s0.confsearch_header_id,
-            MoleculeState.optimization_header_id == s0.optimization_header_id,
-            MoleculeState.singlepoint_header_id == s0.singlepoint_header_id,
-        ).order_by(col(MoleculeState.id))
+        select(MoleculeState).where(*results.same_family(s0)).order_by(col(MoleculeState.id))
     ).all()
     opts = session.exec(
         select(ComputationTask).where(
@@ -450,10 +437,13 @@ def follow_up(session: Session, opt: ComputationTask, task_type: TaskType) -> Op
     ).first()
 
 
-def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
+def follow_up_status(
+    session: Session, conformer: Conformer, task_type: TaskType,
+) -> tuple[Optional[str], Optional[ComputationTask]]:
+    """("pending" or "failed", None) until *conformer*'s *task_type* follow-up succeeded, then (None, task)."""
     if conformer.opt.status in OPEN:
         return "pending", None
-    task = follow_up(session, conformer.opt, TaskType.singlepoint_uvvis)
+    task = follow_up(session, conformer.opt, task_type)
     if task is None:
         # Follow-ups not created yet, or never will be.
         return ("pending" if conformer.opt.has_followups else "failed"), None
@@ -461,6 +451,13 @@ def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]
         return "pending", None
     if task.status == TaskStatus.failed:
         return "failed", None
+    return None, task
+
+
+def _uvvis(session: Session, conformer: Conformer) -> tuple[str, Optional[dict]]:
+    status, task = follow_up_status(session, conformer, TaskType.singlepoint_uvvis)
+    if status:
+        return status, None
     record = results.for_task(session, task)
     transitions = results.transitions(record) if record else []
     if not transitions:

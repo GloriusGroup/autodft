@@ -26,8 +26,6 @@ _JOB_TYPE_RE = re.compile(
 )
 # High-accuracy NMR (ORCA 6.1 NMR tutorial): NoFrozenCore, as core electrons shape shieldings.
 NMR_DH_ROUTE = "!revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF"
-# A dh NMR input, whatever SCF keyword a retry swapped in.
-_NMR_DH_RE = re.compile(r"^\s*!.*\brevDSD-PBEP86\S*\s.*\bPCSSEG-3\b.*\bNMR\b", re.IGNORECASE | re.MULTILINE)
 _SOLVENT_TOKEN_RE = re.compile(r"(?:CPCMC?|SMD)(?:\(.*\))?", re.IGNORECASE)
 _DH_KEPT_BLOCKS_RE = re.compile(r"%cpcm\b.*?\bend\b", re.IGNORECASE | re.DOTALL)
 ELPROP_BLOCK = "%elprop\n  Dipole true\n  Quadrupole true\n  Polar true\nend\n"
@@ -88,11 +86,6 @@ def with_keyword(header: str, keyword: str) -> str:
     return f"! {keyword}\n" + header
 
 
-def is_nmr_dh(text: str) -> bool:
-    """Whether *text* (a header or input) runs the dh NMR route."""
-    return bool(_NMR_DH_RE.search(text))
-
-
 def nmr_dh_header(header: str, nprocs: int, maxcore: int) -> str:
     """The double-hybrid NMR route with *header*'s solvation, on its own cores and memory."""
     solvent = [token for line in keyword_lines(header)
@@ -145,25 +138,25 @@ _SUBBLOCKS = frozenset({"constraints", "scan", "modify_internal", "hybrid_hess",
 _GEOMETRY_RE = re.compile(r"(?m)^(?=\s*\*\s*xyz)")
 
 
-def _block_lines(text: str, name: str) -> list[list[int]]:
-    """Per ``%name`` block of *text*: the indices of its lines, ``%name`` and its own ``end`` included.
+def _block_lines(text: str, name: str) -> list[list[tuple[int, int]]]:
+    """Per ``%name`` block of *text*: (line index, sub-block depth) of its lines, ``%name`` and ``end`` included.
 
     A sub-block (``Constraints ... end``, ``Shift ... end``) does not close it; comments are ignored.
     """
     lines = text.splitlines()
     opener = re.compile(rf"^\s*%{name}\b", re.IGNORECASE)
-    blocks: list[list[int]] = []
+    blocks: list[list[tuple[int, int]]] = []
     i = 0
     while i < len(lines):
         code = lines[i].partition("#")[0]
         if not opener.match(code):
             i += 1
             continue
-        block = [i]
+        block = [(i, 0)]
         if code.split()[-1].lower() != "end":
             depth = 0
             for j in range(i + 1, len(lines)):
-                block.append(j)
+                block.append((j, depth))
                 words = lines[j].partition("#")[0].split()
                 if not words:
                     continue
@@ -175,29 +168,19 @@ def _block_lines(text: str, name: str) -> list[list[int]]:
                 elif first in _SUBBLOCKS and words[-1].lower() != "end":
                     depth += 1
         blocks.append(block)
-        i = block[-1] + 1
+        i = block[-1][0] + 1
     return blocks
 
 
 def _key_lines(text: str, name: str, key: str) -> list[int]:
     """Indices of the lines setting *key* at the top level of a ``%name`` block (case-insensitive)."""
-    found = []
     lines = text.splitlines()
+    found = []
     for block in _block_lines(text, name):
-        depth = 0
-        for k, index in enumerate(block):
-            words = lines[index].partition("#")[0].split()
-            if k == 0:
-                words = words[1:]  # past %name
-            if not words:
-                continue
-            first = words[0].lower()
-            if k > 0 and first == "end":
-                depth -= 1
-            elif depth == 0 and first == key.lower() and len(words) > 1:
+        for k, (index, depth) in enumerate(block):
+            words = lines[index].partition("#")[0].split()[k == 0:]  # past %name
+            if depth == 0 and len(words) > 1 and words[0].lower() == key.lower():
                 found.append(index)
-            elif k > 0 and first in _SUBBLOCKS and words[-1].lower() != "end":
-                depth += 1
     return found
 
 
@@ -238,7 +221,7 @@ def set_block_key(text: str, name: str, key: str, value: str, change=None) -> st
     if not blocks:
         return insert_before_geometry(text, f"%{name}\n  {key} {value}\nend\n\n")
     lines = text.splitlines(keepends=True)
-    first = blocks[0][0]
+    first = blocks[0][0][0]
     if len(blocks[0]) == 1:
         # One-line block: "%geom MaxIter 100 end".
         lines[first] = re.sub(rf"(%{name}\b)", rf"\1 {key} {value}", lines[first], count=1, flags=re.IGNORECASE)

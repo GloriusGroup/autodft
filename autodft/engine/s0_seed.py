@@ -7,7 +7,6 @@ optimisation instead of a conformer search of their own.
 
 from __future__ import annotations
 
-import json
 import logging
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,7 +15,7 @@ from sqlmodel import Session, select
 from autodft.engine import photophysics
 from autodft.engine.state_machine import create_verticals, paused_project_names
 from autodft.models import Molecule, MoleculeState
-from autodft.models.state import metadata_value, state_metadata
+from autodft.models.state import metadata_value
 
 logger = logging.getLogger(__name__)
 
@@ -66,16 +65,13 @@ def _seed(session: Session, molecule: Molecule, s0: MoleculeState, state: Molecu
     if not photophysics.s0_finished(session, s0):
         return
     opt, geometry, error = photophysics.s0_star(session, molecule, s0)
-    metadata = state_metadata(state)
     if geometry is None:
-        metadata["s0_seed"] = {"error": error}
+        photophysics.mark(session, state, s0_seed={"error": error})
         logger.warning("Molecule %d: no S0 conformer to seed %s from: %s", molecule.id, state.description, error)
     else:
         photophysics.seed_optimisation(session, state, geometry, opt)
-        metadata["s0_seed"] = {"task": opt.id}
+        photophysics.mark(session, state, s0_seed={"task": opt.id})
         logger.info("Molecule %d: %s seeded from S0 optimisation %d", molecule.id, state.description, opt.id)
-    state.metadata_json = json.dumps(metadata)
-    session.add(state)
 
 
 def _verticals(session: Session, molecule: Molecule, s0: MoleculeState) -> None:
@@ -83,13 +79,10 @@ def _verticals(session: Session, molecule: Molecule, s0: MoleculeState) -> None:
     if not photophysics.s0_finished(session, s0):
         return
     opt, geometry, error = photophysics.s0_star(session, molecule, s0)
-    metadata = state_metadata(s0)
     if geometry is None:
-        metadata["s0_verticals"] = {"error": error}
+        photophysics.mark(session, s0, s0_verticals={"error": error})
         logger.warning("Molecule %d: no S0 conformer for the verticals: %s", molecule.id, error)
     else:
         create_verticals(session, s0, s0.singlepoint_header_id, geometry.id, opt.id)
-        metadata["s0_verticals"] = {"task": opt.id}
+        photophysics.mark(session, s0, s0_verticals={"task": opt.id})
         logger.info("Molecule %d: S0 verticals on optimisation %d", molecule.id, opt.id)
-    s0.metadata_json = json.dumps(metadata)
-    session.add(s0)

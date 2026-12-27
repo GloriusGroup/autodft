@@ -18,11 +18,12 @@ from typing import Optional
 
 import numpy as np
 
+from autodft.config import Settings
 from autodft.qm.orca import blocks, resources
 from autodft.qm.orca.parser import (
     ELECTRON_COUNT, MP2_RESPONSE_MEMORY, NBO_RESULTS, OrcaParser, failed_checks, mp2_response_memory_short,
 )
-from autodft.qm.orca.resources import slurm_mem
+from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
 
 __all__ = [
     "FailureInfo",
@@ -48,10 +49,9 @@ INCREASED_TIME: str = "4-00:00:00"
 # (within max_mem_per_job_mb, else MAX_JOB_MEM_MB, per job).
 MAX_MAXCORE_MB: int = 2500
 # An NMR MP2 response retry: ORCA leaves the response ~83 % of %maxcore, so a
-# shortfall of N MB needs N / 0.8 more; capped per rank and per job (smallest CPU node ~470 GB).
+# shortfall of N MB needs N / 0.8 more; capped per rank and per job.
 MP2_RESPONSE_USABLE: float = 0.8
 MP2_RESPONSE_MAX_MAXCORE_MB: int = 16000
-MAX_JOB_MEM_MB: int = 400000
 # A SLURM OUT_OF_MEMORY retry grows --mem's share above slurm_mem(ranks, %maxcore) by this, compounding.
 OOM_MEM_MARGIN: float = 1.25
 # A memory retry whose %maxcore is already at the target, or that knows no shortfall, multiplies it by this.
@@ -73,11 +73,6 @@ _ORCA_MEMORY_SIGNATURES: tuple[str, ...] = (
 )
 # Lines at the end of output.out where a fatal memory error is looked for; earlier ones are warnings.
 MEMORY_TAIL_LINES = 200
-
-
-def _tail(text: str, lines: int) -> str:
-    """The last *lines* lines of *text*."""
-    return "\n".join(text.splitlines()[-lines:])
 
 
 def _previous_output(failure: "FailureInfo") -> Optional[str]:
@@ -151,9 +146,10 @@ class RetryStrategy(ABC):
         """
         ...
 
+    @abstractmethod
     def describe(self) -> str:
         """When this strategy applies and what it changes, for the Methods page."""
-        return (type(self).__doc__ or "").strip().splitlines()[0]
+        ...
 
 
 # ---------------------------------------------------------------------------
@@ -185,20 +181,7 @@ def _mem_margin(submit_content: str, maxcore: int, nprocs: int, failure: Failure
 
 
 class IncreaseResources(RetryStrategy):
-    """Increase CPU cores and wall-time, or -- for an explicit memory
-    failure -- per-rank memory only.
-
-    Triggered when the previous job terminated abnormally. Cores and time are
-    raised for a non-memory failure, never below the job's own; an
-    out-of-memory failure keeps both and raises ``%maxcore``, never lowered.
-
-    Targets come from ``[pipeline.retry]``: ``increased_nprocs`` cores and
-    ``increased_time_limit``, or on a memory failure ``increased_mem_per_core``
-    per rank, capped at :data:`MAX_MAXCORE_MB` whatever the config says (1.5x
-    the job's own if that is already as high); the job stays within
-    ``max_mem_per_job_mb``, else :data:`MAX_JOB_MEM_MB`. A SLURM OOM kill also
-    grows ``--mem`` by :data:`OOM_MEM_MARGIN`, compounding.
-    """
+    """More cores and time after an abnormal termination; more %maxcore only after a memory failure."""
 
     def __init__(
         self,
@@ -225,7 +208,7 @@ class IncreaseResources(RetryStrategy):
         out = _previous_output(failure)
         if out is None:
             return False
-        tail = _tail(out, MEMORY_TAIL_LINES)
+        tail = "\n".join(out.splitlines()[-MEMORY_TAIL_LINES:])
         return any(sig in tail for sig in _ORCA_MEMORY_SIGNATURES)
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
@@ -362,12 +345,7 @@ def _at_least_tight(level: str) -> str:
 
 
 class TightenConvergence(RetryStrategy):
-    """Add ``TightSCF`` to the header and ``Convergence tight`` to ``%geom``.
-
-    Triggered when imaginary frequencies are detected -- tighter SCF and
-    geometry convergence criteria can eliminate spurious imaginary modes.
-    ``Convergence`` lines in ``%scf``/``%geom`` are raised to Tight, never lowered.
-    """
+    """Tighter SCF and geometry convergence, which can remove spurious imaginary modes."""
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """A mode below the state's imaginary-frequency tolerance."""
@@ -399,15 +377,7 @@ class TightenConvergence(RetryStrategy):
 
 
 class PerturbImaginaryMode(RetryStrategy):
-    """Perturb the geometry along the most negative imaginary mode.
-
-    Activated from the **third** attempt on, starting from the failed job's
-    final geometry.  The displacement magnitude is controlled by
-    :data:`DEFAULT_DISPLACEMENT` (0.1 Angstrom).
-
-    The ``*xyzfile`` reference in the ORCA input is replaced with an
-    embedded ``*xyz`` block containing the perturbed coordinates.
-    """
+    """Embed the failed geometry displaced along its most negative imaginary mode."""
 
     FROM_ATTEMPT = 3
 
@@ -485,21 +455,9 @@ def _slurm_seconds(limit: str) -> float:
 
 
 class RecoverSinglepointSCF(RetryStrategy):
-    """Recover a singlepoint whose SCF crashed or would not converge.
+    """Recover a singlepoint SCF that crashed or stalled (ORCA 6.1 LEANSCF, diffuse anions converged to uEh).
 
-    In production nearly every singlepoint failure was ORCA 6.1's LEANSCF
-    solver: it either aborts after a few iterations ("error termination in
-    LEANSCF") or runs ~1000 cycles on a diffuse anion and gives up at TightSCF
-    with the energy converged to uEh and only the density criterion unmet.
-
-      * always: ``MaxIter`` of at least 500 and a level shift against the
-        near-degeneracy that stalls the anion SCFs.
-      * attempt >= 3: also ``TightSCF`` -> ``NormalSCF`` and ``SlowConv`` (a
-        ``%scf`` ``Convergence`` of Tight or stricter drops to Medium, the
-        NormalSCF level), accepting an anion already converged to uEh.
-
-    Applies only to singlepoints; optimisations keep TightSCF (their geometry
-    and frequencies need it).
+    Optimisations keep TightSCF: their geometry and frequencies need it.
     """
 
     # Lower-cased output.out signatures of an SCF/solver failure.
@@ -570,11 +528,7 @@ class RecoverSinglepointSCF(RetryStrategy):
 
 
 class RaiseOverlapThreshold(RetryStrategy):
-    """Drop near-linearly dependent basis functions (``Sthresh 1e-6``) after a collapsed SCF.
-
-    A diffuse basis (def2-QZVPD) lets the SCF converge far too low, with an electron
-    count off an integer; removing the near-dependent combinations prevents it.
-    """
+    """Drop near-dependent basis functions, which let a diffuse-basis SCF collapse far too low."""
 
     _MARKER = "# autodft: overlap threshold"
     _STHRESH = "1e-6"
@@ -600,12 +554,11 @@ class RaiseOverlapThreshold(RetryStrategy):
 
 
 class IncreaseMP2ResponseMemory(RetryStrategy):
-    """Raise %maxcore by what an NMR job's MP2 response said it lacked.
+    """Raise %maxcore by what an NMR job's MP2 response log said it lacked ("need N MB more")."""
 
-    ORCA states it in the response log ("not enough memory to treat a single
-    MO (need N MB more)"); the retry gets N / 0.8 more, rounded up to 500 MB
-    and capped, and SLURM's --mem to match, keeping its margin. Without the number: 1.5x.
-    """
+    def __init__(self, max_mem_per_job_mb: int = 0):
+        # 0 = MAX_JOB_MEM_MB, as in IncreaseResources.
+        self.max_mem_per_job_mb = max_mem_per_job_mb
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """The MP2 response lacked memory per rank."""
@@ -629,7 +582,8 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
         wanted = base + short / MP2_RESPONSE_USABLE if short is not None else base * MEMORY_GROWTH
         nprocs = resources.ntasks(submit_content) or 1
         margin = _mem_margin(submit_content, base, nprocs, failure)
-        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, MAX_JOB_MEM_MB // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
+        ceiling = self.max_mem_per_job_mb or MAX_JOB_MEM_MB
+        cap = min(MP2_RESPONSE_MAX_MAXCORE_MB, ceiling // nprocs - resources.MEM_OVERHEAD_MB_PER_RANK)
         # Never below what the job already had.
         target = max(base, min(math.ceil(wanted / 500) * 500, cap))
         if current is not None:
@@ -638,7 +592,7 @@ class IncreaseMP2ResponseMemory(RetryStrategy):
             input_content = re.sub(r"^(!.*\n)", rf"\g<1>%maxcore {target}\n", input_content,
                                    count=1, flags=re.MULTILINE)
         total_mem = slurm_mem(nprocs, target)
-        total_mem = max(total_mem, min(math.ceil(total_mem * margin), MAX_JOB_MEM_MB))
+        total_mem = max(total_mem, min(math.ceil(total_mem * margin), ceiling))
         submit_content = resources.set_mem(submit_content, total_mem)
         logger.info("IncreaseMP2ResponseMemory: %%maxcore %d -> %d (short by %s MB)", base, target, short)
         return input_content, submit_content
@@ -649,11 +603,7 @@ _NBO_MEMORY_RE = re.compile(r"\bMEMORY\s*=\s*(\d+)\s*gb\b", re.IGNORECASE)
 
 
 class IncreaseNBOMemory(RetryStrategy):
-    """Give NBO7 :data:`NBO_RETRY_MEMORY_GB`, then twice its last, after it printed no results.
-
-    NBO's memory is its own (``MEMORY=`` in the keylist), not ``%maxcore``; it
-    stays within half the job's ``--mem``.
-    """
+    """Raise NBO7's own keylist MEMORY= (not %maxcore) after it printed no results."""
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """NBO printed no NPA summary (or no Wiberg indices it was asked for)."""
@@ -694,24 +644,9 @@ class IncreaseNBOMemory(RetryStrategy):
 # Top-level dispatch
 # ---------------------------------------------------------------------------
 
-# Default strategy chain -- order matters.
-_DEFAULT_STRATEGIES: list[RetryStrategy] = [
-    IncreaseResources(),
-    IncreaseMaxIter(),
-    TightenConvergence(),
-    PerturbImaginaryMode(),
-    RecoverSinglepointSCF(),
-    RaiseOverlapThreshold(),
-    IncreaseMP2ResponseMemory(),
-    IncreaseNBOMemory(),
-]
-
-
 def build_strategies(settings=None) -> list[RetryStrategy]:
-    """The strategy chain with ``[pipeline.retry]`` / ``[pipeline.optimization]`` from the config."""
-    if settings is None:
-        return list(_DEFAULT_STRATEGIES)
-
+    """The strategy chain, in order, with ``[pipeline.retry]`` / ``[pipeline.optimization]`` from the config."""
+    settings = settings or Settings()
     retry_cfg = settings.pipeline.retry
     opt_cfg = settings.pipeline.optimization
     return [
@@ -726,7 +661,7 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
         PerturbImaginaryMode(displacement=opt_cfg.displacement),
         RecoverSinglepointSCF(),
         RaiseOverlapThreshold(),
-        IncreaseMP2ResponseMemory(),
+        IncreaseMP2ResponseMemory(max_mem_per_job_mb=retry_cfg.max_mem_per_job_mb),
         IncreaseNBOMemory(),
     ]
 
@@ -755,7 +690,7 @@ def apply_retry_strategies(
         Tuple of ``(modified_input_content, modified_submit_content)``.
     """
     if strategies is None:
-        strategies = _DEFAULT_STRATEGIES
+        strategies = build_strategies()
 
     for strategy in strategies:
         if strategy.applies(failure, task_type):

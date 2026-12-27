@@ -6,12 +6,10 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from typer.testing import CliRunner
 
-from autodft import accounts, categories
-from autodft.api.app import create_app
+from autodft import categories
 from autodft.cli.submit import app as cli_app
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
@@ -22,12 +20,12 @@ from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskS
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, build_strategies
+from tests.conftest import api_client
 from tests.test_esd_states import _expand
 from tests.test_extend import _finish_s0, _queue
 from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
 )
-
 
 
 def _output(path, mode):
@@ -275,17 +273,8 @@ def test_extend_of_a_legacy_s0_keeps_the_legacy_rule(engine, tmp_path, monkeypat
 
 @pytest.fixture()
 def api(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        user, key = accounts.create_user(session, "nho")
-        accounts.get_or_create_project(session, user, "p")
-        session.commit()
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": key}, settings
-    reset_engine()
+    with api_client(tmp_path, user="nho", project="p") as env:
+        yield env
 
 
 SUBMIT = {"smiles": "c1ccccc1", "project": "p", "request_t1": True, "request_ox": True, "request_red": True}

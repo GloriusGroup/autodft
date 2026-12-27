@@ -48,6 +48,7 @@ from typing import Optional
 from sqlmodel import Session, col, delete, func, select, update
 
 from autodft.models.enums import TERMINAL_SLURM_STATES, TRANSIENT_SLURM_STATES, TaskStatus, TaskType
+from autodft import accounts
 from autodft.api import project_jobs
 from autodft.config import Settings
 from autodft.db import get_session
@@ -273,11 +274,6 @@ def _scan(path: Path, deadline: Optional[float]) -> tuple[int, int, bool]:
         except OSError:  # unreadable, or a race with another deleter
             continue
     return total, files, True
-
-
-def _dir_size(path: Path) -> int:
-    """Total size in bytes of everything under *path*, 0 if absent."""
-    return _scan(path, None)[0]
 
 
 def _measure(paths: list[Path], deadline: Optional[float]) -> tuple[int, bool]:
@@ -838,13 +834,7 @@ def _queued_entrypoint_ids(session: Session, name: str) -> list[int]:
     """
     out: list[int] = []
     for entry in session.exec(select(CalculationEntrypoint)).all():
-        if entry.id is None:
-            continue
-        try:
-            meta = json.loads(entry.request_metadata) if entry.request_metadata else {}
-        except (ValueError, TypeError):
-            continue
-        if meta.get("project_name") == name:
+        if entry.id is not None and accounts.entry_project(entry) == name:
             out.append(entry.id)
     return out
 
@@ -1432,24 +1422,25 @@ def preview_database_reset(session: Session) -> dict:
     it: it stages directories with a rename and deletes them in the
     background, so what is on disk does not change what it does.
     """
-    def _count(model) -> int:
-        return _row_count(session, model)
-
     projects = session.exec(select(Molecule.project_name).distinct()).all()
 
     return {
         "projects": sorted(p for p in projects if p),
-        "rows": {
-            "molecules": _count(Molecule),
-            "states": _count(MoleculeState),
-            "tasks": _count(ComputationTask),
-            "geometries": _count(MoleculeGeometry),
-            "jobs": _count(ComputationJob),
-            "entrypoints": _count(CalculationEntrypoint),
-            "job_results": _count(JobResult),
-        },
+        "rows": _table_counts(session),
         "confirmation_required": RESET_CONFIRMATION,
     }
+
+
+# The tables a database reset empties, by the name its counts use.
+_TABLES = (
+    ("molecules", Molecule), ("states", MoleculeState), ("tasks", ComputationTask),
+    ("geometries", MoleculeGeometry), ("jobs", ComputationJob), ("entrypoints", CalculationEntrypoint),
+    ("job_results", JobResult),
+)
+
+
+def _table_counts(session: Session) -> dict[str, int]:
+    return {name: _row_count(session, model) for name, model in _TABLES}
 
 
 def reset_database(
@@ -1482,13 +1473,7 @@ def reset_database(
     """
     begin_write(session)
     _refuse_mid_sbatch(session)
-    counts = {
-        name: _row_count(session, model) for name, model in (
-            ("jobs", ComputationJob), ("tasks", ComputationTask), ("geometries", MoleculeGeometry),
-            ("states", MoleculeState), ("molecules", Molecule), ("entrypoints", CalculationEntrypoint),
-            ("job_results", JobResult),
-        )
-    }
+    counts = _table_counts(session)
 
     live = _live_slurm_ids(
         session, [j for j in session.exec(select(ComputationJob.id)).all() if j is not None],

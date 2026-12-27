@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from autodft.analysis import state_analysis
-from autodft.analysis.state_analysis import detects_mecn_solvation
+from autodft.analysis.solvation import is_mecn
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.engine import nmr_references
@@ -141,10 +141,10 @@ def test_effective_header_solvent():
     meta = {"advanced": ADVANCED}
     rendered = effective_header("!M B\n", meta, "singlepoint")
     assert nmr_solvent(rendered) == "CD3CN"
-    assert detects_mecn_solvation(rendered)
+    assert is_mecn(rendered)
     assert nmr_solvent("!M B\n") is None
     gas = {"advanced": _with("singlepoint", solvation="omit")}
-    assert not detects_mecn_solvation(effective_header("!M B\n", gas, "singlepoint"))
+    assert not is_mecn(effective_header("!M B\n", gas, "singlepoint"))
 
 
 @pytest.mark.parametrize("new, solvent", [(True, "CD3CN"), (False, "CDCl3 (no tabulated solvent)")])

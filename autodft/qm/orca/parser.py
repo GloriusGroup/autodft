@@ -15,7 +15,8 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from autodft.qm.base import QMEngine, QMResult
+from autodft.qm.base import QMResult
+from autodft.qm.orca.blocks import has_keyword
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -57,7 +58,6 @@ NBO_RESULTS = "NBO Results"
 REACTIVITY_POLARIZABILITY = ("Reactivity: Polarizability missing", "Isotropic polarizability")
 _PLOTS_RE = re.compile(r"^\s*%plots\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _CUBE_FILE_RE = re.compile(r'\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
-_NBO_KEYWORD_RE = re.compile(r"^\s*![^#\n]*\bNBO\b", re.IGNORECASE | re.MULTILINE)
 _BNDIDX_RE = re.compile(r'NBOKEYLIST\s*=\s*"[^"]*\bBNDIDX\b', re.IGNORECASE)
 # orca_plot's own failure (e.g. a spin density of a closed shell): the job itself is fine.
 _PLOT_ERROR = "orca finished by error termination in plot"
@@ -135,7 +135,6 @@ class _Output:
 
     job_path: Path
     content: str
-    task_type: str
     main_jobs: Optional[int]
     checks: dict[str, bool]
 
@@ -212,7 +211,7 @@ def _nbo_checks(out: _Output) -> dict[str, bool]:
     from autodft.qm.orca.spectra_parser import parse_natural_charges, parse_wiberg
 
     text = _input_text(out.job_path) or ""
-    if not _NBO_KEYWORD_RE.search(text):
+    if not has_keyword(text, "NBO"):
         return {}
     ok = bool(parse_natural_charges(out.content)) and (
         not _BNDIDX_RE.search(text) or parse_wiberg(out.content) is not None)
@@ -242,8 +241,8 @@ def _type_checks(task_type: str) -> tuple[_Check, ...]:
     return (*extra, _nbo_checks) if task_type.startswith("singlepoint") else extra
 
 
-class OrcaParser(QMEngine):
-    """Concrete :class:`QMEngine` implementation for ORCA.
+class OrcaParser:
+    """The ORCA engine: output checks and job rendering.
 
     The parser is stateless between calls -- every public method accepts a
     *job_path* so the same instance can be reused across many jobs.
@@ -257,10 +256,6 @@ class OrcaParser(QMEngine):
     def __init__(self, orca: "OrcaConfig | None" = None) -> None:
         from autodft.config import OrcaConfig
         self.orca = orca if orca is not None else OrcaConfig()
-
-    # ------------------------------------------------------------------
-    # QMEngine interface
-    # ------------------------------------------------------------------
 
     def check_output(
         self, job_path: Path, task_type: str, imag_freq_tolerance: Optional[float] = None,
@@ -302,7 +297,7 @@ class OrcaParser(QMEngine):
             # ORCA prints its normal-termination banner even after a module gave up.
             "No Error Banner": self._check_no_error_banner(lowered),
         }
-        out = _Output(job_path, content, task_type, main_jobs, checks)
+        out = _Output(job_path, content, main_jobs, checks)
         for check in _type_checks(task_type):
             checks.update(check(out))
 
@@ -324,9 +319,14 @@ class OrcaParser(QMEngine):
         conformer_energies: Optional[list[float]] = None
         conformer_degeneracies: Optional[list[int]] = None
         if task_type == "confsearch":
-            conformers = self.extract_conformer_ensemble(job_path, content)
-            conformer_energies = self.extract_conformer_ensemble_energies(content)
-            conformer_degeneracies = self.extract_conformer_ensemble_degeneracies(content)
+            rows = self._kept_rows(content)
+            if rows is None:
+                logger.warning("No conformers found in the output file.")
+            else:
+                # One filtered table, so geometries, energies and degeneracies stay index-aligned.
+                conformers = self.extract_conformer_ensemble(job_path, rows)
+                conformer_energies = [row[2] for row in rows]
+                conformer_degeneracies = [row[3] for row in rows]
 
         return QMResult(
             success=success,
@@ -605,81 +605,24 @@ class OrcaParser(QMEngine):
     # ------------------------------------------------------------------
 
     @classmethod
-    def extract_conformer_ensemble(
-        cls,
-        job_path: Path,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[str]]:
-        """Extract conformers from a GOAT-type calculation.
-
-        Parses the ``# Final ensemble info #`` table in the output and
-        reads the corresponding structures from
-        ``input.finalensemble.xyz``.
-
-        Args:
-            job_path: Directory containing the output files.
-            content: Full text of ``output.out``.
-            max_conformers: Upper limit on returned conformers.
-
-        Returns:
-            List of XYZ-format strings, or ``None`` if no ensemble data
-            was found.
-        """
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            logger.warning("No conformers found in the output file.")
+    def _kept_rows(cls, content: str, max_conformers: int = MAX_CONFORMERS) -> Optional[list[list]]:
+        """Energy-sorted table rows above :data:`MIN_CONFORMER_PERCENT`, at most *max_conformers*; None: no table."""
+        table = cls._parse_ensemble_table(content)
+        if not table:
             return None
+        return [row for row in table if row[1] > MIN_CONFORMER_PERCENT][:max_conformers]
 
-        used = [c[0] for c in cls._kept(contributions, max_conformers)]
-
+    @classmethod
+    def extract_conformer_ensemble(cls, job_path: Path, rows: list[list]) -> list[str]:
+        """The XYZ blocks of *rows* (from :meth:`_kept_rows`) read from ``input.finalensemble.xyz``."""
         ensemble_file = job_path / "input.finalensemble.xyz"
-        conformers: list[str] = []
-        for conf_index in used:
-            conformers.append(
-                cls._get_conformer_from_ensemble(ensemble_file, conf_index)
-            )
-        return conformers
-
-    @classmethod
-    def extract_conformer_ensemble_energies(
-        cls,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[float]]:
-        """Per-conformer energies matching :meth:`extract_conformer_ensemble`.
-
-        Same table, same sort and same >0.1 % contribution filter, so the
-        returned list is index-aligned with the conformer XYZ blocks.
-        """
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            return None
-        return [c[2] for c in cls._kept(contributions, max_conformers)]
-
-    @classmethod
-    def extract_conformer_ensemble_degeneracies(
-        cls,
-        content: str,
-        max_conformers: int = MAX_CONFORMERS,
-    ) -> Optional[list[Optional[int]]]:
-        """GOAT's per-conformer degeneracy (``Degen.``), index-aligned like the energies."""
-        contributions = cls._parse_ensemble_table(content)
-        if not contributions:
-            return None
-        return [c[3] for c in cls._kept(contributions, max_conformers)]
-
-    @staticmethod
-    def _kept(contributions: list[list], max_conformers: int) -> list[list]:
-        """The energy-sorted table rows above :data:`MIN_CONFORMER_PERCENT`, at most *max_conformers*."""
-        return [c for c in contributions if c[1] > MIN_CONFORMER_PERCENT][:max_conformers]
+        return [cls._get_conformer_from_ensemble(ensemble_file, row[0]) for row in rows]
 
     @staticmethod
     def _parse_ensemble_table(content: str) -> list[list]:
         """Parse the ``# Final ensemble info #`` table into [index, %total, energy, degeneracy].
 
-        Sorted by energy ascending. Shared by the geometry and energy
-        extractors so the two can never drift out of alignment.
+        Sorted by energy ascending.
         """
         contributions: list[list] = []
         lines = iter(content.splitlines())

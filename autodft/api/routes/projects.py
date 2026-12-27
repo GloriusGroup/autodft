@@ -18,13 +18,12 @@ from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
 from autodft.config import get_active_settings
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, visible_projects
+from autodft.api.identity import Identity, current_identity, may_see_project, visible_projects
 from autodft.api.routes.common import (
     ProjectName,
     confirmation_error,
-    may_see_project,
-    project_is_archived,
 )
+from autodft.models.molecule import project_is_archived
 from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor

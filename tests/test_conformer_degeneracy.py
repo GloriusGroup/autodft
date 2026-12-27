@@ -24,15 +24,16 @@ GOAT = (Path(__file__).parent / "fixtures" / "orca" / "goat_final_ensemble.out")
 
 def test_the_degen_column_is_read_like_the_energies():
     # Conformers 5 and 6 contribute < 0.1 % and are dropped by both.
-    assert OrcaParser.extract_conformer_ensemble_degeneracies(GOAT) == [3, 6, 6, 6, 6]
-    assert OrcaParser.extract_conformer_ensemble_energies(GOAT) == [0.0, 0.003, 0.48, 0.695, 0.903]
-    assert OrcaParser.extract_conformer_ensemble_degeneracies("no ensemble") is None
+    rows = OrcaParser._kept_rows(GOAT)
+    assert [row[3] for row in rows] == [3, 6, 6, 6, 6]
+    assert [row[2] for row in rows] == [0.0, 0.003, 0.48, 0.695, 0.903]
+    assert OrcaParser._kept_rows("no ensemble") is None
 
 
 def test_an_unreadable_degen_entry_is_none_and_never_raises():
     broken = GOAT.replace("\t     3      20.27", "\t     x      20.27")
     broken = broken.replace("\t     6      40.30", "\t     inf      40.30")
-    assert OrcaParser.extract_conformer_ensemble_degeneracies(broken) == [None, None, 6, 6, 6]
+    assert [row[3] for row in OrcaParser._kept_rows(broken)] == [None, None, 6, 6, 6]
 
 
 def test_geometries_and_degeneracies_share_one_filter_and_order(tmp_path):
@@ -41,9 +42,10 @@ def test_geometries_and_degeneracies_share_one_filter_and_order(tmp_path):
     for i in range(7):
         blocks.append(f"{atoms}\nconformer {i}\n" + "".join(f"H {i} {k} 0\n" for k in range(atoms)))
     (tmp_path / "input.finalensemble.xyz").write_text("".join(blocks))
-    conformers = OrcaParser.extract_conformer_ensemble(tmp_path, GOAT)
-    assert [c.splitlines()[1] for c in conformers] == [f"conformer {i}" for i in range(5)]
-    assert len(OrcaParser.extract_conformer_ensemble_degeneracies(GOAT)) == len(conformers)
+    (tmp_path / "output.out").write_text(GOAT)
+    result = OrcaParser().check_output(tmp_path, "confsearch")
+    assert [c.splitlines()[1] for c in result.conformers] == [f"conformer {i}" for i in range(5)]
+    assert len(result.conformer_degeneracies) == len(result.conformers) == len(result.conformer_energies)
 
 
 def test_each_conformer_geometry_keeps_its_degeneracy(session, sample_state, sample_header):
@@ -51,7 +53,7 @@ def test_each_conformer_geometry_keeps_its_degeneracy(session, sample_state, sam
                            header_id=sample_header.id)
     session.add(task)
     session.commit()
-    _create_conformer_geometries(session, task, ["a", "b", "c"], None, [0.0, 0.1, 0.2], [3, 6])
+    _create_conformer_geometries(session, task, ["a", "b", "c"], [0.0, 0.1, 0.2], [3, 6])
     session.commit()
     geoms = session.exec(select(MoleculeGeometry).order_by(MoleculeGeometry.id)).all()
     assert [g.degeneracy for g in geoms] == [3, 6, None]

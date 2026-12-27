@@ -19,6 +19,7 @@ from autodft.qm.orca.retry import (
     FailureInfo,
     IncreaseMP2ResponseMemory,
     IncreaseResources,
+    build_strategies,
 )
 from tests.test_orca_parser import ABNORMAL_TERMINATION
 from tests.test_uvvis_tasks import _s0_with_opt
@@ -226,3 +227,14 @@ def test_an_mp2_retry_without_a_maxcore_token_starts_from_the_stage_default(tmp_
                                                      "#SBATCH --ntasks-per-node=12\n#SBATCH --mem=72600\n", failure)
     # 6000 + 1783.4 / 0.8 = 8229 -> 8500
     assert "%maxcore 8500" in inp and "#SBATCH --mem=102600" in submit
+
+
+def test_the_retry_stays_within_the_configured_job_ceiling(tmp_path):
+    settings = Settings()
+    settings.pipeline.retry.max_mem_per_job_mb = 75200
+    strategy = next(s for s in build_strategies(settings) if isinstance(s, IncreaseMP2ResponseMemory))
+    failure = FailureInfo(fail_reason=str([MP2_RESPONSE_MEMORY]), attempt=1,
+                          previous_job_path=str(_failed_nmr_job(tmp_path)))
+    inp, submit = strategy.modify(DH_INPUT, SUBMIT, failure)
+    # 75200 // 12 - 50 = 6216, below the 6500 the shortfall asks for.
+    assert "%maxcore 6216" in inp and "#SBATCH --mem=75192\n" in submit

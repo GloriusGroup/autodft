@@ -188,9 +188,9 @@ def test_block_message_reads_once():
 
 
 def test_resources_only_ignores_method_keywords():
-    assert owned_keyword("!B3LYP Opt DEFGRID3\n", resources_only=True) is None
-    assert "cores" in owned_keyword("!GOAT XTB PAL8\n", resources_only=True)
-    assert "memory" in owned_keyword("!GOAT XTB\n%maxcore 500\n", resources_only=True)
+    assert owned_keyword("!B3LYP Opt DEFGRID3\n", "confsearch") is None
+    assert "cores" in owned_keyword("!GOAT XTB PAL8\n", "confsearch")
+    assert "memory" in owned_keyword("!GOAT XTB\n%maxcore 500\n", "confsearch")
 
 
 @pytest.mark.parametrize("key,value", [

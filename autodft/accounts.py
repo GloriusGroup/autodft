@@ -31,7 +31,6 @@ from autodft.models.user import (
     hash_api_key,
     normalise_username,
     qualify,
-    split_qualified,
     validate_bare_project_name,
 )
 from autodft.paths import safe_subdirectory
@@ -323,6 +322,13 @@ def _entry_metadata(entry: CalculationEntrypoint) -> dict:
         return {}
 
 
+def entry_project(entry: CalculationEntrypoint, default: Optional[str] = None) -> Optional[str]:
+    """The project an entrypoint lands in, from its metadata JSON (entrypoints have no project column)."""
+    metadata = _entry_metadata(entry)
+    name = metadata.get("project_name", default) if isinstance(metadata, dict) else None
+    return name if isinstance(name, str) else None
+
+
 # ----------------------------------------------------------------------
 # Bootstrap and migration
 # ----------------------------------------------------------------------
@@ -376,8 +382,8 @@ def migrate_projects_to_admin(
     # not by the campaign: processed rows are deleted.
     entry_names: dict[str, int] = {}
     for entry in session.exec(select(CalculationEntrypoint)).all():
-        name = _entry_metadata(entry).get("project_name")
-        if isinstance(name, str) and name and "/" not in name:
+        name = entry_project(entry)
+        if name and "/" not in name:
             entry_names[name] = entry_names.get(name, 0) + 1
 
     names = sorted(unqualified | set(entry_names))
@@ -465,21 +471,3 @@ def migrate_export_directories(
             logger.exception("Could not move export directory %s", source)
             failed.append(name)
     return {"moved": moved, "failed": failed, "dry_run": dry_run}
-
-
-def qualified_name_for(session: Session, owner: User, name: str) -> str:
-    """Resolve a name the caller typed into a stored qualified name.
-
-    Accepts either ``project`` (meaning theirs) or ``owner/project``. The
-    qualified form is only honoured for the caller's own namespace here;
-    cross-namespace access is an authorization decision made by the route,
-    not by this helper.
-    """
-    if "/" in name:
-        owner_part, project_part = split_qualified(name)
-        if normalise_username(owner_part) != owner.username:
-            raise AccountError(
-                f"{name!r} belongs to another user's namespace."
-            )
-        return qualify(owner.username, project_part)
-    return qualify(owner.username, name)

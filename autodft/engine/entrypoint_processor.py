@@ -17,12 +17,12 @@ from typing import Collection, Optional, Tuple
 from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
-from autodft import categories
+from autodft import accounts, categories
 from autodft.config import Settings
 from autodft.engine import circuit_breaker, conformer_selection, nmr_references, s0_seed
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.geometry import MoleculeGeometry
-from autodft.models.header import ComputationHeader
+from autodft.models.header import ComputationHeader, header_ids_for
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState, state_metadata
@@ -146,7 +146,7 @@ def _process_entrypoint_body(
         metadata = _with_s0_settings(metadata, s0)
 
     _create_states(
-        session, molecule, smiles, charge, multiplicity, metadata, header_ids,
+        session, molecule, charge, multiplicity, metadata, header_ids,
         settings.comp_data_path, initial_xyz, added,
     )
     if s0 is not None:
@@ -237,14 +237,14 @@ def _checked_request(
 
 
 def _create_states(
-    session: Session, molecule: Molecule, smiles: str, charge: int, multiplicity: int,
+    session: Session, molecule: Molecule, charge: int, multiplicity: int,
     metadata: dict, header_ids: dict, base_path: Path, initial_xyz: str, added: set[str],
 ) -> None:
     """S0, the ESD states and the requested T1 / ox / red, each with its first task unless deferred."""
     # verticals_lowest_s0: S0's verticals run on S0* alone (engine.s0_seed).
     lowest = {s0_seed.VERTICALS_LOWEST_S0: True} if metadata.get(s0_seed.VERTICALS_LOWEST_S0) else None
     _create_state(
-        session, molecule, smiles, "S0", multiplicity, charge,
+        session, molecule, "S0", multiplicity, charge,
         metadata, header_ids, base_path, initial_xyz, extra_metadata=lowest,
     )
 
@@ -253,7 +253,7 @@ def _create_states(
     if categories.ESD in added:
         esd = categories.esd_settings(metadata)
         _create_state(
-            session, molecule, smiles, "S1", 1, charge,
+            session, molecule, "S1", 1, charge,
             metadata, header_ids, base_path, initial_xyz,
             defer=True, extra_metadata={**ESD_S1_METADATA, **esd},
         )
@@ -262,7 +262,7 @@ def _create_states(
         else:
             t1_description, t1_metadata = "T1", {}
         _create_state(
-            session, molecule, smiles, t1_description, multiplicity + 2, charge,
+            session, molecule, t1_description, multiplicity + 2, charge,
             metadata, header_ids, base_path, initial_xyz,
             defer=True, extra_metadata={**ESD_T1_METADATA, **t1_metadata, **esd},
         )
@@ -272,22 +272,22 @@ def _create_states(
         if metadata.get(s0_seed.SEED_FROM_S0) else {}
     if metadata.get("request_T1", False):
         _create_state(
-            session, molecule, smiles, "T1", multiplicity + 2, charge,
+            session, molecule, "T1", multiplicity + 2, charge,
             metadata, header_ids, base_path, initial_xyz, **seeded,
         )
     for description, delta in (("ox", 1), ("red", -1)):
         if metadata.get(f"request_{description}", False):
             new_charge = charge + delta
             _create_state(
-                session, molecule, smiles, description,
+                session, molecule, description,
                 calculate_altered_multiplicity(multiplicity, charge, new_charge), new_charge,
                 metadata, header_ids, base_path, initial_xyz, **seeded,
             )
 
 
-def _state(session: Session, molecule: Molecule, description: str, header_ids: dict) -> Optional[MoleculeState]:
-    """*molecule*'s *description* state with these headers, if it exists."""
-    return session.exec(
+def _states(session: Session, molecule: Molecule, description: str, header_ids: dict) -> list[MoleculeState]:
+    """*molecule*'s *description* states with these headers."""
+    return list(session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
             MoleculeState.description == description,
@@ -295,7 +295,13 @@ def _state(session: Session, molecule: Molecule, description: str, header_ids: d
             MoleculeState.optimization_header_id == header_ids["optimization"],
             MoleculeState.singlepoint_header_id == header_ids["singlepoint"],
         )
-    ).first()
+    ).all())
+
+
+def _state(session: Session, molecule: Molecule, description: str, header_ids: dict) -> Optional[MoleculeState]:
+    """*molecule*'s *description* state with these headers, if it exists."""
+    found = _states(session, molecule, description, header_ids)
+    return found[0] if found else None
 
 
 def _regular_t1(session: Session, molecule: Molecule, header_ids: dict) -> bool:
@@ -479,18 +485,10 @@ def calculate_altered_multiplicity(
     Returns:
         New multiplicity (always >= 1).
     """
-    spin = (original_multiplicity - 1) / 2.0
-    delta_e = new_charge - original_charge
-
-    for _ in range(abs(delta_e)):
-        if spin == 0:
-            spin = 0.5
-        elif spin == 0.5:
-            spin = 0
-        else:
-            spin -= 0.5
-
-    return int(2 * spin + 1)
+    multiplicity = original_multiplicity
+    for _ in range(abs(new_charge - original_charge)):
+        multiplicity = 2 if multiplicity == 1 else multiplicity - 1
+    return multiplicity
 
 
 # ======================================================================
@@ -529,21 +527,11 @@ def _get_next_entrypoint(
     while True:
         page = session.exec(statement.offset(offset).limit(_ENTRYPOINT_PAGE)).all()
         for entry in page:
-            if circuit_breaker.project_owner(_entry_project(entry)) not in blocked_owners:
+            if circuit_breaker.project_owner(accounts.entry_project(entry, "default")) not in blocked_owners:
                 return entry
         if len(page) < _ENTRYPOINT_PAGE:
             return None
         offset += _ENTRYPOINT_PAGE
-
-
-def _entry_project(entry: CalculationEntrypoint) -> Optional[str]:
-    """The project an entrypoint expands into, as _get_or_create_molecule reads it."""
-    try:
-        metadata = json.loads(entry.request_metadata) if entry.request_metadata else {}
-    except ValueError:
-        return None
-    name = metadata.get("project_name", "default") if isinstance(metadata, dict) else None
-    return name if isinstance(name, str) else None
 
 
 def _get_or_create_molecule(
@@ -727,9 +715,8 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     the optimisation one setting what Advanced owns."""
     if not (headers[1] and advanced.is_legacy_header(headers[1])):
         return False
-    ids = [session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
-           if text else None for text in headers]
-    if any(text and hid is None for text, hid in zip(headers, ids)):
+    ids = header_ids_for(session, headers)
+    if ids is None:
         return False
     rows = session.exec(
         select(MoleculeState.metadata_json).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
@@ -745,8 +732,6 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
 
 def _submitted_by_user(session: Session, metadata: dict) -> bool:
     """Whether the entrypoint's author is an account other than admin."""
-    from autodft import accounts
-
     user = accounts.get_user_by_username(session, metadata.get("project_author") or "")
     return user is not None and not user.is_admin
 
@@ -793,7 +778,6 @@ def _get_or_create_header(
 def _create_state(
     session: Session,
     molecule: Molecule,
-    smiles: str,
     description: str,
     multiplicity: int,
     charge: int,
@@ -809,19 +793,7 @@ def _create_state(
     Skips creation if a state with the same molecule_id, description, and
     header IDs already exists.
     """
-    cs_hid = header_ids.get("confsearch")
-    opt_hid = header_ids.get("optimization")
-    sp_hid = header_ids.get("singlepoint")
-
-    existing = session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == molecule.id,
-            MoleculeState.description == description,
-            MoleculeState.confsearch_header_id == cs_hid,
-            MoleculeState.optimization_header_id == opt_hid,
-            MoleculeState.singlepoint_header_id == sp_hid,
-        )
-    ).all()
+    existing = _states(session, molecule, description, header_ids)
     if nmr_references.is_reference_project(metadata.get("project_name", "")):
         # A reference at the same headers but another NMR method or Advanced method settings is its own state.
         key = (categories.options(metadata).get("nmr_method"), advanced.stored_method_settings(metadata))
@@ -839,9 +811,9 @@ def _create_state(
         multiplicity=multiplicity,
         charge=charge,
         metadata_json=json.dumps(_new_state_metadata(description, metadata, extra_metadata)),
-        confsearch_header_id=cs_hid,
-        optimization_header_id=opt_hid,
-        singlepoint_header_id=sp_hid,
+        confsearch_header_id=header_ids["confsearch"],
+        optimization_header_id=header_ids["optimization"],
+        singlepoint_header_id=header_ids["singlepoint"],
     )
     session.add(state)
     session.flush()
@@ -1032,7 +1004,7 @@ def _generate_initial_xyz(smiles: str) -> str:
     # Try OpenBabel — Python bindings first, then CLI. It gets the
     # normalised SMILES: OpenBabel reads `[C]` as a bare carbene too.
     try:
-        xyz = _generate_xyz_via_openbabel(_normalized_smiles(smiles))
+        xyz = _generate_xyz_via_openbabel(canonicalize_smiles(smiles))
         min_d = _min_pairwise_distance(xyz)
         if min_d < _MIN_VALID_ATOM_DISTANCE:
             raise RuntimeError(
@@ -1051,21 +1023,6 @@ def _generate_initial_xyz(smiles: str) -> str:
         f"({rdkit_err!r}), OpenBabel error ({obabel_err!r}). Install "
         f"either package on the controller before resubmitting."
     )
-
-
-def _normalized_smiles(smiles: str) -> str:
-    """``smiles`` with the radical hydrogens written out.
-
-    Returned unchanged if RDKit can't parse it or isn't installed — the
-    OpenBabel path is the fallback for exactly that case.
-    """
-    try:
-        from rdkit import Chem
-
-        mol = mol_from_smiles(smiles)
-    except ImportError:
-        return smiles
-    return smiles if mol is None else Chem.MolToSmiles(mol)
 
 
 def _generate_xyz_via_openbabel(smiles: str) -> str:

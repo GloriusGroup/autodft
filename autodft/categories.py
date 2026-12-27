@@ -27,10 +27,6 @@ LABELS = {ESD: "ESD", UVVIS: "UV/Vis", IR: "IR", NMR: "NMR", DENSITIES: "Densiti
 # The relaxed and vertical singlepoints Reactivity adds its blocks to.
 REACTIVITY_TYPES = ("singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red", "singlepoint_vert_spin_change")
 
-# What the engine can compute today. Anything else is refused at submission
-# rather than accepted and silently never run.
-AVAILABLE = frozenset(CATEGORIES)
-
 # Categories whose jobs are built on the singlepoint header.
 _ON_SP_HEADER = frozenset({ESD, UVVIS, NMR})
 
@@ -120,8 +116,6 @@ NMR_NUCLEI = ("H", "C", "F", "Si", "As", "N")
 EFG_NUCLEI = ("As", "N")
 NMR_DH_NPROCS_MAX = 64
 NMR_DH_MAXCORE_RANGE = (1000, 16000)
-# A job must fit the smallest CPU node (~470 GB).
-NMR_DH_MAX_JOB_MB = 400000
 NMR_REFERENCES = ("chcl3", "tms")
 # Stored only with nmr_method "dh".
 RESOURCE_OPTIONS = ("nmr_dh_nprocs", "nmr_dh_maxcore")
@@ -205,10 +199,6 @@ def rejection(
     wanted = requested(metadata)
     if not wanted:
         return None
-
-    unavailable = sorted(LABELS[key] for key in wanted - AVAILABLE)
-    if unavailable:
-        return f"{', '.join(unavailable)} is not available yet."
 
     closed_shell = sorted(LABELS[key] for key in wanted & {ESD, NMR})
     if closed_shell and check.get("multiplicity") != 1:
@@ -311,7 +301,7 @@ def _uvvis_rejection(check: dict, metadata: dict, header_optimization: str, head
 def _nmr_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                    advanced: Optional[dict]) -> Optional[str]:
     """Why NMR cannot run, or None."""
-    from autodft.qm.orca.resources import slurm_mem
+    from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
 
     nuclei = metadata.get("nmr_nuclei", OPTIONS[NMR]["nmr_nuclei"])
     if not isinstance(nuclei, list) or not nuclei or any(n not in NMR_NUCLEI for n in nuclei):
@@ -333,9 +323,9 @@ def _nmr_rejection(check: dict, metadata: dict, header_optimization: str, header
         return f"High-accuracy NMR cores must be an integer from 1 to {NMR_DH_NPROCS_MAX} (nmr_dh_nprocs)."
     if not (_integer(maxcore) and low <= maxcore <= high):
         return f"High-accuracy NMR memory must be {low}-{high} MB per core (nmr_dh_maxcore)."
-    if slurm_mem(nprocs, maxcore) > NMR_DH_MAX_JOB_MB:
+    if slurm_mem(nprocs, maxcore) > MAX_JOB_MEM_MB:
         return (f"High-accuracy NMR asks for {nprocs} x {maxcore} MB; one job must stay within "
-                f"{NMR_DH_MAX_JOB_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
+                f"{MAX_JOB_MEM_MB // 1000} GB (nmr_dh_nprocs x nmr_dh_maxcore).")
     if (check.get("max_atomic_number") or 0) > NMR_DH_MAX_Z:
         return (
             "High-accuracy NMR runs in the pcSseg-3 basis, which ORCA only "
@@ -498,7 +488,7 @@ def existing_conflict(
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
     """
-    from autodft.models.header import ComputationHeader
+    from autodft.models.header import header_ids_for
     from autodft.models.molecule import Molecule
     from autodft.models.state import MoleculeState, state_metadata
 
@@ -512,10 +502,7 @@ def existing_conflict(
         return None
 
     # Only states at these headers would be reused (and the new settings dropped).
-    header_ids = tuple(session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
-                       if text else None for text in headers)
-    if any(text and hid is None for text, hid in zip(headers, header_ids)):
-        header_ids = None
+    header_ids = header_ids_for(session, headers)
     have: set[str] = set()
     stored_metadata: dict = {}
     settings_conflict = None

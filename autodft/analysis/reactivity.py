@@ -7,7 +7,6 @@ conformers never appear. Atom indices are 1-based, as ORCA's NBO prints them.
 
 from __future__ import annotations
 
-import json
 from io import BytesIO
 from typing import Optional
 
@@ -19,6 +18,7 @@ from autodft.db import get_session
 from autodft.extraction import results
 from autodft.extraction.extractor import ConformerResult, PipelineExtractor
 from autodft.models import ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
+from autodft.models.state import state_metadata
 
 SP_KINDS = {
     "singlepoint": "relaxed",
@@ -45,7 +45,7 @@ def _flagged_states(session: Session, project_name: str) -> list[tuple[Molecule,
                col(MoleculeState.metadata_json).contains(categories.REACTIVITY))
         .order_by(col(Molecule.id), col(MoleculeState.id))
     ).all()
-    return [(m, s) for m, s in rows if json.loads(s.metadata_json).get(categories.REACTIVITY)]
+    return [(m, s) for m, s in rows if state_metadata(s).get(categories.REACTIVITY)]
 
 
 def has_reactivity(project_name: str) -> bool:

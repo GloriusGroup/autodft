@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from sqlmodel import select
 
-from autodft import accounts
-from autodft.api.app import create_app
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.models.header import ComputationHeader
 from autodft.qm.orca.defaults import SEED_HEADERS
+from tests.conftest import api_client
 from tests.fixtures.advanced.generate import LEGACY_HEADERS
-from fastapi.testclient import TestClient
 
 
 def _settings(tmp_path):
@@ -79,38 +77,29 @@ def test_deleted_seed_row_is_not_reinserted(tmp_path):
 
 
 def test_api_headers_flags_legacy(tmp_path):
-    settings = _settings(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
+    def seed(session):
         session.add(ComputationHeader(header_text=LEGACY_HEADERS["singlepoint"], kind="singlepoint"))
-        session.commit()
-        key = accounts.rotate_api_key(session, accounts.get_user_by_username(session, "admin"))
-    with TestClient(create_app(settings)) as c:
-        data = c.get("/api/headers", headers={"X-AutoDFT-API-Key": key}).json()
+
+    with api_client(tmp_path, seed=seed) as (c, headers, _):
+        data = c.get("/api/headers", headers=headers).json()
     assert all(d["legacy"] is False for d in data["defaults"])
     flags = {h["text"]: h["legacy"] for h in data["custom"]}
     assert flags[LEGACY_HEADERS["singlepoint"]] is True
     assert flags["!wB97X-D3 def2-SVP\n"] is False
-    reset_engine()
 
 
 def test_api_headers_flags_confsearch_by_the_submission_rule(tmp_path):
-    settings = _settings(tmp_path)
-    reset_engine()
-    init_db(settings)
     gfn2_opt = "!GOAT XTB2 Opt\n%GOAT\nMAXEN 10.0\nEND\n"
     with_pal = "!GOAT XTB2\n%pal nprocs 32 end\n%GOAT\nMAXEN 10.0\nEND\n"
-    with get_session(settings) as session:
+
+    def seed(session):
         session.add(ComputationHeader(header_text=gfn2_opt, kind="confsearch"))
         session.add(ComputationHeader(header_text=with_pal, kind="confsearch"))
         session.add(ComputationHeader(header_text=gfn2_opt, kind="optimization"))
-        session.commit()
-        key = accounts.rotate_api_key(session, accounts.get_user_by_username(session, "admin"))
-    with TestClient(create_app(settings)) as c:
-        data = c.get("/api/headers", headers={"X-AutoDFT-API-Key": key}).json()
+
+    with api_client(tmp_path, seed=seed) as (c, headers, _):
+        data = c.get("/api/headers", headers=headers).json()
     flags = {(h["kind"], h["text"]): h["legacy"] for h in data["custom"]}
     assert flags[("confsearch", gfn2_opt)] is False
     assert flags[("confsearch", with_pal)] is True
     assert flags[("optimization", gfn2_opt)] is True
-    reset_engine()

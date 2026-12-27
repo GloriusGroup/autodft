@@ -39,7 +39,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
-from autodft.qm.base import QMEngine, QMResult
+from autodft.qm.base import QMResult
 from autodft.qm.orca import resources
 from autodft.qm.orca.parser import (
     COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks, format_checks,
@@ -76,6 +76,12 @@ _SBATCH_RETRYING = f"{SBATCH_FAILED} (retrying)"
 # fail_reason prefix of such a job SLURM was found not to have.
 _NOT_ACCEPTED = "not in SLURM after"
 _SBATCH_REJECTED = re.compile(r"^sbatch failed \(rejected (\d+)/")
+# A job written but never handed to sbatch.
+UNSENT = (
+    col(ComputationJob.slurm_jobid).is_(None),
+    col(ComputationJob.slurm_status).is_(None),
+    col(ComputationJob.success).is_(None),
+)
 
 
 # ======================================================================
@@ -152,7 +158,7 @@ def update_running_jobs(session: Session, scheduler: Scheduler) -> None:
 # Step 2 -- Process finished jobs (check QM output)
 # ======================================================================
 
-def process_finished_jobs(session: Session, qm_engine: QMEngine, max_attempts: int = 3) -> None:
+def process_finished_jobs(session: Session, qm_engine: OrcaParser, max_attempts: int = 3) -> None:
     """For jobs with a terminal slurm_status but ``success IS NULL``:
     check the QM output, set ``success`` / ``fail_reason``, and extract
     geometries for successful confsearch/optimization jobs. Each job's files
@@ -179,7 +185,7 @@ class _Verdict(NamedTuple):
     record: Optional[dict] = None
 
 
-def _process_finished_job(session: Session, job_id: int, qm_engine: QMEngine, max_attempts: int) -> None:
+def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, max_attempts: int) -> None:
     """Judge one finished job: read its files with no write pending, then write it under one claim."""
     job = session.get(ComputationJob, job_id)
     if job is None or job.success is not None:
@@ -210,7 +216,7 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: QMEngine, ma
     try:
         if task.task_type == TaskType.confsearch and result.conformers:
             _create_conformer_geometries(
-                session, task, result.conformers, result.energy,
+                session, task, result.conformers,
                 result.conformer_energies, result.conformer_degeneracies,
             )
 
@@ -242,7 +248,7 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: QMEngine, ma
 
 def _judge(
     session: Session, job: ComputationJob, task: ComputationTask, job_path: Optional[Path],
-    qm_engine: QMEngine, max_attempts: int,
+    qm_engine: OrcaParser, max_attempts: int,
 ) -> _Verdict:
     """*job*'s outcome from its files; reads only, so no write lock is held across them."""
     if job_path is None or not job_path.exists():
@@ -316,7 +322,6 @@ def _create_conformer_geometries(
     session: Session,
     task: ComputationTask,
     conformers: list[str],
-    energy: Optional[float],
     conformer_energies: Optional[list[float]] = None,
     conformer_degeneracies: Optional[list[Optional[int]]] = None,
 ) -> None:
@@ -734,8 +739,19 @@ def create_singlepoint_task(
 # Step 6a -- Create retry jobs for pending tasks with failed attempts
 # ======================================================================
 
+def _runnable(
+    session: Session, tasks: list[ComputationTask], blocked_owners: Collection[str],
+) -> list[ComputationTask]:
+    """*tasks* that may get a job: not archived (files gone), not in a paused project, owner not breaker-blocked."""
+    tasks = [t for t in tasks if not _molecule_is_archived(session, t)]
+    paused = paused_project_names(session)
+    if paused:
+        tasks = [t for t in tasks if _task_project(session, t) not in paused]
+    return _unblocked(session, tasks, blocked_owners)
+
+
 def create_retry_jobs(
-    session: Session, settings: Settings, qm_engine: QMEngine,
+    session: Session, settings: Settings, qm_engine: OrcaParser,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For pending tasks with fewer than ``max_attempts`` failed jobs and
@@ -748,23 +764,13 @@ def create_retry_jobs(
         )
     ).all()
 
-    # A retry would recreate an archived molecule's deleted job folders.
-    pending_tasks = [t for t in pending_tasks if not _molecule_is_archived(session, t)]
-
-    # Don't create retry jobs for a project being archived/exported.
-    paused = paused_project_names(session)
-    if paused:
-        pending_tasks = [t for t in pending_tasks if _task_project(session, t) not in paused]
-    # Nor for an owner whose circuit breaker has tripped.
-    pending_tasks = _unblocked(session, pending_tasks, blocked_owners)
-
-    for task_id in [t.id for t in pending_tasks]:
+    for task_id in [t.id for t in _runnable(session, pending_tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
         if task is not None and task.status == TaskStatus.pending and _retry_task(session, task, settings, qm_engine):
             session.commit()
 
 
-def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: QMEngine) -> bool:
+def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
     """Create *task*'s next attempt if its current run calls for one; True when it wrote (or claimed)."""
     max_attempts = settings.pipeline.max_attempts
     jobs = session.exec(
@@ -822,7 +828,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_
 def start_new_tasks(
     session: Session,
     settings: Settings,
-    qm_engine: QMEngine,
+    qm_engine: OrcaParser,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For tasks in ``created`` status: create the initial job, generate
@@ -834,21 +840,13 @@ def start_new_tasks(
         ).order_by(ComputationTask.id.asc())  # type: ignore[union-attr]
     ).all()
 
-    # An archived molecule's files are gone, and a paused project's are being archived or exported.
-    tasks = [t for t in tasks if not _molecule_is_archived(session, t)]
-    paused = paused_project_names(session)
-    if paused:
-        tasks = [t for t in tasks if _task_project(session, t) not in paused]
-    # Nor for an owner whose circuit breaker has tripped.
-    tasks = _unblocked(session, tasks, blocked_owners)
-
-    for task_id in [t.id for t in tasks]:
+    for task_id in [t.id for t in _runnable(session, tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
         if task is not None and _start_task(session, task, settings, qm_engine):
             session.commit()
 
 
-def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: QMEngine) -> bool:
+def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
     """Build *task*'s first job and mark it ``pending``; True when it wrote (or claimed)."""
     if not _claim_task(session, task, TaskStatus.created):
         return True  # an archive began since the paused list was read; its UPDATE still opened a write
@@ -1006,9 +1004,7 @@ def _submission_rows(
         .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
         .where(
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             col(Molecule.archived).is_(False),
         )
         .order_by(
@@ -1071,7 +1067,7 @@ def _submit_job(
                        job.id, adopted)
         result = SubmitResult(success=True, job_id=adopted)
     else:
-        result = scheduler.submit(submit_script, nice=settings.slurm.nice)
+        result = scheduler.submit(submit_script)
     if result.success:
         job.slurm_jobid = int(result.job_id)  # type: ignore[arg-type]
         job.slurm_status = SlurmStatus.PENDING
@@ -1117,9 +1113,7 @@ def _claim(session: Session, job_id: int) -> bool:
         update(ComputationJob)
         .where(
             col(ComputationJob.id) == job_id,
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             _unpaused(ComputationJob.task_id),
         )
         .values(slurm_status=SlurmStatus.SUBMITTING.value)
@@ -1145,9 +1139,7 @@ def _resolve_paused_sbatch_failures(session: Session, scheduler: Scheduler) -> N
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
         .where(
             col(Molecule.project_name).in_(sorted(paused)),
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             col(ComputationJob.fail_reason).startswith(SBATCH_FAILED),
         )
     ).all()
@@ -1283,7 +1275,7 @@ def _build_job(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: QMEngine | None,
+    qm_engine: OrcaParser | None,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> bool:
     """Build *task*'s job *attempt*; True on success.
@@ -1327,7 +1319,7 @@ def _create_job_for_task(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: QMEngine | None = None,
+    qm_engine: OrcaParser | None = None,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> ComputationJob:
     """Create a :class:`ComputationJob` record for *task* and optionally
@@ -1421,21 +1413,15 @@ def _xyz_atoms(xyz_data: str) -> Optional[list[str]]:
     return [r[0] for r in rows]
 
 
-class JobInputError(ValueError):
-    """Why a job's input cannot be built."""
-
-
 class TaskCannotRun(Exception):
     """A job build that would fail the same way on every attempt; its task fails at once."""
-
-
-class RetryWouldRepeat(TaskCannotRun):
-    """A retry would rerun the failed job unchanged; its task fails at once."""
 
 
 class _RenderedJob(NamedTuple):
     input_text: str
     submit_text: str
+    charge: int
+    multiplicity: int
     # The %maxcore --mem was sized from: the header's, else the stage's.
     mem_per_core: int
     # A rate job's inputs_json record and Hessians (file name -> source); None otherwise.
@@ -1444,32 +1430,32 @@ class _RenderedJob(NamedTuple):
 
 
 def render_job_input(
-    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
-    *, job: Optional[ComputationJob] = None, qm_engine: Optional[QMEngine] = None,
+    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
+    *, job: Optional[ComputationJob] = None, qm_engine: Optional[OrcaParser] = None,
 ) -> tuple[str, str]:
     """(input.inp, submit.cmd) a fresh job of *task* gets; writes nothing.
 
     Without *job* the submit script names a placeholder job directory.
-    Raises :class:`JobInputError` when the input cannot be built.
+    Raises :class:`TaskCannotRun` when the input cannot be built.
     """
-    rendered = _render_job(session, settings, task, state, multiplicity, job, qm_engine)
+    rendered = _render_job(session, settings, task, state, job, qm_engine)
     return rendered.input_text, rendered.submit_text
 
 
 def _render_job(
-    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
-    job: Optional[ComputationJob], qm_engine: Optional[QMEngine],
+    session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
+    job: Optional[ComputationJob], qm_engine: Optional[OrcaParser],
 ) -> _RenderedJob:
     """*task*'s input and submit script from its header, state metadata and stage config."""
     qm_engine = qm_engine or OrcaParser(settings.orca)
+    try:
+        charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
+    except ValueError as exc:
+        raise TaskCannotRun(f"Cannot resolve charge/multiplicity: {exc}") from exc
     header = session.get(ComputationHeader, task.header_id)
     if header is None:
-        raise JobInputError(f"Header {task.header_id} not found")
+        raise TaskCannotRun(f"Header {task.header_id} not found")
     header_text = header.header_text
-    try:
-        charge, _ = get_job_charge_multiplicity(task.task_type, state)
-    except ValueError as exc:
-        raise JobInputError(f"Cannot resolve charge/multiplicity: {exc}") from exc
 
     metadata = state_metadata(state)
     if "advanced" in metadata:
@@ -1492,7 +1478,7 @@ def _render_job(
             header_text, record, hessians = rate_job_input(session, task, state, header_text)
         except (OSError, KeyError, ValueError) as exc:  # EsdInputError is a ValueError
             detail = str(exc) if isinstance(exc, EsdInputError) else f"{type(exc).__name__}: {exc}"
-            raise JobInputError(f"ESD inputs: {detail}") from exc
+            raise TaskCannotRun(f"ESD inputs: {detail}") from exc
     else:
         # Category tasks add their own blocks; every other type runs the
         # header verbatim.
@@ -1501,13 +1487,13 @@ def _render_job(
         if _runs_nbo(state, task):
             unavailable = categories.nbo_unavailable(settings)
             if unavailable:
-                raise JobInputError(unavailable)
+                raise TaskCannotRun(unavailable)
         try:
             header_text = compose_header(
                 task.task_type.value, header_text, metadata, multiplicity=multiplicity,
             )
         except HeaderConflict as exc:
-            raise JobInputError(str(exc)) from exc
+            raise TaskCannotRun(str(exc)) from exc
 
     trailer = ""
     if task.task_type == TaskType.singlepoint_nmr:
@@ -1537,16 +1523,17 @@ def _render_job(
         time_limit=stage_config.time_limit,
         partition=settings.slurm.partition,
         nice=settings.slurm.nice,
-        keep_hessian=_keeps_hessian(state, task),
+        # Every optimisation, so ESD can be added later (Extend).
+        keep_hessian=task.task_type == TaskType.optimization,
         keep_cubes=_keeps_cubes(state, task),
         runs_nbo=_runs_nbo(state, task),
-        keep_wavefunction=_keeps_wavefunction(state, task),
+        keep_wavefunction=_is_reactivity(state, task),
         # Its log names how much memory per rank an MP2 response lacked.
         keep_mp2resp=task.task_type == TaskType.singlepoint_nmr,
         keep_esd_files=task.task_type.value.startswith("esd_"),
         extra_inputs=list(hessians) if hessians is not None else None,
     )
-    return _RenderedJob(input_text, submit_text, mem_per_core, record, hessians)
+    return _RenderedJob(input_text, submit_text, charge, multiplicity, mem_per_core, record, hessians)
 
 
 def _generate_job_files(
@@ -1554,7 +1541,7 @@ def _generate_job_files(
     job: ComputationJob,
     task: ComputationTask,
     settings: Settings,
-    qm_engine: QMEngine,
+    qm_engine: OrcaParser,
     attempt: int,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> None:
@@ -1568,14 +1555,7 @@ def _generate_job_files(
     state = session.get(MoleculeState, task.state_id)
     if state is None:
         raise TaskCannotRun(f"State {task.state_id} not found")
-    try:
-        charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
-    except ValueError as exc:
-        raise TaskCannotRun(f"Cannot resolve charge/multiplicity: {exc}") from exc
-    try:
-        rendered = _render_job(session, settings, task, state, multiplicity, job, qm_engine)
-    except JobInputError as exc:
-        raise TaskCannotRun(str(exc)) from exc
+    rendered = _render_job(session, settings, task, state, job, qm_engine)
 
     geom = session.get(MoleculeGeometry, task.input_geometry_id)
     if geom is None:
@@ -1604,7 +1584,7 @@ def _generate_job_files(
     if attempt > 1 and previous_failed_job is not None:
         _apply_retry_modifications(
             session, job_path, task, previous_failed_job, attempt,
-            charge, multiplicity, settings, default_maxcore=rendered.mem_per_core,
+            rendered.charge, rendered.multiplicity, settings, default_maxcore=rendered.mem_per_core,
         )
 
 
@@ -1632,14 +1612,10 @@ def get_job_charge_multiplicity(
     charge = state.charge
     multiplicity = state.multiplicity
 
-    if task_type == TaskType.singlepoint_vert_ox:
-        new_charge = charge + 1
+    if task_type in (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red):
         from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
-        return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
 
-    elif task_type == TaskType.singlepoint_vert_red:
-        new_charge = charge - 1
-        from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
+        new_charge = charge + (1 if task_type == TaskType.singlepoint_vert_ox else -1)
         return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
 
     elif task_type == TaskType.singlepoint_vert_spin_change:
@@ -1721,7 +1697,7 @@ def _apply_retry_modifications(
     """Rewrite the job's generated input/submit files with the retry strategies of its run's failures.
 
     *default_maxcore* is the %maxcore that sized --mem for an input without one.
-    Raises :class:`RetryWouldRepeat` when the result would rerun a failure unchanged again.
+    Raises :class:`TaskCannotRun` when the result would rerun a failure unchanged again.
     """
     from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, apply_retry_strategies, build_strategies
 
@@ -1771,7 +1747,7 @@ def _apply_retry_modifications(
         ran = _job_dir_resources(latest.job_path)
         if (_job_resources(input_content, submit_content) == ran if ran is not None
                 else (input_content, submit_content) == unchanged):
-            raise RetryWouldRepeat(MP2_CAP_REACHED)
+            raise TaskCannotRun(MP2_CAP_REACHED)
     if perturbations:
         input_content, submit_content = apply_retry_strategies(
             task_type, failure(latest), input_content, submit_content, strategies=perturbations,
@@ -1780,7 +1756,7 @@ def _apply_retry_modifications(
     # No strategy for this failure: one unchanged rerun, then the task fails.
     xyz = (job_path / "input.xyz").read_text(encoding="utf-8") if (job_path / "input.xyz").exists() else ""
     if _repeats_unchanged(prior_failures, _rerun_key(input_content, submit_content, xyz)):
-        raise RetryWouldRepeat(f"{latest.fail_reason} again after an unchanged rerun")
+        raise TaskCannotRun(f"{latest.fail_reason} again after an unchanged rerun")
 
     input_file.write_text(input_content, encoding="utf-8")
     submit_file.write_text(submit_content, encoding="utf-8")
@@ -1829,11 +1805,6 @@ def _electron_count_tolerance(session: Session, task: ComputationTask) -> Option
     return float(value) if value is not None else None
 
 
-def _keeps_hessian(state: MoleculeState, task: ComputationTask) -> bool:
-    """Whether a job copies its Hessian back: every optimisation, so ESD can be added later (Extend)."""
-    return task.task_type == TaskType.optimization
-
-
 def _keeps_cubes(state: MoleculeState, task: ComputationTask) -> bool:
     """Whether a singlepoint's density cubes feed the Densities category."""
     if task.task_type != TaskType.singlepoint:
@@ -1848,11 +1819,6 @@ def _runs_nbo(state: MoleculeState, task: ComputationTask) -> bool:
     if task.task_type != TaskType.singlepoint:
         return False
     return bool(state_metadata(state).get(categories.NBO))
-
-
-def _keeps_wavefunction(state: MoleculeState, task: ComputationTask) -> bool:
-    """Whether a job copies its ``.gbw`` back: Reactivity singlepoints."""
-    return _is_reactivity(state, task)
 
 
 def _is_reactivity(state: MoleculeState, task: ComputationTask) -> bool:

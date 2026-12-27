@@ -18,6 +18,7 @@ from autodft.engine.photophysics import advance_photophysics
 from autodft.engine.s0_seed import advance_s0_seeds
 from autodft.engine.scheduler import Scheduler
 from autodft.engine.state_machine import (
+    UNSENT,
     create_retry_jobs,
     process_finished_jobs,
     start_followup_tasks,
@@ -27,7 +28,7 @@ from autodft.engine.state_machine import (
     update_task_statuses,
 )
 from autodft.engine import circuit_breaker
-from autodft.qm.base import QMEngine
+from autodft.qm.orca.parser import OrcaParser
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,11 @@ class PipelineWorker:
         self,
         settings: Settings,
         scheduler: Scheduler,
-        qm_engine: QMEngine,
+        qm_engine: OrcaParser,
     ) -> None:
         self.settings = settings
         self.scheduler = scheduler
         self.qm_engine = qm_engine
-        # Set by _entrypoint_step(); False once the queue is drained.
-        self._last_entrypoint_processed = False
 
     def run_forever(self) -> None:
         """Main loop -- runs until interrupted (e.g. ``KeyboardInterrupt``).
@@ -74,21 +73,16 @@ class PipelineWorker:
 
             time.sleep(self.settings.pipeline.loop_interval_seconds)
 
-    def _run_step(self, session, label: str, fn) -> bool:
-        """Run one pipeline step, commit it, and contain its failures.
+    def _run_step(self, session, label: str, fn):
+        """Run one pipeline step, commit it, and contain its failures; *fn*'s result, or False if it raised.
 
-        Each step commits on its own so that progress is durable the moment
-        it is made. Previously the whole tick shared one transaction that was
-        committed only at the very end, which meant a single raising job --
-        a truncated ORCA output, a missing ensemble file -- discarded every
-        other molecule's progress from that tick and then raised again on the
-        next tick, forever. Returns True if the step completed.
+        Each step commits on its own so that one raising job cannot discard the rest of the tick's progress.
         """
         logger.debug("Step: %s", label)
         try:
-            fn()
+            result = fn()
             session.commit()
-            return True
+            return result
         except Exception:  # noqa: BLE001 - one bad step must not stop the rest
             logger.exception("Pipeline step %r failed; rolling it back and continuing", label)
             session.rollback()
@@ -159,11 +153,9 @@ class PipelineWorker:
                         max_backlog,
                     )
                     break
-                processed = self._run_step(
-                    session, "5: process next entrypoint",
-                    lambda: self._entrypoint_step(session, blocked),
-                )
-                if not processed or not self._last_entrypoint_processed:
+                # False once the queue is drained, or when the step raised.
+                if not self._run_step(session, "5: process next entrypoint",
+                                      lambda: process_next_entrypoint(session, self.settings, blocked)):
                     break
 
             self._run_step(session, "6a: create retry jobs",
@@ -175,12 +167,6 @@ class PipelineWorker:
                            lambda: submit_pending_jobs(session, self.scheduler, self.settings, blocked))
 
         logger.debug("--- Pipeline tick complete ---")
-
-    def _entrypoint_step(self, session, blocked_owners: Collection[str] = ()) -> None:
-        """Process one entrypoint, recording whether there was one to process."""
-        self._last_entrypoint_processed = process_next_entrypoint(
-            session, self.settings, blocked_owners,
-        )
 
     @staticmethod
     def _unsubmitted_job_count(session, blocked_owners: Collection[str] = ()) -> int:
@@ -209,9 +195,7 @@ class PipelineWorker:
             .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
             .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
             .where(
-                col(ComputationJob.slurm_jobid).is_(None),
-                col(ComputationJob.slurm_status).is_(None),
-                col(ComputationJob.success).is_(None),
+                *UNSENT,
                 col(Molecule.archived).is_(False),
                 *unblocked,
             )

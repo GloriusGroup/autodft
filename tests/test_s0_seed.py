@@ -200,7 +200,7 @@ def test_the_api_writes_the_flag_only_when_set(session, flag):
     from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", request_t1=True, seed_from_s0=flag)
-    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(body, "c1ccccc1", "nho/p", "nho", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert ("seed_from_s0" in json.loads(entry.request_metadata)) is flag
 
 
@@ -210,7 +210,7 @@ def test_the_cli_writes_the_flag_only_when_set(flag):
     from autodft.cli.submit import default_options, submit_request
 
     body = submit_request(default_options(request_t1=True, seed_from_s0=flag), "p")
-    metadata = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
+    metadata = json.loads(new_entrypoint(body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert ("seed_from_s0" in metadata) is flag
 
 
@@ -328,7 +328,7 @@ def test_the_api_writes_the_verticals_flag_only_when_set(session, flag):
     from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", verticals_lowest_s0=flag)
-    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(body, "c1ccccc1", "nho/p", "nho", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert ("verticals_lowest_s0" in json.loads(entry.request_metadata)) is flag
 
 
@@ -338,5 +338,5 @@ def test_the_cli_writes_the_verticals_flag_only_when_set(flag):
     from autodft.cli.submit import default_options, submit_request
 
     body = submit_request(default_options(verticals_lowest_s0=flag), "p")
-    metadata = json.loads(new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
+    metadata = json.loads(new_entrypoint(body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n")).request_metadata)
     assert ("verticals_lowest_s0" in metadata) is flag

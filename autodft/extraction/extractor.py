@@ -8,7 +8,7 @@ import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from sqlmodel import Session, col, func, select
 
@@ -17,7 +17,7 @@ from autodft.db import get_session
 from autodft.extraction import results as stored
 from autodft.models.enums import TaskStatus, TaskType
 from autodft.models.molecule import Molecule
-from autodft.models.state import MoleculeState
+from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.entrypoint import CalculationEntrypoint
 
@@ -351,20 +351,7 @@ class PipelineExtractor:
         family = bool(stored.shared_descriptions(states.values()))
         rows = []
         for r in results:
-            row = {
-                "molecule_id": r.molecule_id,
-                "smiles": r.smiles,
-                "state": r.state,
-                "conformer_index": r.conformer_index,
-                "opt_task_id": r.opt_task_id,
-                "e_singlepoint": r.e_singlepoint,
-                "e_correction": r.e_correction,
-                "e_combined": r.e_combined,
-                "e_vert_spin_change": r.e_vert_spin_change,
-                "e_vert_ox": r.e_vert_ox,
-                "e_vert_red": r.e_vert_red,
-                "note": r.note,
-            }
+            row = {field: getattr(r, field) for field in _SUMMARY_FIELDS}
             if family:
                 row["state_id"] = r.state_id
                 # A state that arrived since the states were read has no headers here.
@@ -426,15 +413,16 @@ class PipelineExtractor:
             plans = [plan for plan, _ in planned]
         exported = [manifest["molecule_id"] for manifest, _ in plans]
 
-        folders = _clear_export(root, stem, [folder for _, folder in planned])
+        folders = [folder for _, folder in planned]
+        _clear_export(root, stem, folders)
         self.export_summary_csv(root / f"{stem}.csv", results=results)
         self.export_summary_csv(root / f"{stem}_all_conformers.csv", all_conformers=True, results=results)
         from autodft.analysis.state_analysis import analyze_project, build_xlsx_bytes
 
         analysis = analyze_project(self.project_name, settings=self.settings, results=results)
         (root / f"{stem}_state_analysis.xlsx").write_bytes(build_xlsx_bytes(analysis))
-        for _, writer in OPTIONAL_WRITERS:
-            writer(self.project_name, root, stem, all_conformers, settings=self.settings)
+        write_photophysics(self.project_name, root, stem, settings=self.settings)
+        write_reactivity(self.project_name, root, stem, all_conformers)
 
         copied = 0
         for (manifest, jobs), folder in zip(plans, folders):
@@ -500,7 +488,7 @@ class PipelineExtractor:
         picked = self.pick_reported_conformer(extracted)
         reported = picked.opt_task_id if picked else (valid[0].id if valid else None)
         written = {t.id for t in valid if all_conformers or t.id == reported}
-        metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+        metadata = state_metadata(state)
         cubes = bool(metadata.get(categories.DENSITIES))
 
         copies: list[_TreeJob] = []
@@ -659,13 +647,9 @@ def _tree_files(job: _TreeJob, keep_gbw: bool) -> list[tuple[str, str]]:
 
 
 def write_photophysics(
-    project_name: str, root: Path, stem: str, all_conformers: bool = False, payload: Optional[dict] = None,
-    settings=None,
+    project_name: str, root: Path, stem: str, payload: Optional[dict] = None, settings=None,
 ) -> list[Path]:
-    """The photophysics workbook and JSON; without *payload*, only when a molecule is flagged.
-
-    *all_conformers* is unused: the ensembles weigh every valid conformer.
-    """
+    """The photophysics workbook and JSON; without *payload*, only when a molecule is flagged."""
     from autodft.analysis import spectroscopy
     from autodft.analysis.photophysics_export import build_xlsx
 
@@ -682,12 +666,9 @@ def write_photophysics(
 
 def write_reactivity(
     project_name: str, root: Path, stem: str, all_conformers: bool = False,
-    rows: Optional[dict[str, list[dict]]] = None, settings=None,
+    rows: Optional[dict[str, list[dict]]] = None,
 ) -> list[Path]:
-    """The reactivity workbook and JSON; without *rows*, only when a state asked for Reactivity.
-
-    *settings* is unused: reactivity is never frozen.
-    """
+    """The reactivity workbook and JSON; without *rows*, only when a state asked for Reactivity."""
     from autodft.analysis import reactivity
 
     if rows is None:
@@ -701,26 +682,18 @@ def write_reactivity(
     return [workbook, data]
 
 
-# Optional per-project files export_tree writes when the project asks for them,
-# as (file suffixes, writer(project, root, stem, all_conformers, settings=...)).
-OPTIONAL_WRITERS: list[tuple[tuple[str, ...], Callable[..., list[Path]]]] = [
-    (("_photophysics.xlsx", "_photophysics.json"), write_photophysics),
-    (("_reactivity.xlsx", "_reactivity.json"), write_reactivity),
-]
-_SUMMARY_SUFFIXES = (".csv", "_all_conformers.csv", "_state_analysis.xlsx")
+# Per-project files of an export; the photophysics and reactivity ones only when the project asks for them.
+_SUMMARY_SUFFIXES = (".csv", "_all_conformers.csv", "_state_analysis.xlsx",
+                     "_photophysics.xlsx", "_photophysics.json", "_reactivity.xlsx", "_reactivity.json")
 
 
-def _clear_export(root: Path, stem: str, folders: list[Path]) -> list[Path]:
-    """Remove a previous export's summary files and *folders*; returns *folders*.
-
-    Other folders stay: archived or wiped molecules' only copy.
-    """
-    for suffix in (*_SUMMARY_SUFFIXES, *(s for suffixes, _ in OPTIONAL_WRITERS for s in suffixes)):
+def _clear_export(root: Path, stem: str, folders: list[Path]) -> None:
+    """Remove a previous export's summary files and *folders*; other folders are the only copy of their molecule."""
+    for suffix in _SUMMARY_SUFFIXES:
         (root / f"{stem}{suffix}").unlink(missing_ok=True)
     for folder in folders:
         if folder.is_dir():
             shutil.rmtree(folder)
-    return folders
 
 
 def _molecule_folder(root: Path, manifest: dict) -> Path:

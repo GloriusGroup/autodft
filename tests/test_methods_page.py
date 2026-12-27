@@ -10,14 +10,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
 from autodft import accounts, categories
 from autodft.analysis.methods import describe, project_methods
-from autodft.api.app import create_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
 from autodft.engine.state_machine import _create_job_for_task, render_job_input
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
@@ -25,6 +22,7 @@ from autodft.models import (
 )
 from autodft.qm.orca import advanced
 from autodft.qm.orca.parser import OrcaParser
+from tests.conftest import api_client
 from tests.fixtures.advanced.generate import CASES, LEGACY_HEADERS
 
 METHOD_HEADERS = {
@@ -334,9 +332,7 @@ def _render_case(tmp_path, name: str, metadata_extra: dict, headers: dict):
         job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser(settings.orca))
         assert job.success is not False, job.fail_reason
         path = Path(job.job_path)
-        from autodft.engine.state_machine import get_job_charge_multiplicity
-        _, mult = get_job_charge_multiplicity(task.task_type, state)
-        return render_job_input(session, settings, task, state, mult, job=job), (
+        return render_job_input(session, settings, task, state, job=job), (
             (path / "input.inp").read_text(), (path / "submit.cmd").read_text())
 
 
@@ -361,7 +357,7 @@ def test_render_job_input_writes_nothing(tmp_path):
         state = _state(session, mol, "S0", 1, {}, ids)
         task = ComputationTask(task_type=TaskType.optimization, state_id=state.id,
                                header_id=ids["optimization_header_id"], task_path=str(tmp_path / "t"))
-        inp, submit = render_job_input(session, Settings(), task, state, 1)
+        inp, submit = render_job_input(session, Settings(), task, state)
         assert inp.startswith(LEGACY_HEADERS["optimization"].rstrip())
         assert "#SBATCH" in submit
         assert not (tmp_path / "t").exists()
@@ -370,23 +366,19 @@ def test_render_job_input_writes_nothing(tmp_path):
 
 @pytest.fixture()
 def app_env(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        owner, owner_key = accounts.create_user(session, "owner")
-        stranger, stranger_key = accounts.create_user(session, "stranger")
-        accounts.get_or_create_project(session, owner, "screening")
+    keys = {}
+
+    def seed(session):
+        _, keys["stranger"] = accounts.create_user(session, "stranger")
         ids = _headers(session, LEGACY_HEADERS)
         mol = Molecule(smiles="CCO", project_name="owner/screening")
         session.add(mol)
         session.commit()
         state = _state(session, mol, "S0", 1, {}, ids)
         _task(session, state, "optimization", tmp_path)
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": owner_key}, {"X-AutoDFT-API-Key": stranger_key}
-    reset_engine()
+
+    with api_client(tmp_path, user="owner", project="screening", seed=seed) as (client, headers, _):
+        yield client, headers, {"X-AutoDFT-API-Key": keys["stranger"]}
 
 
 def test_the_endpoint_answers_the_owner_only(app_env):

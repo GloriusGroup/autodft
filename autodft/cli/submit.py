@@ -268,7 +268,7 @@ def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[i
                     continue
                 if check.get("warning"):
                     console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
-                entries.append(new_entrypoint(session, body, smiles, qualified, opts["user"], headers, advanced))
+                entries.append(new_entrypoint(body, smiles, qualified, opts["user"], headers, advanced))
             if refused:
                 for line in refused:
                     console.print(f"[red]{escape(line)}[/red]")

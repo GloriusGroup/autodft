@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
 from autodft import accounts
 from autodft.api import admin_ops
-from autodft.api.app import create_app
 from autodft.cli import submit as cli
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.engine import nmr_references
 from autodft.models import Molecule
 
@@ -44,22 +42,18 @@ class TestNames:
 
 @pytest.fixture()
 def admin_api(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        admin = accounts.get_user_by_username(session, "admin")
-        admin_key = accounts.rotate_api_key(session, admin)
-        _, user_key = accounts.create_user(session, "nho")
-        accounts.get_or_create_project(session, admin, "reference_systems")
+    seeded = {}
+
+    def seed(session):
+        _, seeded["user_key"] = accounts.create_user(session, "nho")
+        accounts.get_or_create_project(session, accounts.get_user_by_username(session, "admin"), "reference_systems")
         mol = Molecule(smiles="C[Si](C)(C)C", project_name="admin/reference_systems")
         session.add(mol)
         session.commit()
-        mol_id = mol.id
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": admin_key}, {"X-AutoDFT-API-Key": user_key}, mol_id, settings
-    reset_engine()
+        seeded["mol_id"] = mol.id
+
+    with api_client(tmp_path, seed=seed) as (client, headers, settings):
+        yield client, headers, {"X-AutoDFT-API-Key": seeded["user_key"]}, seeded["mol_id"], settings
 
 
 class TestProtection:
@@ -108,6 +102,7 @@ from autodft.models import (
     TaskType,
 )
 from autodft.models.user import Project, UserRole
+from tests.conftest import api_client
 from tests.test_engine import _queue, _settings
 
 

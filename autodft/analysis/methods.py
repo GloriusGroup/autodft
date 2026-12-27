@@ -19,6 +19,7 @@ from autodft.engine.state_machine import (
 )
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
@@ -139,10 +140,6 @@ def _cutoff(state: MoleculeState, metadata: dict) -> dict:
     return {"value": value, "rule": rule}
 
 
-def _header_ids(state: MoleculeState) -> tuple:
-    return (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
-
-
 def _project_rows(statement, project: str):
     return (statement.join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
             .join(Molecule, Molecule.id == MoleculeState.molecule_id)
@@ -152,27 +149,27 @@ def _project_rows(statement, project: str):
 def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
     """States grouped by headers, Advanced settings, the molecule's S0 request and the tolerance."""
     def s0_key(state):
-        return (state.molecule_id, _header_ids(state), json.dumps(metas[state.id].get("advanced"), sort_keys=True))
+        advanced = json.dumps(metas[state.id].get("advanced"), sort_keys=True)
+        return (state.molecule_id, results.method_family(state), advanced)
 
     s0 = {s0_key(s): metas[s.id] for s in states if s.description == "S0"}
     groups: dict[tuple, dict] = {}
     for state in states:
         meta = metas[state.id]
         request = _request(s0.get(s0_key(state), meta))
-        key = (_header_ids(state), json.dumps(meta.get("advanced"), sort_keys=True),
+        key = (results.method_family(state), json.dumps(meta.get("advanced"), sort_keys=True),
                json.dumps(request, sort_keys=True), _tolerance(meta))
         group = groups.setdefault(key, {"states": [], "request": request, "advanced": meta.get("advanced")})
         group["states"].append(state)
     return list(groups.values())
 
 
-def _render(session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
-            multiplicity: int) -> str:
+def _render(session: Session, settings: Settings, task: ComputationTask, state: MoleculeState) -> str:
     # An unsaved copy: render_job_input reads it and nothing persists it.
     fresh = ComputationTask(task_type=task.task_type, state_id=task.state_id, header_id=task.header_id,
                             inputs_json=task.inputs_json, task_path=task.task_path)
     try:
-        return render_job_input(session, settings, fresh, state, multiplicity)[0]
+        return render_job_input(session, settings, fresh, state)[0]
     except Exception as exc:  # shown in place of the input, never fails the page
         return f"Cannot render: {exc}"
 
@@ -203,7 +200,7 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
             "multiplicity": multiplicity,
             "charge": charge,
             "states": sorted(pick["states"]),
-            "input": _render(session, settings, task, pick["state"], multiplicity),
+            "input": _render(session, settings, task, pick["state"]),
             "retried_jobs": sum(n for (state_id, t), n in retried.items() if t == task_type and state_id in ids),
         })
     return out
@@ -250,7 +247,7 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
         .where(Molecule.project_name == project).order_by(col(MoleculeState.id))
     ).all()
-    metas = {s.id: json.loads(s.metadata_json) if s.metadata_json else {} for s in states}
+    metas = {s.id: state_metadata(s) for s in states}
     newest: dict[int, dict] = {}
     for state_id, task_type, task_id in session.exec(_project_rows(
             select(ComputationTask.state_id, ComputationTask.task_type, func.max(ComputationTask.id)), project)
@@ -261,14 +258,14 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         .join(ComputationJob, ComputationJob.task_id == ComputationTask.id), project)
         .where(ComputationJob.attempt - func.coalesce(ComputationTask.retry_base, 0) > 1)
         .group_by(ComputationTask.state_id, ComputationTask.task_type))}
-    header_ids = {i for s in states for i in _header_ids(s) if i is not None}
+    header_ids = {i for s in states for i in results.method_family(s) if i is not None}
     texts = {h.id: h.header_text for h in session.exec(
         select(ComputationHeader).where(col(ComputationHeader.id).in_(header_ids)))} if header_ids else {}
 
     groups = []
     for group in _group_states(states, metas):
         members = group["states"]
-        headers = {stage: texts.get(i) for stage, i in zip(STAGES, _header_ids(members[0]))}
+        headers = {stage: texts.get(i) for stage, i in zip(STAGES, results.method_family(members[0]))}
         first: dict[str, MoleculeState] = {}
         conformers: dict[str, set] = {}
         for state in members:

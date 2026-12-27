@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,7 +49,9 @@ from autodft.models import (
     MoleculeState,
 )
 from autodft.models.geometry import MoleculeGeometry
+from autodft.models.molecule import project_is_archived
 from autodft.models.result import JobResult
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header
 
 logger = logging.getLogger(__name__)
@@ -61,10 +62,6 @@ logger = logging.getLogger(__name__)
 SCE_ABS_MECN = 4.42
 SCE_SOURCE = "absolute SCE potential in MeCN, 4.42 V (source unverified; 4.429 V per Isse & Gennaro 2010)"
 DG_SIGN = "ox_dG = G(ox) − G(S0); red_dG = G(S0) − G(red), i.e. −ΔG of S0 + e⁻ → red"
-
-
-def detects_mecn_solvation(header_text: Optional[str]) -> bool:
-    return solvation.is_mecn(header_text)
 
 
 # ----------------------------------------------------------------------
@@ -253,6 +250,9 @@ def _parse_float(s: Optional[str]) -> Optional[float]:
         return None
 
 
+_ENERGY_KEYS = ("e_singlepoint", "e_correction", "e_combined", "e_vert_spin_change", "e_vert_ox", "e_vert_red")
+
+
 def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
     """ConformerResult rows from an archive's summary CSV (Hartree energies, opt_task_id for the geometries)."""
     results: list[ConformerResult] = []
@@ -271,29 +271,18 @@ def _load_results_from_archive_csv(csv_path: Path) -> list[ConformerResult]:
                 state=row.get("state", ""),
                 conformer_index=conf_idx,
                 opt_task_id=opt_task_id,
-                e_singlepoint=_parse_float(row.get("e_singlepoint")),
-                e_correction=_parse_float(row.get("e_correction")),
-                e_combined=_parse_float(row.get("e_combined")),
-                e_vert_spin_change=_parse_float(row.get("e_vert_spin_change")),
-                e_vert_ox=_parse_float(row.get("e_vert_ox")),
-                e_vert_red=_parse_float(row.get("e_vert_red")),
                 note=row.get("note") or None,
+                **{key: _parse_float(row.get(key)) for key in _ENERGY_KEYS},
             ))
     return results
 
 
 def _archive_csv(project_name: str, settings) -> Optional[Path]:
     """The archive's every-conformer CSV (else ``<stem>.csv`` of older archives), or None."""
-    from autodft.paths import project_file_stem, safe_subdirectory
+    from autodft.paths import export_dir, project_file_stem
 
-    if settings is None:
-        from autodft.config import get_active_settings
-
-        settings = get_active_settings()
-    try:
-        root = safe_subdirectory(settings.export_data_path, project_name)
-    except ValueError:
-        logger.exception("No export directory for project %r", project_name)
+    root = export_dir(project_name, settings)
+    if root is None:
         return None
     stem = project_file_stem(project_name)
     for name in (f"{stem}_all_conformers.csv", f"{stem}.csv"):
@@ -305,14 +294,7 @@ def _archive_csv(project_name: str, settings) -> Optional[Path]:
 def _is_archived(project_name: str) -> bool:
     """Whether every molecule of the project is archived."""
     with get_session() as session:
-        archived_count = session.exec(
-            select(func.count()).select_from(Molecule)
-            .where(Molecule.project_name == project_name, Molecule.archived == True)  # noqa: E712
-        ).one()
-        total_count = session.exec(
-            select(func.count()).select_from(Molecule).where(Molecule.project_name == project_name)
-        ).one()
-    return total_count > 0 and archived_count == total_count
+        return bool(project_is_archived(session, project_name))
 
 
 # ----------------------------------------------------------------------
@@ -448,9 +430,9 @@ def _family_index(data: _Project, states: list[MoleculeState]) -> None:
 
 def _mecn(state: MoleculeState, headers: dict) -> tuple[bool, bool]:
     """(opt, SP) in MeCN, each header read as rendered with the state's Advanced settings."""
-    metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+    metadata = state_metadata(state)
     return tuple(
-        hid in headers and detects_mecn_solvation(effective_header(headers[hid].header_text, metadata, stage))
+        hid in headers and solvation.is_mecn(effective_header(headers[hid].header_text, metadata, stage))
         for hid, stage in ((state.optimization_header_id, "optimization"),
                            (state.singlepoint_header_id, "singlepoint"))
     )
@@ -703,15 +685,12 @@ _SCE_NOTE_COLUMNS = ["ox_sce_note", "red_sce_note"]
 _FAMILY_COLUMNS = ["S0_state_id", "confsearch_header_id", "optimization_header_id", "singlepoint_header_id"]
 
 
-def _lookup(obj: object, path: str):
+def _lookup(obj: Optional[dict], path: str):
     cur = obj
     for part in path.split("."):
         if cur is None:
             return None
-        if isinstance(cur, dict):
-            cur = cur.get(part)
-        else:
-            cur = getattr(cur, part, None)
+        cur = cur.get(part)
     return cur
 
 

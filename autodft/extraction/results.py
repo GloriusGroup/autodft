@@ -21,6 +21,7 @@ from autodft.db import get_session
 from autodft.extraction import connectivity
 from autodft.models import ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
 from autodft.models.result import JobResult
+from autodft.models.state import state_metadata
 from autodft.qm.orca import esd_parser
 from autodft.qm.orca.esd_parser import Rate
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD, IMAGINARY_FREQ_THRESHOLD_S1, OrcaParser
@@ -386,6 +387,16 @@ def method_family(state: MoleculeState) -> tuple:
     return (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
 
 
+def same_family(state: MoleculeState) -> tuple:
+    """Where-clauses for the states of *state*'s molecule in its method family."""
+    return (
+        MoleculeState.molecule_id == state.molecule_id,
+        MoleculeState.confsearch_header_id == state.confsearch_header_id,
+        MoleculeState.optimization_header_id == state.optimization_header_id,
+        MoleculeState.singlepoint_header_id == state.singlepoint_header_id,
+    )
+
+
 def shared_descriptions(states: Iterable[MoleculeState]) -> set[tuple[int, str]]:
     """``(molecule id, description)`` pairs that more than one of *states* holds."""
     seen: set[tuple[int, str]] = set()
@@ -403,7 +414,7 @@ def exclusion(session: Session, opt_task: ComputationTask, state: MoleculeState)
 
 def imaginary_cutoff(state: MoleculeState) -> float:
     """The mode (cm-1) below which *state*'s optimisations fail and exports leave them out."""
-    metadata = json.loads(state.metadata_json) if state.metadata_json else {}
+    metadata = state_metadata(state)
     if "imag_freq_tolerance" in metadata:
         return float(metadata["imag_freq_tolerance"])
     # States from before the tolerance keep the old rule.
@@ -579,7 +590,7 @@ def _wants_ir(session: Session, task_type: str, state_id: int) -> bool:
     if task_type != "optimization":
         return False
     state = session.get(MoleculeState, state_id)
-    metadata = json.loads(state.metadata_json) if state is not None and state.metadata_json else {}
+    metadata = state_metadata(state)
     return categories.IR in categories.requested(metadata)
 
 
