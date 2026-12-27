@@ -51,7 +51,7 @@ def test_each_conformer_geometry_keeps_its_degeneracy(session, sample_state, sam
                            header_id=sample_header.id)
     session.add(task)
     session.commit()
-    _create_conformer_geometries(session, task, ["a", "b", "c"], None, [0.0, 0.1, 0.2], [3, 6])
+    _create_conformer_geometries(session, task, ["a", "b", "c"], [0.0, 0.1, 0.2], [3, 6])
     session.commit()
     geoms = session.exec(select(MoleculeGeometry).order_by(MoleculeGeometry.id)).all()
     assert [g.degeneracy for g in geoms] == [3, 6, None]

@@ -135,7 +135,6 @@ class _Output:
 
     job_path: Path
     content: str
-    task_type: str
     main_jobs: Optional[int]
     checks: dict[str, bool]
 
@@ -298,7 +297,7 @@ class OrcaParser:
             # ORCA prints its normal-termination banner even after a module gave up.
             "No Error Banner": self._check_no_error_banner(lowered),
         }
-        out = _Output(job_path, content, task_type, main_jobs, checks)
+        out = _Output(job_path, content, main_jobs, checks)
         for check in _type_checks(task_type):
             checks.update(check(out))
 

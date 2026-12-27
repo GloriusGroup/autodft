@@ -15,8 +15,7 @@ SINGLET = {"multiplicity": 1}
 
 
 class TestRejection:
-    def test_nmr_is_available(self):
-        assert categories.NMR in categories.AVAILABLE
+    def test_nmr_is_accepted(self):
         assert categories.rejection(SINGLET, {categories.NMR: True}, OPT_FREQ, SP) is None
 
     @pytest.mark.parametrize("multiplicity", [2, 3])

@@ -60,11 +60,6 @@ class Identity:
     is_admin: bool
     user_id: Optional[int] = None
 
-    @property
-    def scoped(self) -> bool:
-        """True when this caller only sees their own projects."""
-        return not self.is_admin
-
 
 def _bearer_key(request: Request) -> str:
     header = request.headers.get("Authorization", "")

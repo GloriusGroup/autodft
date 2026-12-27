@@ -210,7 +210,7 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
     try:
         if task.task_type == TaskType.confsearch and result.conformers:
             _create_conformer_geometries(
-                session, task, result.conformers, result.energy,
+                session, task, result.conformers,
                 result.conformer_energies, result.conformer_degeneracies,
             )
 
@@ -316,7 +316,6 @@ def _create_conformer_geometries(
     session: Session,
     task: ComputationTask,
     conformers: list[str],
-    energy: Optional[float],
     conformer_energies: Optional[list[float]] = None,
     conformer_degeneracies: Optional[list[Optional[int]]] = None,
 ) -> None:

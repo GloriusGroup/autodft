@@ -135,15 +135,6 @@ class TestProjects:
         assert accounts.owner_of(session, "mhoffmann/screening").id == user.id
         assert accounts.owner_of(session, "nobody/screening") is None
 
-    def test_a_user_cannot_reach_into_another_namespace(self, session):
-        user, _ = accounts.create_user(session, "mhoffmann")
-        assert accounts.qualified_name_for(session, user, "screening") == "mhoffmann/screening"
-        assert accounts.qualified_name_for(
-            session, user, "mhoffmann/screening",
-        ) == "mhoffmann/screening"
-        with pytest.raises(accounts.AccountError):
-            accounts.qualified_name_for(session, user, "nhoelter/screening")
-
 
 def _legacy_rows(session: Session) -> None:
     """A database in the shape this branch has to migrate: bare names."""

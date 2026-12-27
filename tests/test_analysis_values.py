@@ -100,11 +100,11 @@ class TestSolvation:
         '%cpcm smd true SMDsolvent "acetonitrile" end', '%cpcm\n  solvent = "MeCN"\nend',
     ])
     def test_mecn(self, header):
-        assert state_analysis.detects_mecn_solvation(header)
+        assert solvation.is_mecn(header)
 
     @pytest.mark.parametrize("header", [None, "", "!B3LYP def2-SVP", "!B3LYP CPCM(water)", "!B3LYP CPCM"])
     def test_not_mecn(self, header):
-        assert not state_analysis.detects_mecn_solvation(header)
+        assert not solvation.is_mecn(header)
 
     def test_solvent_names_in_order(self):
         assert solvation.solvents('!B3LYP CPCMC(Toluene)\n%cpcm SMDsolvent "water" end') == ["toluene", "water"]

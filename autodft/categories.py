@@ -27,10 +27,6 @@ LABELS = {ESD: "ESD", UVVIS: "UV/Vis", IR: "IR", NMR: "NMR", DENSITIES: "Densiti
 # The relaxed and vertical singlepoints Reactivity adds its blocks to.
 REACTIVITY_TYPES = ("singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red", "singlepoint_vert_spin_change")
 
-# What the engine can compute today. Anything else is refused at submission
-# rather than accepted and silently never run.
-AVAILABLE = frozenset(CATEGORIES)
-
 # Categories whose jobs are built on the singlepoint header.
 _ON_SP_HEADER = frozenset({ESD, UVVIS, NMR})
 
@@ -203,10 +199,6 @@ def rejection(
     wanted = requested(metadata)
     if not wanted:
         return None
-
-    unavailable = sorted(LABELS[key] for key in wanted - AVAILABLE)
-    if unavailable:
-        return f"{', '.join(unavailable)} is not available yet."
 
     closed_shell = sorted(LABELS[key] for key in wanted & {ESD, NMR})
     if closed_shell and check.get("multiplicity") != 1:

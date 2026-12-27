@@ -30,9 +30,6 @@ class TestRejection:
     def test_nothing_requested_is_fine(self):
         assert categories.rejection({}, {}, OPT_NOFREQ, SP) is None
 
-    def test_every_category_is_available(self):
-        assert categories.AVAILABLE == frozenset(categories.CATEGORIES)
-
     def test_ir_needs_freq_in_the_optimisation_header(self):
         assert "Freq" in categories.rejection({}, {categories.IR: True}, OPT_NOFREQ, SP)
         assert categories.rejection({}, {categories.IR: True}, OPT_FREQ, SP) is None

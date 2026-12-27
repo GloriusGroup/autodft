@@ -63,10 +63,6 @@ SCE_SOURCE = "absolute SCE potential in MeCN, 4.42 V (source unverified; 4.429 V
 DG_SIGN = "ox_dG = G(ox) − G(S0); red_dG = G(S0) − G(red), i.e. −ΔG of S0 + e⁻ → red"
 
 
-def detects_mecn_solvation(header_text: Optional[str]) -> bool:
-    return solvation.is_mecn(header_text)
-
-
 # ----------------------------------------------------------------------
 # Geometry parsing + Kabsch RMSD
 # ----------------------------------------------------------------------
@@ -450,7 +446,7 @@ def _mecn(state: MoleculeState, headers: dict) -> tuple[bool, bool]:
     """(opt, SP) in MeCN, each header read as rendered with the state's Advanced settings."""
     metadata = json.loads(state.metadata_json) if state.metadata_json else {}
     return tuple(
-        hid in headers and detects_mecn_solvation(effective_header(headers[hid].header_text, metadata, stage))
+        hid in headers and solvation.is_mecn(effective_header(headers[hid].header_text, metadata, stage))
         for hid, stage in ((state.optimization_header_id, "optimization"),
                            (state.singlepoint_header_id, "singlepoint"))
     )
@@ -703,15 +699,12 @@ _SCE_NOTE_COLUMNS = ["ox_sce_note", "red_sce_note"]
 _FAMILY_COLUMNS = ["S0_state_id", "confsearch_header_id", "optimization_header_id", "singlepoint_header_id"]
 
 
-def _lookup(obj: object, path: str):
+def _lookup(obj: Optional[dict], path: str):
     cur = obj
     for part in path.split("."):
         if cur is None:
             return None
-        if isinstance(cur, dict):
-            cur = cur.get(part)
-        else:
-            cur = getattr(cur, part, None)
+        cur = cur.get(part)
     return cur
 
 

@@ -275,11 +275,6 @@ def _scan(path: Path, deadline: Optional[float]) -> tuple[int, int, bool]:
     return total, files, True
 
 
-def _dir_size(path: Path) -> int:
-    """Total size in bytes of everything under *path*, 0 if absent."""
-    return _scan(path, None)[0]
-
-
 def _measure(paths: list[Path], deadline: Optional[float]) -> tuple[int, bool]:
     """``(bytes, complete)`` across *paths*, sharing one deadline."""
     total = 0

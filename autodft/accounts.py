@@ -31,7 +31,6 @@ from autodft.models.user import (
     hash_api_key,
     normalise_username,
     qualify,
-    split_qualified,
     validate_bare_project_name,
 )
 from autodft.paths import safe_subdirectory
@@ -465,21 +464,3 @@ def migrate_export_directories(
             logger.exception("Could not move export directory %s", source)
             failed.append(name)
     return {"moved": moved, "failed": failed, "dry_run": dry_run}
-
-
-def qualified_name_for(session: Session, owner: User, name: str) -> str:
-    """Resolve a name the caller typed into a stored qualified name.
-
-    Accepts either ``project`` (meaning theirs) or ``owner/project``. The
-    qualified form is only honoured for the caller's own namespace here;
-    cross-namespace access is an authorization decision made by the route,
-    not by this helper.
-    """
-    if "/" in name:
-        owner_part, project_part = split_qualified(name)
-        if normalise_username(owner_part) != owner.username:
-            raise AccountError(
-                f"{name!r} belongs to another user's namespace."
-            )
-        return qualify(owner.username, project_part)
-    return qualify(owner.username, name)

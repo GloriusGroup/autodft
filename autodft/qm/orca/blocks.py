@@ -26,8 +26,6 @@ _JOB_TYPE_RE = re.compile(
 )
 # High-accuracy NMR (ORCA 6.1 NMR tutorial): NoFrozenCore, as core electrons shape shieldings.
 NMR_DH_ROUTE = "!revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF"
-# A dh NMR input, whatever SCF keyword a retry swapped in.
-_NMR_DH_RE = re.compile(r"^\s*!.*\brevDSD-PBEP86\S*\s.*\bPCSSEG-3\b.*\bNMR\b", re.IGNORECASE | re.MULTILINE)
 _SOLVENT_TOKEN_RE = re.compile(r"(?:CPCMC?|SMD)(?:\(.*\))?", re.IGNORECASE)
 _DH_KEPT_BLOCKS_RE = re.compile(r"%cpcm\b.*?\bend\b", re.IGNORECASE | re.DOTALL)
 ELPROP_BLOCK = "%elprop\n  Dipole true\n  Quadrupole true\n  Polar true\nend\n"
@@ -86,11 +84,6 @@ def with_keyword(header: str, keyword: str) -> str:
             lines[i] = body.rstrip() + f" {keyword}" + (f" {hash_}{comment}" if hash_ else "") + ending
             return "".join(lines)
     return f"! {keyword}\n" + header
-
-
-def is_nmr_dh(text: str) -> bool:
-    """Whether *text* (a header or input) runs the dh NMR route."""
-    return bool(_NMR_DH_RE.search(text))
 
 
 def nmr_dh_header(header: str, nprocs: int, maxcore: int) -> str:

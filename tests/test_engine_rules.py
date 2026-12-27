@@ -101,7 +101,7 @@ def test_conformer_energies_stay_out_of_the_absolute_energy_column(session, samp
     task = ComputationTask(task_type=TaskType.confsearch, state_id=sample_state.id, header_id=sample_header.id)
     session.add(task)
     session.commit()
-    _create_conformer_geometries(session, task, ["b", "a"], -230.5, [0.0, 0.4])
+    _create_conformer_geometries(session, task, ["b", "a"], [0.0, 0.4])
     session.commit()
     geoms = session.exec(select(MoleculeGeometry).order_by(MoleculeGeometry.id)).all()
     assert [(g.energy, g.relative_energy) for g in geoms] == [(None, 0.0), (None, 0.4)]
