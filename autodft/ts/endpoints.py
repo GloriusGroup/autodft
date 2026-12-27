@@ -18,6 +18,8 @@ APPROACH = 3.0  # Å: 2->2 placement, formed bonds of the reactant complex, brok
 RETRY_STRETCH = 3.5
 MIN_CONTACT = 1.8  # Å: closest allowed contact between the fragments of a complex
 _SPINS = 12  # trial turns of B about the approach axis
+_PLANAR = 0.1  # Å: an active atom this close to its neighbours' centroid is approached along their plane's normal
+_CLASH = 0.8  # Å: a placement with a closer contact is refused
 
 
 class EndpointError(ValueError):
@@ -29,7 +31,7 @@ class Endpoints(NamedTuple):
     reactant: Optional[str]  # reactant end as is; None: built by the constrained optimisation
     product: Optional[str]  # product end as is; None: built by the constrained optimisation
     start: Optional[str]  # input of the first constrained optimisation (None for 1to1)
-    constraints: list  # ("B", i, j, r) of that optimisation
+    constraints: list  # ("B", i, j, r) of that optimisation; 2to2: the formed bonds between the reactants
     pc_constraints: list  # 2to2: product complex, optimised from the reactant complex
     reactant_bonds: set  # expected graph of the reactant end
     product_bonds: set  # expected graph of the product end
@@ -115,20 +117,34 @@ def _about(axis: np.ndarray, angle: float) -> np.ndarray:
 
 
 def _outward(xyz: str, coords: np.ndarray, active: Sequence[int]) -> tuple:
-    """Centroid of the *active* atoms and the unit direction from their neighbours' centroid to it."""
+    """Centroid of the *active* atoms and the unit direction from which a partner approaches it.
+
+    From the neighbours' centroid through the active atoms; for a planar centre (offset below _PLANAR)
+    the normal of the neighbours' plane, on the side with more room.
+    """
     graph = side([xyz]).graph
     point = coords[list(active)].mean(0)
     near = sorted({n.GetIdx() for i in active for n in graph.GetAtomWithIdx(i).GetNeighbors()} - set(active))
-    for origin in ([coords[near].mean(0)] if near else []) + [coords.mean(0)]:
-        v = point - origin
-        if np.linalg.norm(v) > 1e-6:
-            return point, v / np.linalg.norm(v)
-    return point, np.array([1.0, 0.0, 0.0])
+    if not near:
+        v = point - coords.mean(0)
+        return point, v / np.linalg.norm(v) if np.linalg.norm(v) > 1e-6 else np.array([1.0, 0.0, 0.0])
+    v = point - coords[near].mean(0)
+    if np.linalg.norm(v) >= _PLANAR:
+        return point, v / np.linalg.norm(v)
+    plane = coords[near + list(active)]
+    normal = np.linalg.svd(plane - plane.mean(0))[2][-1]
+    others = np.delete(coords, list(active), axis=0)
+    room = [float(np.linalg.norm(others - (point + 2.0 * n), axis=1).min()) for n in (normal, -normal)]
+    return point, normal if room[0] >= room[1] else -normal
 
 
 def place(a: str, b: str, active_a: Sequence[int], active_b: Sequence[int], distance: float = APPROACH,
-          comment: str = "reactant pair, placed") -> str:
-    """A then B in one block: B's active atoms *distance* from A's along A's outward direction, facing A."""
+          pairs: Sequence[tuple] = (), comment: str = "reactant pair, placed") -> str:
+    """A then B in one block: B's active atoms *distance* from A's along A's outward direction, facing A.
+
+    B is turned about that axis to bring the (A atom, B atom) *pairs* closest to *distance*, then to the
+    widest contact.
+    """
     sa, xa, _ = _read(a)
     sb, xb, _ = _read(b)
     pa, ua = _outward(a, xa, active_a)
@@ -138,9 +154,13 @@ def place(a: str, b: str, active_a: Sequence[int], active_b: Sequence[int], dist
     for k in range(_SPINS):
         x = faced @ _about(ua, 2 * math.pi * k / _SPINS).T + pa + distance * ua
         contact = float(np.linalg.norm(xa[:, None] - x[None], axis=-1).min())
-        if best is None or contact > best[0] + 1e-9:
-            best = (contact, x)
-    return _block(sa + sb, np.vstack([xa, best[1]]), comment)
+        miss = sum((float(np.linalg.norm(xa[i] - x[j])) - distance) ** 2 for i, j in pairs)
+        key = (round(miss, 6), -round(contact, 6))
+        if best is None or key < best[0]:
+            best = (key, contact, x)
+    if best[1] < _CLASH:
+        raise EndpointError(f"the two reactants cannot be placed without a contact below {_CLASH} Å")
+    return _block(sa + sb, np.vstack([xa, best[2]]), comment)
 
 
 def _settle_h(px: np.ndarray, rx: np.ndarray, symbols: list, kept: set, fixed: set) -> np.ndarray:
@@ -208,8 +228,8 @@ def build(reactants: list, products: list, result: MappingResult, stretch: Optio
     if not between:
         raise EndpointError("no bond forms between the two reactants: not one elementary step")
     n_a = rfrag.count(0)
-    start = place(reactants[0], reactants[1], sorted({i for i, _ in between}),
-                  sorted({j - n_a for _, j in between}), stretch or APPROACH)
-    rc = _pull(result.formed, stretch or APPROACH)
+    start = place(reactants[0], reactants[1], sorted({i for i, _ in between}), sorted({j - n_a for _, j in between}),
+                  stretch or APPROACH, [(i, j - n_a) for i, j in between])
+    rc = _pull(between, stretch or APPROACH)
     pc = _hold(result.formed, px) + _pull(result.broken, stretch or APPROACH)
     return Endpoints(what, None, None, start, rc, pc, **common)

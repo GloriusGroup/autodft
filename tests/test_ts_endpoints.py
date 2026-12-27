@@ -196,8 +196,48 @@ def test_two_to_two_holds_a_bond_the_complexes_keep():
     x = _coords(ends.start)
     assert np.linalg.norm(x[5] - x[h]) == pytest.approx(3.0, abs=1e-6)
     assert _angle(x[c], x[h], x[5]) > 170
-    assert endpoints.min_contact(ends.start, ends.reactant_fragments) > endpoints.MIN_CONTACT
+    assert endpoints.min_contact(ends.start, ends.reactant_fragments) >= 2.2
     assert ends.pc_constraints[1] == ("B", c, h, 3.0)
+    # the planar methyl is attacked along its plane's normal, not in plane
+    normal = np.cross(x[6] - x[5], x[7] - x[5])
+    approach = x[h] - x[5]
+    cos = abs(normal @ approach) / np.linalg.norm(normal) / np.linalg.norm(approach)
+    assert np.degrees(np.arccos(min(cos, 1.0))) < 30
+
+
+def test_planar_centre_is_approached_from_the_roomier_face():
+    # pyramidalised a little: the open face is +z, the H lean towards -z
+    methyl = "4\n\nC 0 0 0\nH 1.08 0 -0.05\nH -0.54 0.94 -0.05\nH -0.54 -0.94 -0.05\n"
+    out = endpoints.place(methyl, _xyz("fluoride"), [0], [0], 3.0)
+    assert np.allclose(_coords(out)[4], [0, 0, 3.0], atol=1e-6)
+
+
+def test_two_bonds_between_the_reactants_face_their_partners():
+    ethylene = _xyz("ethylene")
+    straight = _coords(endpoints.place(ethylene, ethylene, [0, 1], [0, 1], 3.0, [(0, 0), (1, 1)]))
+    crossed = _coords(endpoints.place(ethylene, ethylene, [0, 1], [0, 1], 3.0, [(0, 1), (1, 0)]))
+    d = lambda x, i, j: np.linalg.norm(x[i] - x[6 + j])  # noqa: E731
+    assert d(straight, 0, 0) < d(straight, 0, 1) and d(straight, 1, 1) < d(straight, 1, 0)
+    assert d(crossed, 0, 1) < d(crossed, 0, 0) and d(crossed, 1, 0) < d(crossed, 1, 1)
+    assert d(straight, 0, 0) == pytest.approx(3.0, abs=0.3)
+    assert endpoints.min_contact(endpoints.place(ethylene, ethylene, [0, 1], [0, 1], 3.0, [(0, 0), (1, 1)]),
+                                 [0] * 6 + [1] * 6) > endpoints.MIN_CONTACT
+
+
+def test_reactant_complex_pulls_only_bonds_between_the_reactants():
+    rs = [_xyz("chloromethane"), _xyz("fluoride")]
+    ps = [_xyz("fluoromethane"), _xyz("chloride")]
+    found = MappingResult([1, 5, 2, 3, 4, 0], [(0, 5), (2, 3)], [(0, 1)], 1, 1)
+    ends = endpoints.build(rs, ps, found)
+    assert ends.constraints == [("B", 0, 5, 3.0)]
+    assert [c[1:3] for c in ends.pc_constraints] == [(0, 5), (2, 3), (0, 1)]
+
+
+def test_placement_that_cannot_avoid_a_clash_is_refused():
+    # an H sits 0.1 A from the approach point on either face of the planar C
+    a = "7\n\nC 0 0 0\nH 1 0 0\nH -0.5 0.87 0\nH -0.5 -0.87 0\nH 0 0 2.9\nH 0 0 -2.9\nH 0 0.3 3.1\n"
+    with pytest.raises(EndpointError, match="contact below"):
+        endpoints.place(a, _xyz("fluoride"), [0], [0], 3.0)
 
 
 def test_two_to_two_without_a_bond_between_the_reactants_is_refused():
