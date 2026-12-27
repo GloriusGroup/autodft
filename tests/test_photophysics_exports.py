@@ -15,6 +15,7 @@ from autodft.analysis.photophysics_export import build_xlsx
 from autodft.api import project_jobs
 from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, init_db, reset_engine
+from autodft.extraction import extractor
 from autodft.extraction.extractor import (
     ConformerResult,
     PipelineExtractor,
@@ -155,10 +156,10 @@ def test_export_takes_the_conformer_the_csv_reports(db, monkeypatch):
         mol_id = mol.id
 
     # The second conformer is the lower one.
-    def lowest(self, session, mol, state, all_conformers):
+    def lowest(session, mol, state):
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0",
                                 conformer_index=2, opt_task_id=opt_ids[1], state_id=state.id)]
-    monkeypatch.setattr(PipelineExtractor, "_extract_state_results", lowest)
+    monkeypatch.setattr(extractor, "extract_state_results", lowest)
 
     PipelineExtractor("nho/p").export_tree(db / "export")
     state_dir = db / "export" / "nho" / "p" / "molecules" / str(mol_id) / "S0"

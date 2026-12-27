@@ -126,7 +126,7 @@ def test_first_failure_is_retried_without_escalation(session, tmp_path):
     task.task_path = str(tmp_path)
     session.add(task)
     session.commit()
-    create_retry_jobs(session, Settings(), OrcaParser())
+    create_retry_jobs(session, Settings(), True)
     retry = session.exec(
         select(ComputationJob).where(ComputationJob.task_id == task.id, ComputationJob.attempt == 2)
     ).one()

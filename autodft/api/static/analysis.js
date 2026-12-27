@@ -233,7 +233,7 @@ async function loadStateAnalysisPage() {
             // download the produced file.
             var started = await startProjectJob(
                 '/api/projects/' + projectPath(name) + '/state-analysis/export',
-                { method: 'POST' }, 'Starting the State Analysis workbook…'
+                undefined, 'Starting the State Analysis workbook…'
             );
             if (!started.ok) {
                 alert('Export failed: ' + started.detail);

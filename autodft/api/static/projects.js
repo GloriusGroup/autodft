@@ -263,41 +263,20 @@ function showProjectError(html) {
     document.getElementById('psbDetail').textContent = '';
 }
 
-// Defensive: read the response body as text first, parse JSON
-// separately, and surface a useful error if the server returned
-// something else (HTML 5xx page, proxy timeout, empty body, ...).
-async function safeJson(resp) {
-    var text = '';
-    try { text = await resp.text(); } catch (_) {}
-    if (!text) return { _ok: false, _raw: '', _err: 'empty response body' };
-    try { return JSON.parse(text); }
-    catch (e) {
-        return {
-            _ok: false, _raw: text,
-            _err: 'response was not JSON (' + e.message + ')',
-        };
-    }
-}
-
 // Archive and export now run as durable background jobs: the POST
 // returns 202 with a job, the work continues server-side even if this
 // page is closed, and we poll /jobs for the outcome.
 
-async function startProjectJob(url, fetchOpts, label) {
-    // -> {ok:true, project, job} or {ok:false, status?, detail}
-    var resp;
-    try { resp = await loadingFetch(label || 'Starting the export…', url, fetchOpts); }
-    catch (err) { return { ok: false, detail: isAbort(err) ? STOPPED_WAITING : 'Network error: ' + err.message }; }
-    var data = await safeJson(resp);
-    if (data._err) {
-        return { ok: false, status: resp.status,
-                 detail: 'Server returned non-JSON: ' + (data._raw ? plainDetail(resp, data._raw) : data._err) };
+// POSTs *body* (none when undefined): {ok:true, project, job}, or {ok:false, status?, detail}.
+async function startProjectJob(url, body, label) {
+    var out;
+    try { out = await sendJSON('POST', url, body, label || 'Starting the export…'); }
+    catch (err) { return { ok: false, detail: 'Network error: ' + err.message }; }
+    if (!out.status) return { ok: false, detail: out.data.detail };
+    if (out.status !== 202 || !out.data.job) {
+        return { ok: false, status: out.status, detail: detailText(out.data.detail) || ('HTTP ' + out.status) };
     }
-    if (resp.status !== 202) {
-        return { ok: false, status: resp.status,
-                 detail: data.detail || JSON.stringify(data) };
-    }
-    return { ok: true, project: data.project, job: data.job };
+    return { ok: true, project: out.data.project, job: out.data.job };
 }
 
 async function pollProjectJob(name, jobId, cbs) {
@@ -364,13 +343,8 @@ async function runExport() {
     btn.disabled = true;
     var base = '/api/projects/' + projectPath(currentProject);
     var started = deletes
-        ? await startProjectJob(base + '/archive', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ confirm: typed, all_conformers: allConf, keep_gbw: keepGbw }),
-          })
-        : await startProjectJob(base + '/export?format=files&all_conformers=' + allConf +
-                                '&keep_gbw=' + keepGbw, { method: 'POST' });
+        ? await startProjectJob(base + '/archive', { confirm: typed, all_conformers: allConf, keep_gbw: keepGbw })
+        : await startProjectJob(base + '/export?format=files&all_conformers=' + allConf + '&keep_gbw=' + keepGbw);
     if (!started.ok) {
         fb.textContent = 'Error' + (started.status ? ' (HTTP ' + started.status + ')' : '') +
                          ': ' + started.detail;

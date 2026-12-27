@@ -19,7 +19,6 @@ from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
     TaskStatus, TaskType,
 )
-from autodft.qm.orca.parser import OrcaParser
 
 ESD_FIXTURES = Path(__file__).parent.parent / "esd"
 # The default headers of 4ff2701, the legacy goldens' base.
@@ -88,7 +87,7 @@ def _norm(text: str, root: Path) -> str:
 
 def _build(session: Session, task: ComputationTask, root: Path) -> tuple[str, str]:
     """*task*'s (input.inp, submit.cmd), paths and ids normalised."""
-    job = _create_job_for_task(session, task, 1, _settings(), qm_engine=OrcaParser(_settings().orca))
+    job = _create_job_for_task(session, task, 1, _settings(), write_files=True)
     if job.success is False:
         raise RuntimeError(f"{task.task_type.value}: {job.fail_reason}")
     path = Path(job.job_path)

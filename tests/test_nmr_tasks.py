@@ -14,7 +14,6 @@ from autodft.engine.state_machine import (
 )
 from autodft.models import ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import blocks
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import SP, TestFollowup, _children, _s0_with_opt
 
 LEGACY = TestFollowup.LEGACY
@@ -149,7 +148,7 @@ def test_nmr_job_input_has_the_keyword(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     text = (tmp_path / "nmr" / f"job_{job.id}" / "input.inp").read_text()
     assert text.startswith(SP.splitlines()[0] + " NMR\n")
 
@@ -163,6 +162,6 @@ def test_dh_nmr_job_input(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     text = (tmp_path / "nmr" / f"job_{job.id}" / "input.inp").read_text()
     assert text.startswith(blocks.NMR_DH_ROUTE + "\n")

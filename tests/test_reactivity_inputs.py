@@ -15,7 +15,6 @@ from sqlmodel import select
 from autodft.engine.state_machine import _build_job, _is_reactivity, _runs_nbo
 from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca import blocks
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import _s0_with_opt
 
 LIB = (
@@ -154,7 +153,7 @@ def _render(session, tmp_path, state, opt, task_type: str, nbo_exe="/path/to/nbo
     session.commit()
     settings = Settings()
     settings.orca.nbo_exe = nbo_exe
-    _build_job(session, task, 1, settings, OrcaParser(settings.orca))
+    _build_job(session, task, 1, settings, True)
     job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
     if job.success is False:
         return job

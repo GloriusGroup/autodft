@@ -944,84 +944,63 @@ def _min_pairwise_distance(xyz: str) -> float:
     return best
 
 
+def _rdkit_xyz(smiles: str) -> str:
+    """XYZ from RDKit's ETKDG embedding plus a UFF optimisation."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    mol = mol_from_smiles(smiles)
+    if mol is None:
+        raise ValueError(f"RDKit could not parse SMILES: {smiles!r}")
+    mol = Chem.AddHs(mol)
+    if AllChem.EmbedMolecule(mol, AllChem.ETKDG()) != 0:
+        raise RuntimeError("RDKit EmbedMolecule failed")
+    AllChem.UFFOptimizeMolecule(mol)
+
+    conf = mol.GetConformer()
+    lines = [str(mol.GetNumAtoms()), "Initial geometry from RDKit"]
+    for atom in mol.GetAtoms():
+        pos = conf.GetAtomPosition(atom.GetIdx())
+        lines.append(f"{atom.GetSymbol()} {pos.x:.6f} {pos.y:.6f} {pos.z:.6f}")
+    return "\n".join(lines)
+
+
+def _openbabel_xyz(smiles: str) -> str:
+    """XYZ from OpenBabel, given the normalised SMILES: OpenBabel reads `[C]` as a bare carbene too."""
+    return _generate_xyz_via_openbabel(canonicalize_smiles(smiles))
+
+
 def _generate_initial_xyz(smiles: str) -> str:
-    """Generate a 3D XYZ string from SMILES.
+    """Generate a 3D XYZ string from SMILES: RDKit first, then OpenBabel.
 
-    Tries RDKit (with ETKDG + UFF) first, then OpenBabel. Each embedder's
-    output is validated by ``_min_pairwise_distance`` — if any pair of
-    atoms is closer than ``_MIN_VALID_ATOM_DISTANCE`` Å, the result is
-    discarded and the next embedder is tried. RDKit's ETKDG, in
-    particular, silently stacks substituents on hypervalent centres
-    (e.g. all 5 fluorines of an SF5 group on top of each other), so a
-    no-raise return from RDKit is not by itself proof of a usable
-    geometry.
-
-    OpenBabel is tried via the ``pybel`` Python bindings first, then via
-    the ``obabel`` CLI if the bindings aren't importable. If both
-    embedders are unavailable or both produce nonsense, raises
-    ``RuntimeError`` — the pipeline must NEVER silently submit a
-    placeholder geometry.
+    An embedding with two atoms closer than ``_MIN_VALID_ATOM_DISTANCE`` Å is
+    discarded: RDKit's ETKDG silently stacks substituents on hypervalent
+    centres (e.g. SF5). Raises ``RuntimeError`` when both fail -- the pipeline
+    must NEVER silently submit a placeholder geometry.
     """
-    rdkit_err: Optional[Exception] = None
-    obabel_err: Optional[Exception] = None
-
-    # Try RDKit
-    try:
-        from rdkit import Chem
-        from rdkit.Chem import AllChem
-
-        mol = mol_from_smiles(smiles)
-        if mol is None:
-            raise ValueError(f"RDKit could not parse SMILES: {smiles!r}")
-        mol = Chem.AddHs(mol)
-        result = AllChem.EmbedMolecule(mol, AllChem.ETKDG())
-        if result != 0:
-            raise RuntimeError("RDKit EmbedMolecule failed")
-        AllChem.UFFOptimizeMolecule(mol)
-
-        conf = mol.GetConformer()
-        lines = [str(mol.GetNumAtoms()), "Initial geometry from RDKit"]
-        for atom in mol.GetAtoms():
-            pos = conf.GetAtomPosition(atom.GetIdx())
-            lines.append(f"{atom.GetSymbol()} {pos.x:.6f} {pos.y:.6f} {pos.z:.6f}")
-        xyz = "\n".join(lines)
-
-        min_d = _min_pairwise_distance(xyz)
-        if min_d < _MIN_VALID_ATOM_DISTANCE:
-            raise RuntimeError(
-                f"RDKit produced overlapping atoms (min pairwise distance "
-                f"{min_d:.4f} Å < {_MIN_VALID_ATOM_DISTANCE} Å); likely a "
-                f"hypervalent group RDKit can't embed"
-            )
-
-        logger.info("RDKit generated initial geometry for '%s'", smiles)
-        return xyz
-
-    except Exception as exc:
-        rdkit_err = exc
-        logger.warning("RDKit failed (%s); trying OpenBabel", exc)
-
-    # Try OpenBabel — Python bindings first, then CLI. It gets the
-    # normalised SMILES: OpenBabel reads `[C]` as a bare carbene too.
-    try:
-        xyz = _generate_xyz_via_openbabel(canonicalize_smiles(smiles))
-        min_d = _min_pairwise_distance(xyz)
-        if min_d < _MIN_VALID_ATOM_DISTANCE:
-            raise RuntimeError(
-                f"OpenBabel produced overlapping atoms (min pairwise "
-                f"distance {min_d:.4f} Å < {_MIN_VALID_ATOM_DISTANCE} Å)"
-            )
-        logger.info("OpenBabel generated initial geometry for '%s'", smiles)
-        return xyz
-
-    except Exception as exc:
-        obabel_err = exc
-        logger.error("OpenBabel also failed (%s)", exc)
+    embedders = (("RDKit", _rdkit_xyz), ("OpenBabel", _openbabel_xyz))
+    errors: list[str] = []
+    for index, (name, embed) in enumerate(embedders):
+        try:
+            xyz = embed(smiles)
+            min_d = _min_pairwise_distance(xyz)
+            if min_d < _MIN_VALID_ATOM_DISTANCE:
+                raise RuntimeError(
+                    f"{name} produced overlapping atoms (min pairwise "
+                    f"distance {min_d:.4f} Å < {_MIN_VALID_ATOM_DISTANCE} Å)"
+                )
+            logger.info("%s generated initial geometry for '%s'", name, smiles)
+            return xyz
+        except Exception as exc:
+            errors.append(f"{name} error ({exc!r})")
+            if index + 1 < len(embedders):
+                logger.warning("%s failed (%s); trying %s", name, exc, embedders[index + 1][0])
+            else:
+                logger.error("%s also failed (%s)", name, exc)
 
     raise RuntimeError(
-        f"Cannot generate 3-D geometry for {smiles!r}: RDKit error "
-        f"({rdkit_err!r}), OpenBabel error ({obabel_err!r}). Install "
-        f"either package on the controller before resubmitting."
+        f"Cannot generate 3-D geometry for {smiles!r}: {', '.join(errors)}. "
+        f"Install either package on the controller before resubmitting."
     )
 
 

@@ -13,6 +13,7 @@ from sqlmodel import select
 import autodft.config
 from autodft.cli import admin as cli_admin
 from autodft.config import Settings
+from autodft.engine.scheduler import Scheduler
 from autodft.engine.state_machine import (
     create_retry_jobs,
     start_followup_tasks,
@@ -129,7 +130,7 @@ def test_force_drops_dependents_and_old_jobs_then_new_followups_follow_the_new_j
     assert not any(Path(f).exists() for f in folders)
 
     # Pending while its new job runs.
-    start_new_tasks(session, settings, qm_engine=None)
+    start_new_tasks(session, settings, write_files=False)
     session.commit()
     update_task_statuses(session)
     session.refresh(task)
@@ -221,13 +222,13 @@ def test_a_failed_task_resets_as_before_and_its_unjudged_job_no_longer_blocks_re
     assert stale.success is False
     assert len(_ids(session, ComputationJob)) == 3
 
-    start_new_tasks(session, settings, qm_engine=None)
+    start_new_tasks(session, settings, write_files=False)
     session.commit()
     new = session.exec(select(ComputationJob).where(ComputationJob.attempt == 4)).one()
     new.success, new.fail_reason = False, "['Termination']"
     session.add(new)
     session.commit()
-    create_retry_jobs(session, settings, qm_engine=None)
+    create_retry_jobs(session, settings, write_files=False)
     session.commit()
     attempts = session.exec(select(ComputationJob.attempt).where(ComputationJob.task_id == task.id)).all()
     assert sorted(attempts) == [1, 2, 3, 4, 5]
@@ -454,11 +455,17 @@ def test_a_reset_during_a_submission_tick_neither_orphans_nor_doubles(tmp_path, 
             jobs[name] = job.id
         reset_id = reset.id
 
-    class _Scheduler:
+    class _Scheduler(Scheduler):
         calls: list[str] = []
 
-        def get_queue_length(self):
-            return 0
+        def get_pending_breakdown(self):
+            return 0, 0
+
+        def get_status(self, job_id):
+            return "RUNNING"
+
+        def cancel(self, job_id):
+            return True
 
         def submit(self, script):
             self.calls.append(Path(script).parent.name)

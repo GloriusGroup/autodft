@@ -26,7 +26,6 @@ from autodft.models import (
 )
 from autodft.models.result import JobResult
 from autodft.qm.base import QMResult
-from autodft.qm.orca.parser import OrcaParser
 
 XYZ = "2\n\nC 0.0 0.0 0.0\nH 1.0 0.0 0.0\n"
 
@@ -191,7 +190,7 @@ class TestJobBuilds:
         seen = _probe_claims(monkeypatch, settings)
 
         with get_session() as session:
-            start_new_tasks(session, settings, OrcaParser())
+            start_new_tasks(session, settings, True)
             session.commit()
 
         assert seen == ["free"] * 3
@@ -213,13 +212,13 @@ class TestJobBuilds:
 
         monkeypatch.setattr(state_machine, "_claim_task", claim)
         with get_session() as session, pytest.raises(Crash):
-            start_new_tasks(session, settings, OrcaParser())
+            start_new_tasks(session, settings, True)
         with get_session() as session:
             assert [t.status for t in session.exec(select(ComputationTask)).all()] == [
                 TaskStatus.pending, TaskStatus.created, TaskStatus.created]
         monkeypatch.setattr(state_machine, "_claim_task", real_claim)
         with get_session() as session:
-            start_new_tasks(session, settings, OrcaParser())
+            start_new_tasks(session, settings, True)
             session.commit()
 
         with get_session() as session:
@@ -240,7 +239,7 @@ class TestJobBuilds:
         seen = _probe_claims(monkeypatch, settings)
 
         with get_session() as session:
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
             session.commit()
 
         assert seen == ["free"] * 3
@@ -259,7 +258,7 @@ class TestJobBuilds:
             commits = []
             real_commit = session.commit
             monkeypatch.setattr(session, "commit", lambda: (commits.append(1), real_commit()))
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
 
         assert commits == []
 
@@ -280,7 +279,7 @@ class TestJobBuilds:
 
         monkeypatch.setattr(state_machine, "_claim_task", claim)
         with get_session() as session:
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
             assert _probe(settings) == "free"
 
         assert seen == ["free"] * 3

@@ -53,19 +53,11 @@ STORED_TYPES = frozenset(
 def extract(task_type: str, output: str, input_text: Optional[str] = None, ir: bool = False) -> dict:
     """Everything the analyses and exports read from one successful job."""
     record: dict = {
-        "energy": (
-            OrcaParser.extract_electronic_energy(output)
-            if "FINAL SINGLE POINT ENERGY" in output else None
-        ),
-        "free_energy_correction": (
-            OrcaParser.extract_free_energy_correction(output) if "G-E(el)" in output else None
-        ),
+        "energy": OrcaParser.extract_electronic_energy(output),
+        "free_energy_correction": OrcaParser.extract_free_energy_correction(output),
     }
     if task_type == "optimization":
-        record["imaginary"] = (
-            OrcaParser.extract_imaginary_frequencies(output)
-            if "VIBRATIONAL FREQUENCIES" in output else []
-        )
+        record["imaginary"] = OrcaParser.extract_imaginary_frequencies(output)
         record["followed_root"] = esd_parser.followed_root(output)
         if ir:
             record["ir_modes"] = [asdict(m) for m in parse_ir(output)]

@@ -20,7 +20,6 @@ from autodft.engine.state_machine import (
     update_task_statuses,
 )
 from autodft.models import ComputationJob, SlurmStatus, TaskStatus
-from autodft.qm.orca.parser import OrcaParser
 
 TIMEOUT = "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"
 REJECT = "sbatch: error: Batch job submission failed: Invalid partition name specified"
@@ -253,11 +252,11 @@ class TestRejections:
         max_attempts = settings.pipeline.max_attempts
         fake = slurm([("reject", None)] * (MAX_SBATCH_REJECTIONS * max_attempts))
 
-        start_new_tasks(session, settings, OrcaParser())
+        start_new_tasks(session, settings, True)
         session.commit()
         for _ in range(MAX_SBATCH_REJECTIONS * max_attempts + 2):
             update_task_statuses(session, max_attempts)
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
             submit_pending_jobs(session, SlurmScheduler(), settings)
             session.commit()
 

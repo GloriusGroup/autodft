@@ -59,6 +59,12 @@ def test_nbo_flag_needs_a_configured_executable(db, empty_config):
     assert "nbo_exe" in result.output
 
 
+def test_nbo_is_refused_before_the_smiles_as_in_a_batch(db, empty_config):
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "C1CC", "--project", "p", "--nbo"])
+    assert result.exit_code == 1
+    assert "nbo_exe" in result.output
+
+
 def test_nbo_flag_reaches_the_entrypoint_when_configured(db, tmp_path):
     config = tmp_path / "config.toml"
     config.write_text('[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n')

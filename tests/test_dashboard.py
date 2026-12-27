@@ -455,8 +455,8 @@ def test_export_and_delete_waits_for_the_project_name(typed, sent):
               "}};\n"
               "var currentProject = 'nho/p', exportDeletes = true, bodies = [];\n"
               "function projectPath(n) { return n; }\n"
-              "async function startProjectJob(url, opts) {\n"
-              "    bodies.push(JSON.parse(opts.body)); return {ok: false, detail: 'stop'};\n"
+              "async function startProjectJob(url, body) {\n"
+              "    bodies.push(body); return {ok: false, detail: 'stop'};\n"
               "}\n"
               + _functions("runExport")
               + "\nrunExport().then(function () { process.stdout.write(JSON.stringify({\n"
@@ -626,7 +626,7 @@ def test_every_animal_has_a_drawing():
 def test_polling_and_timers_never_show_the_overlay():
     out = _run_overlay("""
         var polled = fetchFailed();
-        var admin = adminJSON('GET', '/api/wipe-status');
+        var admin = sendJSON('GET', '/api/wipe-status');
         await sleep(60);
         out.polling = seen();
         calls.forEach(function (c) { c.resolve('[]'); });
@@ -637,7 +637,7 @@ def test_polling_and_timers_never_show_the_overlay():
         out.nav = seen();
         calls[2].resolve('[]');
         await nav;
-    """, _functions("escHtml", "fmtTime", "markStale", "pollRead", "fetchFailed", "adminJSON"))
+    """, _functions("escHtml", "fmtTime", "markStale", "pollRead", "fetchFailed", "sendJSON"))
     assert not out["polling"]["blocked"] and not out["polling"]["inert"]
     assert out["signals"] == [False, False]
     assert out["nav"]["visible"] and out["nav"]["label"] == "Loading failed entrypoints…"
@@ -651,7 +651,7 @@ def test_the_polling_paths_call_plain_fetch():
                  "refreshRemovalBanner", "pollOnce", "refreshAll", "pollTick"):
         body = _functions(name)
         assert "loadingFetch" not in body and "withLoading" not in body, name
-        assert not re.search(r"adminJSON\([^)]*,[^)]*,[^)]*,", body), name
+        assert not re.search(r"sendJSON\([^)]*,[^)]*,[^)]*,", body), name
     # The timers that reload after a wipe or an archive pass no ui flag.
     assert "if (onDone) { onDone(); } else { loadAdminPage(); fetchProjects(); }" in html
     assert "setTimeout(function () { closeExportModal(); fetchProjects(); }, 1800);" in html
@@ -1376,7 +1376,7 @@ def _start_up_code() -> str:
     start = html.index("// Initial load")
     assert html.count("\nstartUp();\n") == 1
     ident = html[html.index("var ME = {"):html.index("async function loadIdentity")]
-    return (ident + _functions("detailText", "plainDetail", "httpLabel", "adminJSON", "loadIdentity")
+    return (ident + _functions("detailText", "plainDetail", "httpLabel", "sendJSON", "loadIdentity")
             + html[start:html.index("Promise.all([", start)]
             + "var routed = [];\n"
             # As the real one: navigation retires the open reads.
@@ -1478,9 +1478,9 @@ def test_saving_a_used_header_says_it_was_saved_as_a_new_one(copied):
               "async function fetchHeaders() { refreshed++; }\n"
               "function closeHeaderEditor() { closed++; }\n"
               "function setTimeout(f) { f(); }\n"
-              "async function loadingFetch(label, url, opts) {\n"
-              f"    return {{ok: true, json: async function () {{ return {{id: {12 if copied else 5}, "
-              f"copied: {json.dumps(copied)}}}; }}}};\n"
+              "async function sendJSON(method, url, body, label) {\n"
+              f"    return {{ok: true, status: 200, data: {{id: {12 if copied else 5}, "
+              f"copied: {json.dumps(copied)}}}}};\n"
               "}\n"
               + _functions("saveHeader")
               + "\nsaveHeader().then(function () { process.stdout.write(JSON.stringify({\n"
@@ -1541,7 +1541,7 @@ def test_the_admin_page_lists_a_users_projects_and_fetches_no_admin_data(is_admi
               "function adminEscape(s) { return String(s); }\n"
               "function adminRowsLine() { return ''; }\n"
               "function adminRenderUsage() {}\n"
-              "async function adminJSON(method, url) {\n"
+              "async function sendJSON(method, url) {\n"
               "    urls.push(url);\n"
               "    var data = url === '/api/projects' ? [{name: 'u/p', molecules: 2, tasks_total: 5}]\n"
               "        : {owners: [], threshold: 0.5, window: 20, held: false, state: {}, projects: [], rows: {}};\n"
@@ -1577,7 +1577,7 @@ def test_deactivating_a_user_asks_first_and_shows_a_refusal(button, confirmed, r
               f"function confirm(m) {{ asked.push(m); return {json.dumps(confirmed)}; }}\n"
               "function escHtml(s) { return String(s); }\n"
               "function ignoreAbort() {}\n"
-              "async function adminJSON(method, url) {\n"
+              "async function sendJSON(method, url) {\n"
               "    urls.push(method + ' ' + url);\n"
               "    if (method === 'GET') return {ok: true, status: 200, data: [{username: 'bob', role: 'user',\n"
               "        active: true, api_key_prefix: 'k', projects: [], molecules: 0}]};\n"
@@ -1743,8 +1743,8 @@ def _projects_code() -> str:
     start = html.index("// ── Sidebar hash routing")
     routing = html[start:html.index("window.addEventListener('hashchange'", start)]
     start = html.index("// ── Project Overview ──")
-    overview = html[start:html.index("// Defensive: read the response body", start)]
-    return (_functions("projectPath", "escHtml", "adminEscape", "adminJSON", "adminRowsLine", "atLeast",
+    overview = html[start:html.index("// Archive and export now run as durable background jobs", start)]
+    return (_functions("projectPath", "escHtml", "adminEscape", "sendJSON", "adminRowsLine", "atLeast",
                        "projectWipeSummary", "removalLine", "adminPrepareProjectWipe")
             + routing + overview + _functions("submitExtend") + _PROJECTS_STUB + IDENTITY_KNOWN)
 
@@ -2348,14 +2348,14 @@ def test_a_failed_whoami_shows_the_error_keeps_the_gates_shut_and_retries_until_
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_an_html_error_page_reads_as_its_status_line_never_as_markup():
-    script = (_functions("detailText", "plainDetail", "httpLabel", "apiError", "adminJSON") + """
+    script = (_functions("detailText", "plainDetail", "httpLabel", "apiError", "sendJSON") + """
 var html = '<html><body>502 Bad Gateway</body></html>';
 async function uiFetch(label, url, opts) {
     return new Response(html, { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'text/html' } });
 }
 (async function () {
     var viaApi = await apiError(await uiFetch());
-    var viaAdmin = await adminJSON('GET', '/x');
+    var viaAdmin = await sendJSON('GET', '/x');
     var odd = plainDetail({ headers: new Headers() , status: 500}, '  <!doctype html><p>x');
     var plain = plainDetail({ headers: new Headers(), status: 500 }, 'boom');
     process.stdout.write(JSON.stringify([viaApi.message, viaAdmin.data.detail, odd, plain]));
@@ -2473,16 +2473,16 @@ def test_a_user_recovering_from_a_failed_whoami_loses_the_admin_sections_and_a_4
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_job_start_answered_by_an_html_page_reads_as_its_status_line():
-    script = (_functions("httpLabel", "plainDetail", "safeJson", "startProjectJob") + """
+    script = (_functions("httpLabel", "plainDetail", "detailText", "sendJSON", "startProjectJob") + """
 var STOPPED_WAITING = 'stopped';
 function isAbort() { return false; }
-async function loadingFetch() {
+async function uiFetch() {
     return new Response('<html><body>bad</body></html>', { status: 502, statusText: 'Bad Gateway' });
 }
-startProjectJob('/x', {}).then(function (r) { process.stdout.write(JSON.stringify(r)); });
+startProjectJob('/x').then(function (r) { process.stdout.write(JSON.stringify(r)); });
 """)
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
-    assert out["detail"] == "Server returned non-JSON: HTTP 502 Bad Gateway"
+    assert out == {"ok": False, "status": 502, "detail": "HTTP 502 Bad Gateway"}
 
 
 def _rule(css: str, selector: str) -> str:

@@ -146,7 +146,7 @@ def _failed_dh_attempt(session, tmp_path, maxcore, reason=str([MP2_RESPONSE_MEMO
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     # Only the MP2 response failed: no SCF signature for RecoverSinglepointSCF.
     _failed_nmr_job(Path(job.job_path)).joinpath("output.out").write_text(
         "ORCA finished by error termination in MP2 RESPONSE\n")
@@ -157,7 +157,7 @@ def _failed_dh_attempt(session, tmp_path, maxcore, reason=str([MP2_RESPONSE_MEMO
 
 
 def _retry(session, task):
-    create_retry_jobs(session, Settings(), OrcaParser())
+    create_retry_jobs(session, Settings(), True)
     session.commit()
     session.refresh(task)
     return sorted(session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all(),

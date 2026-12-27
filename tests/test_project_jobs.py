@@ -41,6 +41,7 @@ from autodft.models import (
     TaskType,
 )
 from autodft.engine import state_machine
+from autodft.engine.scheduler import Scheduler
 from tests.test_export_paths import _seed_result
 from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
@@ -277,7 +278,7 @@ class TestTickPause:
             assert PROJECT in state_machine.paused_project_names(session)
 
             # start_new_tasks must leave the task in `created` and create no job.
-            state_machine.start_new_tasks(session, env["settings"], qm_engine=None)
+            state_machine.start_new_tasks(session, env["settings"], write_files=False)
             session.commit()
 
             after = session.get(ComputationTask, task_id)
@@ -304,8 +305,8 @@ class TestTickPause:
         monkeypatch.setattr(state_machine, "paused_project_names", lambda session: set())
 
         with get_session() as session:
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
             assert [len(_jobs_of(session, t)) for t in ids] == [0, 1]
             assert session.get(ComputationTask, created.id).status == TaskStatus.created
@@ -332,11 +333,17 @@ class TestTickPause:
             names = [f"job_{task.id}" for task in tasks]
         owner_id = env["owner_id"]
 
-        class _Scheduler:
+        class _Scheduler(Scheduler):
             calls: list[str] = []
 
-            def get_queue_length(self):
-                return 0
+            def get_pending_breakdown(self):
+                return 0, 0
+
+            def get_status(self, job_id):
+                return "RUNNING"
+
+            def cancel(self, job_id):
+                return True
 
             def submit(self, script):
                 self.calls.append(Path(script).parent.name)
@@ -363,7 +370,7 @@ class TestTickPause:
             # No ProjectJob row -> not paused.
             assert state_machine.paused_project_names(session) == set()
 
-            state_machine.start_new_tasks(session, env["settings"], qm_engine=None)
+            state_machine.start_new_tasks(session, env["settings"], write_files=False)
             session.commit()
 
             after = session.get(ComputationTask, task_id)
@@ -474,12 +481,18 @@ class TestQuiescence:
 class TestPossiblySent:
     """A job whose sbatch reported failure may be in SLURM; the archive waits for the lookup."""
 
-    class _Scheduler:
+    class _Scheduler(Scheduler):
         def __init__(self, found):
             self.found = found
 
-        def get_queue_length(self):
-            return 0
+        def get_pending_breakdown(self):
+            return 0, 0
+
+        def get_status(self, job_id):
+            return "RUNNING"
+
+        def cancel(self, job_id):
+            return True
 
         def find_submitted(self, script):
             if isinstance(self.found, Exception):
@@ -722,8 +735,8 @@ class TestArchiveClosesOpenTasks:
             assert all(j.success is False for j in _jobs_of(session, unsent.id))
             counts = {t: len(_jobs_of(session, t)) for t in ids}
 
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
 
             assert {t: len(_jobs_of(session, t)) for t in ids} == counts
@@ -793,8 +806,8 @@ class TestArchivedLeftovers:
 
             assert PipelineWorker._unsubmitted_job_count(session) == 0
 
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
 
             assert [len(_jobs_of(session, t)) for t in ids] == [0, 1, 1]

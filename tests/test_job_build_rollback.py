@@ -54,7 +54,7 @@ def _job_dirs(task):
 
 
 def _tick(session, settings):
-    start_new_tasks(session, settings, OrcaParser())
+    start_new_tasks(session, settings, True)
     session.commit()
 
 
@@ -124,7 +124,7 @@ def test_perturbation_build_failure_creates_no_job(session, sample_task, setting
         ))
     session.commit()
 
-    create_retry_jobs(session, settings, OrcaParser())
+    create_retry_jobs(session, settings, True)
     session.commit()
     session.refresh(sample_task)
     assert sorted(j.attempt for j in _jobs(session, sample_task)) == [1, 2]
@@ -158,7 +158,7 @@ def test_a_rolled_back_start_leaves_no_job(session, task, settings, monkeypatch)
     """The job row commits only with the task's move to pending."""
     with monkeypatch.context() as m, pytest.raises(_Crash):
         m.setattr(session, "commit", _crash)
-        start_new_tasks(session, settings, OrcaParser())
+        start_new_tasks(session, settings, True)
     session.rollback()
     session.refresh(task)
     assert task.status == TaskStatus.created
@@ -175,6 +175,6 @@ def test_a_rolled_back_retry_leaves_no_job(session, sample_task, settings, tmp_p
 
     with monkeypatch.context() as m, pytest.raises(_Crash):
         m.setattr(session, "commit", _crash)
-        create_retry_jobs(session, settings, OrcaParser())
+        create_retry_jobs(session, settings, True)
     session.rollback()
     assert [j.attempt for j in _jobs(session, sample_task)] == [1]

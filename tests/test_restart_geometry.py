@@ -37,7 +37,6 @@ def test_the_retry_job_writes_the_last_geometry(session, tmp_path):
     from autodft.config import Settings
     from autodft.engine.state_machine import _create_job_for_task
     from autodft.models import ComputationTask, TaskStatus, TaskType
-    from autodft.qm.orca.parser import OrcaParser
     from tests.test_uvvis_tasks import _s0_with_opt
 
     state, seeded = _s0_with_opt(session, {})
@@ -56,7 +55,7 @@ def test_the_retry_job_writes_the_last_geometry(session, tmp_path):
                             fail_reason="['Termination', 'No Error Banner']", job_path=str(failed_dir))
     session.add(failed)
     session.commit()
-    job = _create_job_for_task(session, task, 2, Settings(), qm_engine=OrcaParser(), previous_failed_job=failed)
+    job = _create_job_for_task(session, task, 2, Settings(), write_files=True, previous_failed_job=failed)
     assert (tmp_path / "opt" / f"job_{job.id}" / "input.xyz").read_text() == last
 
 
@@ -73,7 +72,6 @@ def _imag_retry(session, tmp_path, attempt):
     from autodft.config import Settings
     from autodft.engine.state_machine import _create_job_for_task
     from autodft.models import ComputationTask, TaskStatus, TaskType
-    from autodft.qm.orca.parser import OrcaParser
     from tests.test_imag_freq_tolerance import MODE, freq_block
     from tests.test_uvvis_tasks import _s0_with_opt
 
@@ -94,7 +92,7 @@ def _imag_retry(session, tmp_path, attempt):
                                 fail_reason="['Imaginary Frequencies']", job_path=str(job_dir))
         session.add(failed)
     session.commit()
-    job = _create_job_for_task(session, task, attempt, Settings(), qm_engine=OrcaParser(), previous_failed_job=failed)
+    job = _create_job_for_task(session, task, attempt, Settings(), write_files=True, previous_failed_job=failed)
     job_dir = tmp_path / "opt" / f"job_{job.id}"
     return (job_dir / "input.inp").read_text(), (job_dir / "input.xyz").read_text()
 

@@ -17,6 +17,7 @@ import numpy as np
 
 from autodft.qm.base import QMResult
 from autodft.qm.orca.blocks import has_keyword
+from autodft.qm.orca.spectra_parser import last_float
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -50,6 +51,16 @@ ELECTRON_COUNT = "Electron Count"
 _MP2_SHORT_RE = re.compile(r"not enough memory to treat a single MO \(need ([\d.]+) MB more\)")
 # The grid-integrated electron count each SCF prints.
 _N_TOTAL_RE = re.compile(r"N\(Total\)\s*:\s*(\d+\.\d+)")
+_FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)")
+# The free-energy correction G - E(el) of a frequency job.
+_G_MINUS_E_EL_RE = re.compile(r"G-E\(el\)\s*\.{3,}\s*([-+]?\d+\.\d+)\s*Eh")
+_TERMINATED_NORMALLY = "****ORCA TERMINATED NORMALLY****"
+_OPT_DONE = "OPTIMIZATION RUN DONE"
+_FREQ_TITLE = "VIBRATIONAL FREQUENCIES"
+_MODES_TITLE = "NORMAL MODES"
+# "  6:     123.45 cm**-1"
+_FREQ_ROW_RE = re.compile(r"\s*\d+:\s*([-]?\d+\.\d+)")
+_ENSEMBLE_TITLE = "# Final ensemble info #"
 # A densities singlepoint's requested cubes are missing or empty.
 DENSITY_CUBES = "Density Cubes"
 # A singlepoint whose input runs NBO printed no NPA summary (or no Wiberg indices it asked for).
@@ -242,20 +253,7 @@ def _type_checks(task_type: str) -> tuple[_Check, ...]:
 
 
 class OrcaParser:
-    """The ORCA engine: output checks and job rendering.
-
-    The parser is stateless between calls -- every public method accepts a
-    *job_path* so the same instance can be reused across many jobs.
-
-    An optional :class:`autodft.config.OrcaConfig` can be injected at
-    construction time to control which ORCA binary the generated submit
-    script invokes, what extra args to pass, and whether to stage I/O
-    through a per-job ``/tmp`` directory.
-    """
-
-    def __init__(self, orca: "OrcaConfig | None" = None) -> None:
-        from autodft.config import OrcaConfig
-        self.orca = orca if orca is not None else OrcaConfig()
+    """The ORCA output checks; stateless, so one instance serves every job."""
 
     def check_output(
         self, job_path: Path, task_type: str, imag_freq_tolerance: Optional[float] = None,
@@ -310,10 +308,7 @@ class OrcaParser:
             return QMResult(success=False, checks={"Crashed": False})
 
         energy = self.extract_electronic_energy(content)
-        # Only optimisations have this block.
-        free_energy_correction = (
-            self.extract_free_energy_correction(content) if "G-E(el)" in content else None
-        )
+        free_energy_correction = self.extract_free_energy_correction(content)
 
         conformers: Optional[list[str]] = None
         conformer_energies: Optional[list[float]] = None
@@ -337,62 +332,6 @@ class OrcaParser:
             conformer_energies=conformer_energies,
             conformer_degeneracies=conformer_degeneracies,
             electron_count=self.extract_electron_count(content),
-        )
-
-    def render_input(self, header: str, charge: int, multiplicity: int, trailer: str = "") -> str:
-        """Delegated to :func:`input_generator.render_orca_input`."""
-        from autodft.qm.orca.input_generator import render_orca_input
-
-        return render_orca_input(header, charge, multiplicity, trailer)
-
-    def render_submit_script(
-        self,
-        job_path: Path,
-        job_name: str,
-        nprocs: int,
-        mem_per_core: int,
-        time_limit: str,
-        partition: str,
-        nice: int = 0,
-        keep_hessian: bool = False,
-        keep_cubes: bool = False,
-        runs_nbo: bool = False,
-        keep_mp2resp: bool = False,
-        keep_esd_files: bool = False,
-        extra_inputs: Optional[list[str]] = None,
-        keep_wavefunction: bool = False,
-    ) -> str:
-        """Delegated to :func:`input_generator.render_submit_script`.
-
-        Threads through the :class:`OrcaConfig` injected at construction
-        time so the resulting script uses the correct ORCA binary and
-        optional MPI / NBO / tmp-dir settings.
-        """
-        from autodft.qm.orca.input_generator import render_submit_script
-
-        return render_submit_script(
-            job_path=job_path,
-            job_name=job_name,
-            nprocs=nprocs,
-            mem_per_core=mem_per_core,
-            time_limit=time_limit,
-            partition=partition,
-            nice=nice,
-            orca_path=self.orca.path,
-            orca_extra_args=self.orca.extra_args,
-            nbo_exe=self.orca.nbo_exe,
-            mpi_env=self.orca.mpi_env,
-            tmp_dir=self.orca.tmp_dir,
-            keep_wavefunction=keep_wavefunction or self.orca.keep_wavefunction,
-            keep_densities=self.orca.keep_densities,
-            keep_hessian=keep_hessian,
-            keep_cubes=keep_cubes,
-            runs_nbo=runs_nbo,
-            keep_mp2resp=keep_mp2resp,
-            keep_esd_files=keep_esd_files,
-            extra_inputs=extra_inputs,
-            stall_minutes=self.orca.stall_minutes,
-            sync_minutes=self.orca.sync_output_minutes,
         )
 
     @staticmethod
@@ -441,41 +380,13 @@ class OrcaParser:
 
     @staticmethod
     def extract_electronic_energy(content: str) -> Optional[float]:
-        """Extract the last ``FINAL SINGLE POINT ENERGY`` value.
-
-        Regex: ``FINAL SINGLE POINT ENERGY\\s+(-?\\d+\\.\\d+)``
-
-        Returns:
-            Energy in Hartree, or ``None`` if not found.
-        """
-        energy_pattern = r"FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)"
-        matches = list(re.finditer(energy_pattern, content))
-        if matches:
-            energy = float(matches[-1].group(1))
-            logger.debug("Extracted electronic energy: %f Hartree", energy)
-            return energy
-        logger.debug("Electronic energy not found in the output file.")
-        return None
+        """The last ``FINAL SINGLE POINT ENERGY`` (Eh), or None."""
+        return last_float(_FINAL_ENERGY_RE, content)
 
     @staticmethod
     def extract_free_energy_correction(content: str) -> Optional[float]:
-        """Extract the free-energy correction ``G - E(el)``.
-
-        Regex: ``G-E\\(el\\)\\s*\\.{3,}\\s*([-+]?\\d+\\.\\d+)\\s*Eh``
-
-        Returns:
-            Correction in Hartree, or ``None`` if not found.
-        """
-        energy_pattern = r"G-E\(el\)\s*\.{3,}\s*([-+]?\d+\.\d+)\s*Eh"
-        matches = list(re.finditer(energy_pattern, content))
-        if matches:
-            correction = float(matches[-1].group(1))
-            logger.debug(
-                "Extracted free energy correction (G-E(el)): %f Hartree", correction
-            )
-            return correction
-        logger.debug("Free energy correction (G-E(el)) not found in the output file.")
-        return None
+        """The last free-energy correction ``G - E(el)`` (Eh), or None; only frequency jobs print it."""
+        return last_float(_G_MINUS_E_EL_RE, content)
 
     # ------------------------------------------------------------------
     # Frequency / mode extraction
@@ -489,40 +400,20 @@ class OrcaParser:
             List of frequencies in cm^-1 (may be empty).
         """
         frequencies: list[float] = []
-        for line in _after_last(content.splitlines(), "VIBRATIONAL FREQUENCIES"):
-            # Skip decorative separator lines
-            if re.match(r"-+", line):
+        for line in _after_last(content.splitlines(), _FREQ_TITLE):
+            if line.startswith("-"):
                 continue
-            # Match frequency lines like "  6:     123.45"
-            match = re.match(r"\s*\d+:\s*([-]?\d+\.\d+)", line)
+            match = _FREQ_ROW_RE.match(line)
             if match:
                 frequencies.append(float(match.group(1)))
-            # Stop at the next section
-            elif "NORMAL MODES" in line:
+            elif _MODES_TITLE in line:
                 break
         return frequencies
 
     @classmethod
     def extract_imaginary_frequencies(cls, content: str) -> list[float]:
-        """Return only the negative (imaginary) vibrational frequencies.
-
-        Args:
-            content: Full text of ``output.out``.
-
-        Returns:
-            List of imaginary frequencies in cm^-1 (empty if none).
-        """
-        frequencies = cls._extract_frequencies(content)
-        if not frequencies:
-            logger.debug("No vibrational frequencies found in the output file.")
-            return []
-
-        imag = [f for f in frequencies if f < 0]
-        if not imag:
-            logger.info("No imaginary frequencies found.")
-        else:
-            logger.debug("Extracted %d imaginary frequency(ies)", len(imag))
-        return imag
+        """The negative (imaginary) frequencies (cm^-1) of the last frequency block."""
+        return [f for f in cls._extract_frequencies(content) if f < 0]
 
     @classmethod
     def extract_imaginary_modes(
@@ -560,7 +451,7 @@ class OrcaParser:
         current_modes: list[int] = []
 
         # The last frequency block's modes; none when it was cut short.
-        for line in _after_last(_after_last(content.splitlines(), "VIBRATIONAL FREQUENCIES"), "NORMAL MODES"):
+        for line in _after_last(_after_last(content.splitlines(), _FREQ_TITLE), _MODES_TITLE):
             parts = line.strip().split()
 
             # Header line with mode column indices (e.g. "6 7 8 9 10 11")
@@ -627,7 +518,7 @@ class OrcaParser:
         contributions: list[list] = []
         lines = iter(content.splitlines())
         for line in lines:
-            if "# Final ensemble info #" in line:
+            if _ENSEMBLE_TITLE in line:
                 break
         for line in lines:
             parts = line.split()
@@ -664,28 +555,17 @@ class OrcaParser:
 
     @staticmethod
     def _check_normal_termination(content: str) -> bool:
-        """Return ``True`` if ORCA terminated normally.
-
-        Regex: ``\\*\\*\\*\\*ORCA TERMINATED NORMALLY\\*\\*\\*\\*``
-        """
-        pattern = r"\*\*\*\*ORCA TERMINATED NORMALLY\*\*\*\*"
-        return re.search(pattern, content) is not None
+        """Return ``True`` if ORCA terminated normally."""
+        return _TERMINATED_NORMALLY in content
 
     @staticmethod
     def _check_for_optimization_convergence(
         content: str, task_type: str
     ) -> bool:
-        """Return ``True`` if the optimisation converged (or is not applicable).
-
-        Only meaningful when *task_type* contains ``"optimization"``.
-
-        Regex: ``OPTIMIZATION RUN DONE``
-        """
+        """Return ``True`` if the optimisation converged, or *task_type* is no optimisation."""
         if "optimization" not in task_type:
             return True
-        pattern = r"OPTIMIZATION RUN DONE"
-        if re.search(pattern, content):
-            logger.info("Optimization converged successfully.")
+        if _OPT_DONE in content:
             return True
         logger.warning("Optimization did not converge.")
         return False
@@ -695,9 +575,6 @@ class OrcaParser:
         cls, content: str, threshold: float = IMAGINARY_FREQ_THRESHOLD,
     ) -> bool:
         """Return ``True`` unless a mode lies below *threshold* (cm^-1; the state's tolerance)."""
-        # A singlepoint has no such block at all; nothing to warn about.
-        if "VIBRATIONAL FREQUENCIES" not in content:
-            return True
         significant = [
             f for f in cls.extract_imaginary_frequencies(content)
             if f < threshold
@@ -722,8 +599,7 @@ class OrcaParser:
     @staticmethod
     def extract_electron_count(content: str) -> Optional[float]:
         """The last SCF's grid-integrated number of electrons; None if not printed."""
-        counts = _N_TOTAL_RE.findall(content)
-        return float(counts[-1]) if counts else None
+        return last_float(_N_TOTAL_RE, content)
 
     @staticmethod
     def _check_no_error_banner(lowered: str) -> bool:

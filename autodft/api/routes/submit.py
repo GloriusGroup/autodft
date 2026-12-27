@@ -18,11 +18,11 @@ from autodft.api.submission import (
     SubmitRequest,
     category_flags,
     check_header_access,
-    check_molecule,
     check_nbo,
     check_options,
     conflict_reason,
     new_entrypoint,
+    plan_batch,
     queue_entries,
     reject_reason,
     resolved_headers,
@@ -89,7 +89,7 @@ def api_submit(
     try:
         check_options(body, identity.is_admin)
         with get_session() as session:
-            check_header_access(session, identity, body)
+            check_header_access(session, identity.is_admin, body)
             headers = resolved_headers(session, body)
             project = target_project(identity.username, body)
             advanced = submission_advanced(session, body, project, headers)
@@ -310,29 +310,16 @@ def api_submit_batch(
             status_code=400,
             content={"detail": "smiles_list is empty; nothing to queue."},
         )
-    accepted: list[tuple[str, CalculationEntrypoint]] = []
-    rejected: list[dict] = []
     try:
-        check_options(body, identity.is_admin)
         with get_session() as session:
-            check_header_access(session, identity, body)
-            headers = resolved_headers(session, body)
-            project = target_project(identity.username, body)
-            check_nbo(body)
-            advanced = submission_advanced(session, body, project, headers)
-            for smiles in body.smiles_list:
-                try:
-                    check_molecule(session, body, smiles, project, headers, advanced)
-                except SubmissionRefused as exc:
-                    rejected.append(_rejection(smiles, exc.detail))
-                    continue
-                accepted.append((smiles, new_entrypoint(body, smiles, project, identity.username,
-                                                        headers, advanced)))
+            project, accepted, refused = plan_batch(
+                session, body, identity.username, body.smiles_list, identity.is_admin)
             # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
-            queue_entries(session, project, [entry for _, entry in accepted], owner=identity.username)
-            queued = [{"id": entry.id, "smiles": smiles} for smiles, entry in accepted]
+            queue_entries(session, project, [entry for _, entry, _ in accepted], owner=identity.username)
+            queued = [{"id": entry.id, "smiles": smiles} for smiles, entry, _ in accepted]
     except SubmissionRefused as exc:
         return exc.response()
+    rejected = [_rejection(smiles, detail) for smiles, detail in refused]
     return {
         "queued": queued,
         "rejected": rejected,

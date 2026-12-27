@@ -139,7 +139,6 @@ with their defaults, and `config/reaction.toml` is the production config
 | `[pipeline] max_unsubmitted_jobs` | 500 | jobs in the database not yet in SLURM before expansion pauses |
 | `[pipeline] loop_interval_seconds` | 30 | controller tick |
 | `[pipeline] max_attempts` | 3 | attempts per task, retries included |
-| `[pipeline] max_submissions_per_tick` | 0 | `sbatch` calls per tick; 0 = no count limit |
 | `[pipeline] max_submission_seconds_per_tick` | 30.0 | a tick stops submitting after this long |
 | `[pipeline] failure_breaker_enabled` | true | per-owner circuit breaker on failing tasks |
 | `[pipeline] failure_breaker_ratio`, `_window`, `_min_samples` | 0.9, 100, 100 | trips when more than *ratio* of an owner's last *window* judged tasks failed, once *min_samples* are judged ([API §5](docs/API.md)) |
@@ -604,9 +603,7 @@ hand over a library of any size in one pass without hanging — that table
 
   One tick yields after `max_submission_seconds_per_tick` so a long
   submission run cannot starve status polling; it resumes on the next
-  tick. `max_submissions_per_tick` is an optional count backstop, off by
-  default — when it was on it became the binding constraint and capped
-  the fill rate at one backstop-full per tick.
+  tick.
 * **Entrypoints → jobs.** Expansion pauses once `max_unsubmitted_jobs`
   jobs exist in the database but have not reached SLURM, which keeps the
   on-disk `comp_data/` tree growing in step with what the cluster can

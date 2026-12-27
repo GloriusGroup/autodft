@@ -71,9 +71,9 @@ def _run(settings, scheduler: str, once: bool) -> None:  # noqa: ANN001
         console.print(f"[red]Unknown scheduler:[/red] {scheduler}")
         raise typer.Exit(code=1)
 
-    # Create the QM engine (orca config injected for submit.cmd generation)
+    # The QM engine checks job outputs.
     from autodft.qm.orca.parser import OrcaParser
-    qm_engine = OrcaParser(orca=settings.orca)
+    qm_engine = OrcaParser()
 
     # Initialize the database
     from autodft.db import init_db

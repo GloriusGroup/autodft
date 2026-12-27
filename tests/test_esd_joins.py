@@ -17,7 +17,6 @@ from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
     TaskStatus, TaskType,
 )
-from autodft.qm.orca.parser import OrcaParser
 
 FIXTURES = Path(__file__).parent / "fixtures" / "esd"
 SP = "!B3LYP def2-SVP\n%pal nprocs 4 end\n"
@@ -243,7 +242,7 @@ class TestJobFiles:
         task.task_path = str(esd["tmp_path"] / "rates" / task_type.value)
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         return task, job, Path(job.job_path)
 
     def test_fc_isc(self, session, esd):
@@ -297,7 +296,7 @@ class TestJobFiles:
         session.add_all([job, task])
         session.commit()
         settings = Settings()
-        create_retry_jobs(session, settings, OrcaParser())
+        create_retry_jobs(session, settings, True)
         job2 = session.exec(select(ComputationJob).where(
             ComputationJob.task_id == task.id, ComputationJob.attempt == 2,
         )).one()
@@ -318,7 +317,7 @@ class TestJobFiles:
         photophysics.advance_photophysics(session, Settings())
         task = _rates(session, esd)[TaskType.esd_isc]
         task.task_path = str(esd["tmp_path"] / "rates" / "esd_isc")
-        assert not _build_job(session, task, 1, Settings(), OrcaParser())
+        assert not _build_job(session, task, 1, Settings(), True)
         job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
         assert job.success is False and job.job_path is None
         assert job.fail_reason.startswith("ESD inputs:") and "input.hess" in job.fail_reason

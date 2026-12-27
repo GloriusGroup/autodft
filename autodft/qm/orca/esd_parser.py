@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from autodft.qm.orca.spectra_parser import last_float
+
 EH_TO_CM = 219474.63
 EV_TO_EH = 1 / 27.211386
 
@@ -78,8 +80,7 @@ def excitation_energies(content: str, kind: str) -> dict[int, float]:
 
 def followed_root_energy(content: str) -> Optional[float]:
     """Excitation energy (Eh) of the root a TDDFT job followed, from the last ``DE(CIS)``."""
-    found = _DE_CIS.findall(content)
-    return float(found[-1]) if found else None
+    return last_float(_DE_CIS, content)
 
 
 def s1_dissociates(content: str) -> bool:

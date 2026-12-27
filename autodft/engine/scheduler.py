@@ -56,17 +56,9 @@ class Scheduler(ABC):
         ...
 
     @abstractmethod
-    def get_queue_length(self) -> int:
-        """Return the number of jobs genuinely waiting in the queue."""
-        ...
-
     def get_pending_breakdown(self) -> tuple[int, int]:
-        """``(waiting_for_the_cluster, awaiting_the_scheduler)``.
-
-        Schedulers that cannot tell the two apart report everything as
-        waiting, which is the conservative reading.
-        """
-        return self.get_queue_length(), 0
+        """``(waiting_for_the_cluster, awaiting_the_scheduler)``; ``(-1, -1)`` when unknown."""
+        ...
 
     @abstractmethod
     def cancel(self, job_id: str) -> bool:
@@ -368,15 +360,6 @@ class SlurmScheduler(Scheduler):
             logger.debug("Pending reasons: %s", reasons)
         return waiting, unscheduled
 
-    def get_queue_length(self) -> int:
-        """Our own jobs that are genuinely waiting for the cluster.
-
-        Excludes jobs the scheduler has not evaluated yet -- see
-        :meth:`get_pending_breakdown`.
-        """
-        waiting, _ = self.get_pending_breakdown()
-        return waiting
-
     # -- cancel ------------------------------------------------------------
 
     def cancel(self, job_id: str) -> bool:
@@ -420,8 +403,8 @@ class SlurmScheduler(Scheduler):
 class LocalScheduler(Scheduler):
     """Run job scripts as local subprocesses for testing purposes.
 
-    Submitted jobs are tracked in-memory; ``get_queue_length`` always
-    returns 0 so the pipeline never throttles.
+    Submitted jobs are tracked in-memory; nothing is ever pending, so the
+    pipeline never throttles.
     """
 
     def __init__(self) -> None:
@@ -469,9 +452,9 @@ class LocalScheduler(Scheduler):
         del self._processes[job_id]
         return "COMPLETED" if retcode == 0 else "FAILED"
 
-    def get_queue_length(self) -> int:
+    def get_pending_breakdown(self) -> tuple[int, int]:
         """Local scheduler never has a queue backlog."""
-        return 0
+        return 0, 0
 
     def cancel(self, job_id: str) -> bool:
         """Terminate the subprocess if it is still running."""

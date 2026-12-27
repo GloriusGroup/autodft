@@ -34,8 +34,6 @@ failure_breaker_enabled = true
 failure_breaker_ratio = 0.9
 failure_breaker_window = 100
 failure_breaker_min_samples = 100
-# sbatch calls per tick; 0 = no count limit (the queue cap throttles).
-max_submissions_per_tick = 0
 # A tick stops submitting after this many seconds and resumes on the next.
 max_submission_seconds_per_tick = 30.0
 

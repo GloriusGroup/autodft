@@ -25,7 +25,7 @@ from autodft.engine.entrypoint_processor import (
     invalid_smiles,
     validate_smiles,
 )
-from autodft.engine.scheduler import SubmitResult
+from autodft.engine.scheduler import Scheduler, SubmitResult
 from autodft.engine.state_machine import (
     _followups_were_expected,
     create_retry_jobs,
@@ -218,6 +218,30 @@ class TestInitialGeometry:
             "CO[C](SC1N(C(C)=O)C2=CC=CC=C2[C]1)C3=CC4=CC=CC=C4C=C3"
         )
         assert self._atoms(xyz).count("H") == 19
+
+    def test_openbabel_takes_over_when_rdkit_fails(self, monkeypatch):
+        from autodft.engine import entrypoint_processor as ep
+
+        xyz = "2\nob\nC 0 0 0\nH 1.1 0 0"
+        monkeypatch.setattr(ep, "_generate_xyz_via_openbabel", lambda s: xyz)
+        assert ep._generate_initial_xyz("FS(F)(F)(F)(F)C") == xyz
+
+    @pytest.mark.parametrize("openbabel", ["raises", "overlaps"])
+    def test_both_embedders_failing_raises_with_both_errors(self, monkeypatch, openbabel):
+        from autodft.engine import entrypoint_processor as ep
+
+        def fake(smiles):
+            if openbabel == "raises":
+                raise RuntimeError("no obabel")
+            return "2\nob\nC 0 0 0\nH 0.1 0 0"
+
+        monkeypatch.setattr(ep, "_generate_xyz_via_openbabel", fake)
+        with pytest.raises(RuntimeError) as err:
+            ep._generate_initial_xyz("FS(F)(F)(F)(F)C")
+        message = str(err.value)
+        assert "Cannot generate 3-D geometry for 'FS(F)(F)(F)(F)C': RDKit error (" in message
+        assert "no obabel" in message if openbabel == "raises" else "OpenBabel produced overlapping atoms" in message
+        assert message.endswith("Install either package on the controller before resubmitting.")
 
 
 # ======================================================================
@@ -427,6 +451,28 @@ class TestVerticalChargeMultiplicity:
         assert get_job_charge_multiplicity(TaskType.optimization, state) == (-1, 2)
 
 
+    @pytest.mark.parametrize("description, multiplicity, expected", [
+        ("S0", 1, ["vert_ox", "vert_red", "vert_spin_change"]),
+        ("S0", 2, ["vert_ox", "vert_red"]),
+        ("S1", 1, ["vert_ox", "vert_red"]),
+        ("T1", 3, ["vert_spin_change"]),
+        ("T1", 2, []),
+        ("ox", 2, ["vert_red"]),
+        ("red", 2, ["vert_ox"]),
+        ("S0*", 1, []),
+    ])
+    def test_verticals_per_state(
+        self, session, sample_state, sample_task, sample_geometry, description, multiplicity, expected,
+    ):
+        from autodft.engine.state_machine import create_verticals
+
+        sample_state.description, sample_state.multiplicity = description, multiplicity
+        create_verticals(session, sample_state, sample_task.header_id, sample_geometry.id, sample_task.id)
+        made = session.exec(select(ComputationTask).where(
+            ComputationTask.depends_on_task_id == sample_task.id).order_by(ComputationTask.id)).all()
+        assert [t.task_type.value.removeprefix("singlepoint_") for t in made] == expected
+
+
 # ======================================================================
 # Resource parsing
 # ======================================================================
@@ -476,7 +522,7 @@ class _StubEngine:
         return self.result
 
 
-class _StubScheduler:
+class _StubScheduler(Scheduler):
     """*queues* models whether SLURM makes submitted jobs wait.
 
     False is an idle partition: every job starts at once, so the waiting
@@ -490,13 +536,16 @@ class _StubScheduler:
         self.queues = queues
         self.submitted = 0
 
-    def get_queue_length(self):
+    def get_pending_breakdown(self):
         if self.queue_length < 0:
-            return -1
-        return self.queue_length + (self.submitted if self.queues else 0)
+            return -1, -1
+        return self.queue_length + (self.submitted if self.queues else 0), 0
 
     def get_status(self, job_id):
         return SlurmStatus.RUNNING
+
+    def cancel(self, job_id):
+        return True
 
     def submit(self, script):
         self.submitted += 1
@@ -776,19 +825,6 @@ class TestPriorityThrottle:
         # Stopped early, but made real progress rather than stalling.
         assert 0 < scheduler.submitted < 60
 
-    def test_the_count_backstop_still_applies_when_configured(
-        self, session, sample_task, tmp_path,
-    ):
-        """Off by default, but an operator can still pin it."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
-        settings = Settings()
-        settings.pipeline.max_submissions_per_tick = 7
-        scheduler = _StubScheduler(queue_length=0, queues=False)
-
-        submit_pending_jobs(session, scheduler, settings)
-
-        assert scheduler.submitted == 7
-
     def test_a_partition_that_makes_jobs_wait_still_stops_at_the_cap(
         self, session, sample_task, tmp_path,
     ):
@@ -817,9 +853,6 @@ class TestPriorityThrottle:
             def get_pending_breakdown(self):
                 return 0, self.submitted
 
-            def get_queue_length(self):
-                return 0
-
         scheduler = _JustSubmitted()
         submit_pending_jobs(session, scheduler, Settings())
 
@@ -836,38 +869,10 @@ class TestPriorityThrottle:
             def get_pending_breakdown(self):
                 return self.submitted, 0
 
-            def get_queue_length(self):
-                return self.submitted
-
         scheduler = _ClusterFull()
         submit_pending_jobs(session, scheduler, Settings())
 
         assert 10 <= scheduler.submitted <= 15
-
-    def test_a_scheduler_without_a_breakdown_still_works(
-        self, session, sample_task, tmp_path,
-    ):
-        """LocalScheduler and any third-party one only expose a count."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=5)
-
-        class _CountOnly:
-            submitted = 0
-
-            def get_queue_length(self):
-                return 0
-
-            def submit(self, script):
-                _CountOnly.submitted += 1
-
-                class _R:
-                    success = True
-                    job_id = "1"
-                    error = None
-                return _R()
-
-        scheduler = _CountOnly()
-        submit_pending_jobs(session, scheduler, Settings())
-        assert _CountOnly.submitted == 5
 
     def test_unknown_queue_length_defers_rather_than_floods(
         self, session, sample_task, tmp_path,
@@ -1226,7 +1231,7 @@ class TestConformerRankingScale:
     def test_never_compares_corrected_against_uncorrected(self):
         """e_combined = e_singlepoint + (G - E_el), and that correction is
         positive and large, so a conformer missing it would win every time."""
-        from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+        from autodft.extraction.extractor import ConformerResult, pick_reported_conformer
 
         corrected = ConformerResult(
             molecule_id=1, smiles="CCO", state="S0", conformer_index=1, opt_task_id=1,
@@ -1237,17 +1242,17 @@ class TestConformerRankingScale:
             e_singlepoint=-500.48, e_correction=None, e_combined=None,
         )
 
-        picked = PipelineExtractor.pick_reported_conformer([corrected, uncorrected])
+        picked = pick_reported_conformer([corrected, uncorrected])
         assert picked is corrected
 
     def test_falls_back_to_singlepoint_only_when_nothing_is_corrected(self):
-        from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+        from autodft.extraction.extractor import ConformerResult, pick_reported_conformer
 
         a = ConformerResult(molecule_id=1, smiles="CCO", state="S0", conformer_index=1,
                             opt_task_id=1, e_singlepoint=-500.20)
         b = ConformerResult(molecule_id=1, smiles="CCO", state="S0", conformer_index=2,
                             opt_task_id=2, e_singlepoint=-500.60)
-        assert PipelineExtractor.pick_reported_conformer([a, b]) is b
+        assert pick_reported_conformer([a, b]) is b
 
 
 class TestRetryReplayOrdering:
@@ -1327,7 +1332,7 @@ class TestRequeueFreshAttemptBudget:
 
         settings = Settings()
         settings.storage.comp_data_path = str(tmp_path)
-        start_new_tasks(session, settings, qm_engine=None)
+        start_new_tasks(session, settings, write_files=False)
         session.commit()
         session.refresh(task)
         assert task.status == TaskStatus.pending
@@ -1352,7 +1357,7 @@ class TestRequeueFreshAttemptBudget:
             update_task_statuses(session, max_attempts=3)
             session.refresh(task)
             assert task.status == TaskStatus.pending
-            create_retry_jobs(session, settings, qm_engine=None)
+            create_retry_jobs(session, settings, write_files=False)
             session.commit()
 
         jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
@@ -1568,7 +1573,7 @@ class TestExpansionBackpressure:
 
             PipelineWorker(
                 settings=settings, scheduler=_StubScheduler(),
-                qm_engine=OrcaParser(orca=settings.orca),
+                qm_engine=OrcaParser(),
             ).tick()
 
             with get_session(settings) as session:

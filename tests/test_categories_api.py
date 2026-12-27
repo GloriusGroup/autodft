@@ -258,6 +258,14 @@ class TestNboAvailability:
         assert r.status_code == 400
         assert "nbo_exe" in r.json()["detail"]
 
+    def test_an_invalid_smiles_wins_over_nbo_but_a_batch_refuses_nbo_first(self, api):
+        client, key = api
+        body = {"project": "p", "request_singlepoint_nbo": True}
+        r = client.post("/api/submit", headers=key, json={"smiles": "C1CC", **body})
+        assert r.status_code == 400 and "nbo_exe" not in r.json()["detail"]
+        r = client.post("/api/submit-batch", headers=key, json={"smiles_list": ["C1CC"], **body})
+        assert r.status_code == 400 and "nbo_exe" in r.json()["detail"]
+
     def test_batch_nbo_with_a_configured_executable_is_accepted(self, api_with_nbo):
         client, key = api_with_nbo
         r = client.post("/api/submit-batch", headers=key, json={

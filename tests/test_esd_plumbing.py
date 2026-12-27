@@ -17,7 +17,6 @@ from autodft.engine.state_machine import (
 )
 from autodft.models import ComputationTask, MoleculeState, TaskStatus, TaskType
 from autodft.qm.orca.input_generator import render_submit_script
-from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.retry import FailureInfo, IncreaseResources
 from tests.test_uvvis_tasks import _s0_with_opt
 
@@ -163,7 +162,7 @@ def _opt_job_script(session, tmp_path, metadata, description="S0") -> str:
                            input_geometry_id=opt.output_geometry_id, task_path=str(tmp_path / "t"))
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     return (tmp_path / "t" / f"job_{job.id}" / "submit.cmd").read_text()
 
 

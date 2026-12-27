@@ -9,7 +9,8 @@ from sqlmodel import Session, select
 
 from autodft.api import admin_ops
 from autodft.engine import s0_seed
-from autodft.extraction.extractor import ConformerResult, PipelineExtractor
+from autodft.extraction import extractor
+from autodft.extraction.extractor import ConformerResult
 from autodft.models import (
     ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
@@ -55,13 +56,13 @@ def seeded(session, monkeypatch):
         opts.append(opt)
     energies = {opts[0].id: (-10.0, -9.90), opts[1].id: (-10.001, -9.92)}  # (E_sp, G)
 
-    def results(self, session, mol, state):
+    def results(session, mol, state):
         return [ConformerResult(molecule_id=mol.id, smiles=mol.smiles, state="S0",
                                 conformer_index=i, opt_task_id=o.id,
                                 e_singlepoint=energies[o.id][0], e_combined=energies[o.id][1])
                 for i, o in enumerate(opts, 1)]
 
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", results)
+    monkeypatch.setattr(extractor, "extract_state_results", results)
     return {"s0": s0, "states": states, "opts": opts, "header": header}
 
 
@@ -111,7 +112,7 @@ def test_waits_for_s0_follow_ups_not_yet_created(session, seeded):
 
 
 def test_no_usable_conformer_is_recorded(session, seeded, monkeypatch):
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", lambda *a: [])
+    monkeypatch.setattr(extractor, "extract_state_results", lambda *a: [])
     s0_seed.advance_s0_seeds(session)
     for state in seeded["states"].values():
         assert "error" in json.loads(state.metadata_json)["s0_seed"]
@@ -289,7 +290,7 @@ def test_an_open_shell_s0_gets_no_spin_change(session, lowest):
 
 
 def test_no_usable_conformer_records_why(session, lowest, monkeypatch):
-    monkeypatch.setattr(PipelineExtractor, "extract_state_results", lambda *a: [])
+    monkeypatch.setattr(extractor, "extract_state_results", lambda *a: [])
     s0_seed.advance_s0_seeds(session)
     assert "error" in json.loads(lowest["s0"].metadata_json)["s0_verticals"]
     assert _verticals(session, lowest["s0"]) == []

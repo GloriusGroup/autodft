@@ -155,7 +155,7 @@ async function loadMethodsPage() {
             // project); poll, then download the workbook.
             var started = await startProjectJob(
                 '/api/projects/' + projectPath(name) + '/export?format=photophysics',
-                { method: 'POST' }, 'Starting the photophysics workbook…'
+                undefined, 'Starting the photophysics workbook…'
             );
             if (!started.ok) {
                 alert('Export failed: ' + started.detail);

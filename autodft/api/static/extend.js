@@ -184,15 +184,11 @@ async function submitExtend(body, btn, feedback) {
     var project = extendMode.project;
     feedback.textContent = 'Extending ' + project + ' …';
     try {
-        var resp = await loadingFetch('Extending ' + project + '…', '/api/projects/' + projectPath(project) + '/extend', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        }).finally(invalidateProjects);
-        var text = await resp.text();
-        var data; try { data = JSON.parse(text); } catch (_) { data = { detail: plainDetail(resp, text) }; }
-        if (!resp.ok) {
-            feedback.textContent = detailText(data.detail) || httpLabel(resp);
+        var out = await sendJSON('POST', '/api/projects/' + projectPath(project) + '/extend', body,
+                                 'Extending ' + project + '…').finally(invalidateProjects);
+        var data = out.data;
+        if (!out.ok) {
+            feedback.textContent = detailText(data.detail) || ('HTTP ' + out.status);
             feedback.className = 'submit-feedback error';
         } else {
             var rejected = data.rejected || [];
@@ -208,7 +204,7 @@ async function submitExtend(body, btn, feedback) {
             if (currentRoute() === 'projects.summary' && currentProject === project) loadProjectDetail(project);
         }
     } catch (err) {
-        feedback.textContent = isAbort(err) ? STOPPED_WAITING : err.message;
+        feedback.textContent = err.message;
         feedback.className = 'submit-feedback error';
     }
     btn.disabled = false;
@@ -358,33 +354,27 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     feedback.textContent = 'Submitting ' + lines.length + ' molecule(s) …';
     feedback.className = 'submit-feedback';
     try {
-        var resp = await loadingFetch('Submitting ' + lines.length + ' molecule(s)…', '/api/submit-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(Object.assign({}, commonBody, { smiles_list: lines }))
-        }).finally(invalidateProjects);
-        // Defensive parse — server may emit non-JSON on a 500.
-        var text = await resp.text();
-        var data; try { data = JSON.parse(text); } catch (_) { data = { detail: plainDetail(resp, text) }; }
-        if (resp.ok) {
+        var out = await sendJSON('POST', '/api/submit-batch', Object.assign({}, commonBody, { smiles_list: lines }),
+                                 'Submitting ' + lines.length + ' molecule(s)…').finally(invalidateProjects);
+        var data = out.data;
+        if (out.ok) {
             submitted = data.queued || [];
             failed = (data.rejected || []).map(function (r) {
                 return { smiles: r.smiles, error: r.detail };
             });
-        } else {
-            failed = lines.map(function (smi) {
-                return { smiles: smi, error: detailText(data.detail) || httpLabel(resp) };
-            });
-        }
-    } catch (err) {
-        if (isAbort(err)) {
-            // The textarea is left as it was: the batch may have been queued.
-            feedback.textContent = STOPPED_WAITING;
+        } else if (!out.status) {
+            // Stopped waiting. The textarea is left as it was: the batch may have been queued.
+            feedback.textContent = data.detail;
             feedback.className = 'submit-feedback error';
             refreshAll();
             btn.disabled = false;
             return;
+        } else {
+            failed = lines.map(function (smi) {
+                return { smiles: smi, error: detailText(data.detail) || ('HTTP ' + out.status) };
+            });
         }
+    } catch (err) {
         failed = lines.map(function (smi) {
             return { smiles: smi, error: err.message };
         });

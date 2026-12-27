@@ -19,7 +19,6 @@ from autodft.engine.state_machine import (
 )
 from autodft.models import ComputationJob, SlurmStatus, TaskStatus
 from autodft.qm.base import QMResult
-from autodft.qm.orca.parser import OrcaParser
 
 
 def _fake_sacct(
@@ -294,7 +293,7 @@ class TestUnsatisfiable:
         fake_sacct({"123": "PENDING"}, queue={"123": ("PENDING", "PartitionConfig")})
         update_running_jobs(session, SlurmScheduler())
         update_task_statuses(session, settings.pipeline.max_attempts)
-        create_retry_jobs(session, settings, OrcaParser())
+        create_retry_jobs(session, settings, True)
         session.commit()
 
         jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == sample_task.id)).all()

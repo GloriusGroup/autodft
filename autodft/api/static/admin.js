@@ -10,25 +10,6 @@ function adminEscape(s) {
     });
 }
 
-// With a label the call runs under the loading overlay. A cancelled
-// read throws; a cancelled action comes back as not ok.
-async function adminJSON(method, url, body, label) {
-    var opts = { method: method, headers: { 'Accept': 'application/json' } };
-    if (body !== undefined) {
-        opts.headers['Content-Type'] = 'application/json';
-        opts.body = JSON.stringify(body);
-    }
-    var resp;
-    try { resp = await uiFetch(label, url, opts); }
-    catch (err) {
-        if (method === 'GET' || !isAbort(err)) throw err;
-        return { ok: false, status: 0, data: { detail: STOPPED_WAITING } };
-    }
-    var text = await resp.text();
-    var data; try { data = JSON.parse(text); } catch (_) { data = { detail: plainDetail(resp, text) }; }
-    return { ok: resp.ok, status: resp.status, data: data };
-}
-
 function adminRowsLine(rows) {
     return Object.keys(rows).map(function (k) {
         return rows[k] + ' ' + k.replace(/_/g, ' ');
@@ -58,7 +39,7 @@ var removalTimer = null;
 async function refreshRemovalBanner() {
     var section = document.getElementById('adminRemovalSection');
     var box = document.getElementById('adminRemovalStatus');
-    var out = await adminJSON('GET', '/api/wipe-status');
+    var out = await sendJSON('GET', '/api/wipe-status');
     var running = out.ok && out.data.running;
     section.style.display = running ? '' : 'none';
     if (removalTimer) { clearTimeout(removalTimer); removalTimer = null; }
@@ -87,7 +68,7 @@ async function loadUsers(ui) {
     var list = document.getElementById('adminUserList');
     if (!list) { return; }
     var out;
-    try { out = await adminJSON('GET', '/api/admin/users', undefined, ui ? 'Loading users…' : null); }
+    try { out = await sendJSON('GET', '/api/admin/users', undefined, ui ? 'Loading users…' : null); }
     catch (err) { ignoreAbort(err); return; }
     if (!out.ok) {
         list.innerHTML = '<div class="empty-state">Could not load users.</div>';
@@ -118,7 +99,7 @@ async function loadUsers(ui) {
             var name = row.getAttribute('data-user');
             if (!confirm('Rotate the key for ' + name + '? Their current key '
                          + 'stops working immediately and they are signed out.')) { return; }
-            var out = await adminJSON('POST', '/api/admin/users/'
+            var out = await sendJSON('POST', '/api/admin/users/'
                 + encodeURIComponent(name) + '/rotate-key', undefined, 'Rotating key…');
             if (out.ok) { showNewKey(row.querySelector('.adm-userkey'), out.data); }
             else { row.querySelector('.adm-userkey').textContent = out.data.detail || ('HTTP ' + out.status); }
@@ -131,7 +112,7 @@ async function loadUsers(ui) {
             var activate = btn.textContent.trim() === 'Reactivate';
             if (!activate && !confirm('Deactivate ' + name + '? Their key stops working '
                                       + 'and they are signed out at once.')) { return; }
-            var out = await adminJSON('POST', '/api/admin/users/'
+            var out = await sendJSON('POST', '/api/admin/users/'
                 + encodeURIComponent(name), { active: activate },
                 activate ? 'Reactivating user…' : 'Deactivating user…');
             if (!out.ok) { row.querySelector('.adm-userkey').textContent = out.data.detail || ('HTTP ' + out.status); return; }
@@ -151,7 +132,7 @@ async function loadUsers(ui) {
             feedback.className = 'submit-feedback error';
             return;
         }
-        var out = await adminJSON('POST', '/api/admin/users', {
+        var out = await sendJSON('POST', '/api/admin/users', {
             username: name,
             display_name: document.getElementById('newUserDisplay').value.trim(),
             role: document.getElementById('newUserRole').value,
@@ -178,7 +159,7 @@ async function loadAdminPage(ui) {
     // --- project list -------------------------------------------
     var list = document.getElementById('adminProjectList');
     list.innerHTML = '<div class="empty-state">Loading...</div>';
-    var res = await adminJSON('GET', '/api/projects', undefined, label);
+    var res = await sendJSON('GET', '/api/projects', undefined, label);
     if (!res.ok) {
         list.innerHTML = '<div class="empty-state">Could not load projects.</div>';
     } else if (!res.data.length) {
@@ -216,7 +197,7 @@ async function loadAdminPage(ui) {
     // --- circuit breaker ----------------------------------------
     var breakerBox = document.getElementById('adminBreakerStatus');
     var breakerOwners = document.getElementById('adminBreakerOwners');
-    var b = await adminJSON('GET', '/api/admin/circuit-breaker', undefined, label);
+    var b = await sendJSON('GET', '/api/admin/circuit-breaker', undefined, label);
     if (!b.ok) {
         breakerBox.textContent = 'Could not read breaker status.';
     } else {
@@ -240,7 +221,7 @@ async function loadAdminPage(ui) {
     // --- submission hold ----------------------------------------
     var holdBox = document.getElementById('adminHoldStatus');
     var holdBtn = document.getElementById('adminHoldToggle');
-    var h = await adminJSON('GET', '/api/admin/submission-hold', undefined, label);
+    var h = await sendJSON('GET', '/api/admin/submission-hold', undefined, label);
     if (!h.ok) {
         holdBox.textContent = 'Could not read hold status.';
     } else {
@@ -263,7 +244,7 @@ async function loadAdminPage(ui) {
     // Rows and project names only: this is a handful of COUNTs and
     // returns in milliseconds. Disk usage is the button below.
     var summary = document.getElementById('adminResetSummary');
-    var r = await adminJSON('GET', '/api/admin/reset-preview', undefined, label);
+    var r = await sendJSON('GET', '/api/admin/reset-preview', undefined, label);
     if (!r.ok) {
         summary.textContent = 'Could not load database summary.';
     } else {
@@ -275,7 +256,7 @@ async function loadAdminPage(ui) {
 
     // Show a measurement taken earlier in this session, but never
     // start one: arriving on this page must stay cheap.
-    var cached = await adminJSON('GET', '/api/admin/disk-usage', undefined, label);
+    var cached = await sendJSON('GET', '/api/admin/disk-usage', undefined, label);
     if (cached.ok && cached.data.usage) { adminRenderUsage(cached.data.usage); }
 }
 
@@ -320,13 +301,13 @@ function adminRenderUsage(u) {
 }
 
 async function adminPollUsage() {
-    var res = await adminJSON('GET', '/api/admin/disk-usage');
+    var res = await sendJSON('GET', '/api/admin/disk-usage');
     if (res.ok) { adminRenderUsage(res.data.usage); }
 }
 
 async function adminStartUsage() {
     document.getElementById('adminUsageOut').textContent = 'starting...';
-    var res = await adminJSON('POST', '/api/admin/disk-usage', undefined, 'Starting disk usage…');
+    var res = await sendJSON('POST', '/api/admin/disk-usage', undefined, 'Starting disk usage…');
     if (!res.ok) {
         document.getElementById('adminUsageOut').textContent =
             'Could not start: ' + (res.data.detail || res.status);
@@ -351,7 +332,7 @@ async function adminPrepareProjectWipe(name, row, onDone) {
     if (existing) existing.remove();
 
     var res;
-    try { res = await adminJSON('GET', '/api/projects/' + projectPath(name) + '/wipe-preview', undefined, 'Measuring what a wipe deletes…'); }
+    try { res = await sendJSON('GET', '/api/projects/' + projectPath(name) + '/wipe-preview', undefined, 'Measuring what a wipe deletes…'); }
     catch (err) { ignoreAbort(err); return; }
     if (!res.ok) { alert('Could not load preview: ' + (res.data.detail || res.status)); return; }
     var p = res.data;
@@ -385,7 +366,7 @@ async function adminPrepareProjectWipe(name, row, onDone) {
         this.disabled = true;
         feedback.textContent = 'Wiping...';
         feedback.className = 'submit-feedback adm-feedback';
-        var out = await adminJSON('POST', '/api/projects/' + projectPath(name) + '/wipe', {
+        var out = await sendJSON('POST', '/api/projects/' + projectPath(name) + '/wipe', {
             confirm: typed,
             delete_exports: box.querySelector('.adm-exports').checked,
         }, 'Wiping ' + name + '…');
@@ -428,7 +409,7 @@ function breakerRows(d) {
 async function resetBreaker(owner, btn) {
     var feedback = document.getElementById('adminBreakerFeedback');
     btn.disabled = true;
-    var out = await adminJSON('POST', '/api/admin/circuit-breaker/reset', { owner: owner },
+    var out = await sendJSON('POST', '/api/admin/circuit-breaker/reset', { owner: owner },
                               'Resetting the breaker…');
     btn.disabled = false;
     if (!out.ok) {
@@ -446,8 +427,8 @@ document.getElementById('adminHoldToggle').addEventListener('click', async funct
     var held = !!this.dataset.held;
     this.disabled = true;
     var out = held
-        ? await adminJSON('POST', '/api/admin/submission-hold/release', undefined, 'Releasing the hold…')
-        : await adminJSON('POST', '/api/admin/submission-hold',
+        ? await sendJSON('POST', '/api/admin/submission-hold/release', undefined, 'Releasing the hold…')
+        : await sendJSON('POST', '/api/admin/submission-hold',
                           { reason: document.getElementById('adminHoldReason').value }, 'Holding submissions…');
     this.disabled = false;
     if (!out.ok) {
@@ -470,7 +451,7 @@ document.getElementById('adminMoleculeLookup').addEventListener('click', async f
         return;
     }
     var res;
-    try { res = await adminJSON('GET', '/api/molecules/' + id + '/wipe-preview', undefined, 'Measuring what a wipe deletes…'); }
+    try { res = await sendJSON('GET', '/api/molecules/' + id + '/wipe-preview', undefined, 'Measuring what a wipe deletes…'); }
     catch (err) { ignoreAbort(err); return; }
     if (!res.ok) {
         target.innerHTML = '<div class="submit-feedback error">'
@@ -502,7 +483,7 @@ document.getElementById('adminMoleculeLookup').addEventListener('click', async f
             return;
         }
         this.disabled = true;
-        var out = await adminJSON('POST', '/api/molecules/' + p.molecule_id + '/wipe',
+        var out = await sendJSON('POST', '/api/molecules/' + p.molecule_id + '/wipe',
                                   { confirm: typed }, 'Wiping molecule #' + p.molecule_id + '…');
         invalidateProjects();
         if (!out.ok) {
@@ -529,7 +510,7 @@ document.getElementById('adminResetBtn').addEventListener('click', async functio
     this.disabled = true;
     feedback.textContent = 'Resetting...';
     feedback.className = 'submit-feedback';
-    var out = await adminJSON('POST', '/api/admin/reset-database', {
+    var out = await sendJSON('POST', '/api/admin/reset-database', {
         confirm: typed,
         delete_files: document.getElementById('adminResetFiles').checked,
         keep_headers: document.getElementById('adminKeepHeaders').checked,

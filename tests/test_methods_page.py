@@ -21,7 +21,6 @@ from autodft.models import (
     TaskStatus, TaskType,
 )
 from autodft.qm.orca import advanced
-from autodft.qm.orca.parser import OrcaParser
 from tests.conftest import api_client
 from tests.fixtures.advanced.generate import CASES, LEGACY_HEADERS
 
@@ -329,7 +328,7 @@ def _render_case(tmp_path, name: str, metadata_extra: dict, headers: dict):
         session.commit()
         state = _state(session, mol, description, multiplicity, {**base, **metadata_extra}, ids)
         task = _task(session, state, task_type, tmp_path / name)
-        job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser(settings.orca))
+        job = _create_job_for_task(session, task, 1, settings, write_files=True)
         assert job.success is not False, job.fail_reason
         path = Path(job.job_path)
         return render_job_input(session, settings, task, state, job=job), (

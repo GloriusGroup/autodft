@@ -279,7 +279,7 @@ class TestBlockedOwnersAreSkipped:
         with get_session() as session:
             a = _task(session, "alice/p")
             b = _task(session, "bob/p")
-            state_machine.start_new_tasks(session, env["settings"], qm_engine=None,
+            state_machine.start_new_tasks(session, env["settings"], write_files=False,
                                           blocked_owners={"alice"})
             session.commit()
             assert session.get(ComputationTask, a.id).status == TaskStatus.created
@@ -297,7 +297,7 @@ class TestBlockedOwnersAreSkipped:
                                            fail_reason="['SCF']"))
                 ids[project] = task.id
             session.commit()
-            state_machine.create_retry_jobs(session, env["settings"], qm_engine=None,
+            state_machine.create_retry_jobs(session, env["settings"], write_files=False,
                                             blocked_owners={"alice"})
             session.commit()
             assert len(_jobs(session, ids["alice/p"])) == 1
@@ -333,7 +333,7 @@ def test_the_tick_submits_the_other_owners_jobs(env):
         b = _unsubmitted_job(session, "bob/p", env["tmp_path"]).id
 
     PipelineWorker(settings=settings, scheduler=_StubScheduler(),
-                   qm_engine=OrcaParser(orca=settings.orca)).tick()
+                   qm_engine=OrcaParser()).tick()
 
     with get_session() as session:
         assert session.get(ComputationJob, a).slurm_jobid is None
@@ -362,7 +362,7 @@ def test_a_blocked_owners_entrypoints_wait_while_others_expand(env, monkeypatch)
         _queue(session, "CCF", project_name="bob/p", request_confsearch=False)
 
     PipelineWorker(settings=settings, scheduler=_StubScheduler(),
-                   qm_engine=OrcaParser(orca=settings.orca)).tick()
+                   qm_engine=OrcaParser()).tick()
 
     with get_session() as session:
         started = {}
