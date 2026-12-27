@@ -312,7 +312,8 @@ exactly one, and it names a person:
   after the upgrade.
 
 Lost a key — the admin key included? `autodft admin rotate-key <user> --config config/reaction.toml`
-issues a new one. It needs a shell on the controller, which is the point:
+issues a new one; `autodft admin list-users --config config/reaction.toml`
+lists the accounts. It needs a shell on the controller, which is the point:
 recovery is local rather than a second, weaker credential.
 
 ```bash
@@ -655,6 +656,10 @@ autodft submit submit-batch --config config/reaction.toml --file batch.csv --pro
 autodft submit submit --config config/reaction.toml --smiles CC --project quick --skip-confsearch
 ```
 
+`submit` and `submit-batch` refuse an invalid SMILES, a priority outside
+1-1000 and a negative conformer limit before anything is queued;
+`submit-batch` queues the whole file or nothing.
+
 Every `submit submit` flag (`submit-batch` takes the same with `--file`
 instead of `--smiles`); each maps to the body field of the same name in
 [`docs/API.md`](docs/API.md#post-apisubmit):
@@ -696,6 +701,12 @@ The other commands (each also takes `--config`; global `autodft -v` /
 | `admin export` | `--project`, `--format csv\|json`, `--output`/`-o`, `--all-conformers` |
 | `admin export-files` | `--project`, `--output-dir`/`-o`, `--all-conformers`, `--keep-gbw` |
 | `admin progress` | `--project` |
+
+`--project` of `status molecules`, `admin requeue-failed`,
+`admin backfill-results`, `admin export`, `admin export-files` and
+`admin progress` takes the qualified `owner/project`; a bare name that
+matches no project exits 1 instead of silently matching nothing.
+`status queue` lists only the waiting entrypoints, most urgent first.
 
 ### REST API
 
@@ -935,7 +946,7 @@ Without a lock file they proceed:
 
 ```bash
 autodft status overview                          # totals
-autodft status queue                             # waiting entrypoints
+autodft status queue                             # waiting entrypoints, most urgent first
 autodft status molecules --project admin/phenols
 autodft status molecule 42                       # one molecule's full tree
 autodft status tasks --status pending
