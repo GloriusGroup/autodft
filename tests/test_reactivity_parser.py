@@ -74,6 +74,10 @@ class TestPolarizability:
         other = "\nThe raw cartesian tensor (atomic units):\n  1.0 2.0 3.0\n  4.0 5.0 6.0\n  7.0 8.0 9.0\n"
         assert parse_polarizability(CLOSED + other)["tensor"][0][0] == 713.938963116
 
+    def test_orca_7_capitalises_cartesian(self):
+        text = CLOSED.replace("The raw cartesian tensor", "The raw Cartesian tensor")
+        assert parse_polarizability(text) == parse_polarizability(CLOSED)
+
     def test_truncated_tensor_is_none(self):
         text = CLOSED.replace("      56.104029548        54.594094087       462.483786808  \n", "")
         polar = parse_polarizability(text)
@@ -144,6 +148,19 @@ class TestStability:
 
     def test_not_run(self):
         assert parse_stability(CLOSED) is None
+
+    def test_orca_7_stable_line(self):
+        # ORCA 7 prints neither the eigenvalue table nor the 6.x verdict.
+        line = ("The lowest eigenvalue of the stability matrix of 8.672e-02 indicates that the wavefunction "
+                "is stable\n")
+        assert parse_stability(line) == {"stable": True, "lowest_eigenvalue": 0.08672}
+
+    def test_orca_7_unstable_then_stable_takes_the_last(self):
+        unstable = "Lowest Eigenvalue of the stability matrix:  -0.306178231080\nNext eigenvalues:\n"
+        assert parse_stability(unstable) == {"stable": False, "lowest_eigenvalue": -0.30617823108}
+        stable = ("The lowest eigenvalue of the stability matrix of 3.598e-01 indicates that the wavefunction "
+                  "is stable\n")
+        assert parse_stability(unstable + stable) == {"stable": True, "lowest_eigenvalue": 0.3598}
 
 
 class TestS2:
