@@ -12,7 +12,7 @@ from sqlmodel import select
 
 from autodft import categories
 from autodft.analysis import spectroscopy
-from autodft.analysis.spectroscopy import analyze_spectra, boltzmann_weights, ranking_energies
+from autodft.analysis.spectroscopy import _energy, analyze_spectra, boltzmann_weights, weighting
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.extraction import results
@@ -46,8 +46,9 @@ class TestWeights:
     def test_one_energy_scale_only(self):
         def r(sp, comb):
             return ConformerResult(1, "C", "S0", 1, 1, e_singlepoint=sp, e_combined=comb)
-        assert ranking_energies([r(-1.0, None), r(-2.0, -1.9)]) == [None, -1.9]
-        assert ranking_energies([r(-1.0, None), r(-2.0, None)]) == [-1.0, -2.0]
+        for pool, expected in (([r(-1.0, None), r(-2.0, -1.9)], [None, -1.9]),
+                               ([r(-1.0, None), r(-2.0, None)], [-1.0, -2.0])):
+            assert [_energy(c, weighting(pool)) for c in pool] == expected
 
 
 def _job(session, task, tmp_path, name, output):

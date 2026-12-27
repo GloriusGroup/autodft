@@ -54,15 +54,6 @@ def boltzmann_weights(
     return [r / total for r in raw]
 
 
-def ranking_energies(results: list) -> list[Optional[float]]:
-    """One energy scale for a conformer pool: G if any conformer has it, else
-    the bare singlepoint -- never a mix (see
-    PipelineExtractor.pick_reported_conformer)."""
-    if any(r.e_combined is not None for r in results):
-        return [r.e_combined for r in results]
-    return [r.e_singlepoint for r in results]
-
-
 OPEN = (TaskStatus.created, TaskStatus.pending)
 
 
@@ -143,7 +134,7 @@ def split_pool(conformers: list[Conformer]) -> tuple[list[Conformer], list[Confo
 
 
 def weighting(conformers: list) -> str:
-    """The energies the Boltzmann weights rest on."""
+    """The energies the Boltzmann weights rest on: G if any conformer has it, else E_sp, never a mix."""
     if any(c.e_combined is not None for c in conformers):
         return "G"
     if any(c.e_singlepoint is not None for c in conformers):
@@ -160,10 +151,10 @@ def ensemble(
     excluded = list(excluded)
     ready = [(c, data) for c, status, data in items if status == "ok"]
     basis = weighting([c for c, _ in ready])
-    have = [(c, data) for c, data in ready if _has_energy(c, basis)]
-    waiting = [c for c, _ in ready if not _has_energy(c, basis)]
+    have = [(c, data) for c, data in ready if basis == "equal" or _energy(c, basis) is not None]
+    waiting = [c for c, _ in ready if basis != "equal" and _energy(c, basis) is None]
     weights = boltzmann_weights(
-        ranking_energies([c for c, _ in have]), degeneracies=[c.degeneracy for c, _ in have],
+        [_energy(c, basis) for c, _ in have], degeneracies=[c.degeneracy for c, _ in have],
     )
     weighted = [(c, data, w) for (c, data), w in zip(have, weights)]
     out = {
@@ -191,13 +182,9 @@ def ensemble(
     return out
 
 
-def _has_energy(conformer: Conformer, basis: str) -> bool:
-    """Whether *conformer* has the energy the weights rest on."""
-    if basis == "G":
-        return conformer.e_combined is not None
-    if basis == "E_sp":
-        return conformer.e_singlepoint is not None
-    return True
+def _energy(conformer, basis: str) -> Optional[float]:
+    """*conformer*'s energy on the *basis* scale; None for "equal"."""
+    return {"G": conformer.e_combined, "E_sp": conformer.e_singlepoint}.get(basis)
 
 
 # Keyed by project name: one entry per project ever analysed, a few hundred at most.
