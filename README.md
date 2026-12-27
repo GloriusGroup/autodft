@@ -196,6 +196,64 @@ Override individual values without editing the file:
 | `AUTODFT_TMP_DIR`       | `orca.tmp_dir`                            |
 | `AUTODFT_SESSION_SECRET` | `security.session_secret`                |
 
+### ORCA versions
+
+Each submission runs on one ORCA version, `orca_version` (`"6.1"` or
+`"7.0"`, a key of `[orca.versions]`; default `[orca] default_version`, `7.0`).
+It is stored in every state's metadata, and all states of a molecule run the
+same version: submitting a molecule that exists with another version is
+refused, Extend keeps the molecule's own, and NMR reference molecules are
+computed per version. States stored before the setting existed have no
+`orca_version` and keep running on 6.1, Extend included, so no finished
+molecule mixes versions.
+
+Every job records the release that ran it (`Program Version` in its
+`output.out`, column `computation_jobs.orca_version`). The Methods page lists
+the releases per task type and states group, and the exports (summary CSV and
+Excel, the export tree's `manifest.json`, the photophysics workbook) carry
+them and flag a project whose jobs ran on more than one.
+
+On the cluster:
+
+```toml
+[orca]
+default_version = "7.0"
+
+[orca.versions]
+"6.1" = "/mnt/share/public/software/orca-6.1.1-gxtb/orca"
+"7.0" = "/mnt/share/public/software/orca-7.0.0-gxtb/orca"
+```
+
+`[orca].path` is gone; a config that still sets it stops the loader with
+an error saying where the path moves.
+
+**g-xTB.** The GOAT headers ask for g-xTB with `%xtb XTBInputString "--gxtb"
+end`. ORCA 7.0.0's bundled xtb 6.8.0 does not know `--gxtb` and silently
+runs GFN2-xTB instead. The `-gxtb` install folders are a `cp -a` of the
+release with `otool_xtb` replaced by the g-xTB build from
+`orca-6.1.1-gxtb` (xtb 6.7.1):
+
+```bash
+cp -a /mnt/share/public/software/orca-7.0.0 /mnt/share/public/software/orca-7.0.0-gxtb
+cp /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb /mnt/share/public/software/orca-7.0.0-gxtb/otool_xtb
+```
+
+A conformer search that asks for `--gxtb` (or `GXTB`) and whose output shows
+xtb's `Unknown option '--gxtb'` or the GFN2-xTB banner fails as
+`g-xTB Unavailable (ran GFN2-xTB)` and is not retried.
+
+Job inputs are the same for both versions. ORCA 7 aborts on a `%scf`
+`Convergence` right after `STABPerform true`, so stability analysis goes last
+in the `%scf` block. What does differ per major version sits in one table,
+`autodft/qm/orca/versions.py` `DIALECTS`: today only `orca_plot`'s menu, which
+the dashboard drives to build density cubes (7 inserts "grid boundaries" as
+item 5, so "generate" and "exit" are 12 and 13). The parsers read both
+versions' wordings (7 prints the stability verdict and its lowest eigenvalue
+on one line, and the polarizability's "raw Cartesian tensor");
+`tests/test_orca_versions.py` runs every parser on the same inputs from both
+versions (`tests/fixtures/orca6`, `orca7`, trimmed by
+`tests/fixtures/trim_orca.py`).
+
 ---
 
 ## Initialise

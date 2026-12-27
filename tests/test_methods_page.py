@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from autodft import accounts, categories
 from autodft.analysis.methods import describe, project_methods
@@ -88,7 +88,7 @@ def _seed(session, root: Path) -> dict:
     new_ids = _headers(session, METHOD_HEADERS)
     legacy_ids = _headers(session, LEGACY_HEADERS)
     new_meta = {"request_optimization": True, "request_singlepoint": True, categories.REACTIVITY: True,
-                "imag_freq_tolerance": -30.0, "advanced": _advanced(), "max_conformers_S0": 5}
+                "imag_freq_tolerance": -30.0, "advanced": _advanced(), "max_conformers_S0": 5, "orca_version": "7.0"}
     for smiles in ("CCO", "CCC"):
         mol = Molecule(smiles=smiles, project_name="nho/p")
         session.add(mol)
@@ -133,6 +133,17 @@ def test_a_new_mode_and_a_legacy_group(seeded):
     assert (new["molecules"], new["states"]) == (2, {"S0": 2})
     assert (legacy["molecules"], legacy["states"]) == (1, {"S0": 1, "T1": 1})
     assert legacy["headers"] == LEGACY_HEADERS
+    assert (new["orca_version"], legacy["orca_version"]) == ("7.0", "6.1")
+
+
+def test_recorded_releases_are_listed_and_a_mix_is_flagged(seeded):
+    session, _ = seeded
+    opt = session.exec(select(ComputationTask).where(ComputationTask.task_type == TaskType.optimization)).first()
+    session.add(ComputationJob(task_id=opt.id, attempt=3, success=True, orca_version="7.0.0"))
+    session.commit()
+    pipeline = project_methods(session, _settings(), "nho/p")["pipeline"]
+    assert pipeline["orca_versions"] == {"optimization": ["6.1.0", "7.0.0"]}
+    assert pipeline["orca_mixed"] == ["6.1.0", "7.0.0"]
 
 
 def test_legacy_settings_come_from_the_header(seeded):
@@ -281,7 +292,8 @@ def test_pipeline_reports_the_current_config(seeded):
                                                   "default_mem_per_core": 1000}
     assert pipeline["slurm"] == {"partition": "CPU", "nice": 1000}
     assert pipeline["orca"] == {"versions": {"6.1": "orca", "7.0": "orca"}, "default_version": "7.0", "mpi_env": ""}
-    assert pipeline["orca_versions"] == {"optimization": "6.1.0"}
+    assert pipeline["orca_versions"] == {"optimization": ["6.1.0"]}
+    assert pipeline["orca_mixed"] == []
 
 
 def test_describe_reads_route_lines_and_blocks():
@@ -415,7 +427,7 @@ def _functions(*names: str) -> str:
 def test_methods_cards_escape_text_and_fold_each_input():
     payload = {
         "groups": [{
-            "molecules": 2, "states": {"S0": 2},
+            "molecules": 2, "states": {"S0": 2}, "orca_version": "7.0",
             "headers": {"confsearch": None, "optimization": "!x <b>", "singlepoint": "!y"},
             "settings": {"optimization": {"grid": {"value": "DEFGRID3", "source": "setting"}},
                          "singlepoint": {"grid": {"value": "DEFGRID2", "source": "ORCA default"}}},
@@ -432,7 +444,8 @@ def test_methods_cards_escape_text_and_fold_each_input():
                      "slurm": {"partition": "CPU", "nice": 1000},
                      "orca": {"versions": {"6.1": "/o6/orca", "7.0": "/o7/orca"}, "default_version": "7.0",
                               "mpi_env": ""},
-                     "orca_versions": {"optimization": "6.1.0", "singlepoint": None}},
+                     "orca_versions": {"optimization": ["6.1.0", "7.0.0"], "singlepoint": [None]},
+                     "orca_mixed": ["6.1.0", "7.0.0"]},
     }
     script = (_functions("escHtml", "methodsValue", "methodsGroupCard", "methodsPipelineCard", "methodsCards")
               + f"\nprocess.stdout.write(methodsCards({json.dumps(payload)}));\n")
@@ -441,6 +454,7 @@ def test_methods_cards_escape_text_and_fold_each_input():
     assert out.count("<details") == 2
     assert "DEFGRID2" in out and "ORCA default" in out and "legacy: -50" in out
     assert "Pipeline (current config)" in out and "6.1.0" in out and "more cores" in out
-    assert "7.0 (default) <code>/o7/orca</code>" in out
+    assert "ORCA 7.0</div>" in out and "Mixed ORCA releases in this project: 6.1.0, 7.0.0" in out
+    assert "7.0 (default) <code>/o7/orca</code>" in out and "unknown" in out
     assert "3 retried" in out
     assert "singlepoint · charge -1 · multiplicity 2" in out

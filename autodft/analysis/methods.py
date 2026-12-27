@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import func
@@ -20,6 +19,7 @@ from autodft.engine.state_machine import (
 from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
 from autodft.models.state import state_metadata
+from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
@@ -29,8 +29,6 @@ from autodft.qm.orca.retry import build_strategies
 _ORCA_DEFAULTS = {"grid": "DEFGRID2", "geom_convergence": "Normal"}
 _LEVEL = r"(Sloppy|Loose|Normal|Medium|Strong|Tight|VeryTight|Extreme)"
 _RI = {name.lower(): name for name in ("RIJCOSX", "RIJONX", "RI-J", "RIJK", "NoRI", "RI")}
-_VERSION_RE = re.compile(r"Program Version\s+(\d+(?:\.\d+)+)")
-_VERSION_BYTES = 65536
 _PIPELINE_STAGES = ("confsearch", "optimization", "singlepoint", "excited_optimization", "esd", "esd_tddft",
                     "nmr_dh")
 _TYPE_ORDER = {t: i for i, t in enumerate(TaskType)}
@@ -147,7 +145,7 @@ def _project_rows(statement, project: str):
 
 
 def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
-    """States grouped by headers, Advanced settings, the molecule's S0 request and the tolerance."""
+    """States grouped by headers, Advanced settings, ORCA version, the molecule's S0 request and the tolerance."""
     def s0_key(state):
         advanced = json.dumps(metas[state.id].get("advanced"), sort_keys=True)
         return (state.molecule_id, results.method_family(state), advanced)
@@ -158,8 +156,9 @@ def _group_states(states: list[MoleculeState], metas: dict) -> list[dict]:
         meta = metas[state.id]
         request = _request(s0.get(s0_key(state), meta))
         key = (results.method_family(state), json.dumps(meta.get("advanced"), sort_keys=True),
-               json.dumps(request, sort_keys=True), _tolerance(meta))
-        group = groups.setdefault(key, {"states": [], "request": request, "advanced": meta.get("advanced")})
+               versions.of(meta), json.dumps(request, sort_keys=True), _tolerance(meta))
+        group = groups.setdefault(key, {"states": [], "request": request, "advanced": meta.get("advanced"),
+                                        "orca_version": versions.of(meta)})
         group["states"].append(state)
     return list(groups.values())
 
@@ -206,25 +205,9 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     return out
 
 
-def _orca_version(job_path: Optional[str]) -> Optional[str]:
-    if not job_path:
-        return None
-    try:
-        with open(Path(job_path) / "output.out", encoding="utf-8", errors="replace") as fh:
-            head = fh.read(_VERSION_BYTES)
-    except OSError:
-        return None
-    match = _VERSION_RE.search(head)
-    return match.group(1) if match else None
-
-
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:
-    newest_jobs = session.exec(_project_rows(
-        select(ComputationTask.task_type, func.max(ComputationJob.id))
-        .join(ComputationJob, ComputationJob.task_id == ComputationTask.id), project)
-        .where(col(ComputationJob.success).is_(True)).group_by(ComputationTask.task_type)).all()
-    versions = {task_type.value: _orca_version(session.get(ComputationJob, job_id).job_path)
-                for task_type, job_id in sorted(newest_jobs, key=lambda row: _TYPE_ORDER[row[0]])}
+    releases = results.project_releases(session, project)
+    known = results.known_releases(r for found in releases.values() for r in found)
     stages = {}
     for name in _PIPELINE_STAGES:
         stage = getattr(settings.pipeline, name)
@@ -238,7 +221,8 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
         "slurm": {"partition": settings.slurm.partition, "nice": settings.slurm.nice},
         "orca": {"versions": dict(settings.orca.versions), "default_version": settings.orca.default_version,
                  "mpi_env": settings.orca.mpi_env},
-        "orca_versions": versions,
+        "orca_versions": releases,
+        "orca_mixed": known if len(known) > 1 else [],
     }
 
 
@@ -279,6 +263,7 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
             "states": dict(Counter(s.description for s in members)),
             "headers": headers,
             "advanced": group["advanced"],
+            "orca_version": group["orca_version"],
             "settings": _settings_table(headers, group["advanced"], members, metas),
             "imag_cutoff": {d: _cutoff(s, metas[s.id]) for d, s in first.items()},
             "categories": {**group["request"], "max_conformers": {

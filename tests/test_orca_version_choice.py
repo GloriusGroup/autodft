@@ -1,4 +1,4 @@
-"""The ORCA version of a submission: config, storage on states, conflicts, Extend and rendering."""
+"""The ORCA version of a submission: config, storage on states, conflicts, Extend, rendering and job records."""
 
 from __future__ import annotations
 
@@ -10,8 +10,11 @@ from sqlmodel import select
 from autodft.config import REPO_CONFIG, load_settings
 from autodft.db import get_session
 from autodft.engine import nmr_references
-from autodft.engine.state_machine import TaskCannotRun, render_job_input
-from autodft.models import CalculationEntrypoint, ComputationTask, Molecule, MoleculeState
+from autodft.engine.state_machine import TaskCannotRun, _process_finished_job, render_job_input
+from autodft.models import (
+    CalculationEntrypoint, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType,
+)
+from autodft.qm.orca.parser import OrcaParser
 from tests.test_advanced_submission import _legacy_project, _meta, _process, api  # noqa: F401
 
 ORCA6, ORCA7 = "/sw/orca-6.1.1-gxtb/orca", "/sw/orca-7.0.0-gxtb/orca"
@@ -182,3 +185,23 @@ def test_nmr_references_are_computed_per_version(env):
         refs = [e for e in session.exec(select(CalculationEntrypoint)).all()
                 if json.loads(e.request_metadata)["project_name"] == nmr_references.REFERENCE_QUALIFIED]
     assert sorted(json.loads(e.request_metadata)["orca_version"] for e in refs) == ["6.1", "7.0"]
+
+
+# -- job records -----------------------------------------------------------------
+
+def test_a_judged_job_records_the_release_that_ran_it(env, tmp_path):
+    client, key, settings = env
+    assert _submit(client, key).status_code == 200
+    _process(settings)
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    (job_dir / "output.out").write_text("                         Program Version 7.0.0  -  RELEASE   -\n")
+    with get_session() as session:
+        task = session.exec(select(ComputationTask).where(ComputationTask.task_type == TaskType.confsearch)).first()
+        job = ComputationJob(task_id=task.id, job_path=str(job_dir), slurm_status="COMPLETED")
+        session.add(job)
+        session.commit()
+        _process_finished_job(session, job.id, OrcaParser(), 3)
+        session.commit()
+        job = session.get(ComputationJob, job.id)
+        assert job.success is False and job.orca_version == "7.0.0"

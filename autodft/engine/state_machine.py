@@ -205,6 +205,8 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
     job.success = verdict.success
     if verdict.fail_reason is not None:
         job.fail_reason = verdict.fail_reason
+    if verdict.result is not None:
+        job.orca_version = verdict.result.orca_version
     job.time_end = job.time_end or datetime.now(timezone.utc)
     session.add(job)
 

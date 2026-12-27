@@ -259,6 +259,16 @@ def _col(ws, name, row=1):
     return _header(ws, row).index(name) + 1
 
 
+@pytest.mark.parametrize("releases,shown", [
+    ([], "unknown"), (["7.0.0"], "7.0.0"),
+    (["6.1.1", "7.0.0"], "6.1.1, 7.0.0 (MIXED: the jobs ran on more than one ORCA release)"),
+])
+def test_the_summary_names_the_orca_releases(releases, shown):
+    payload = {**_full_payload(), "orca_releases": releases}
+    summary = dict(load_workbook(BytesIO(build_xlsx(payload)))["Summary"].iter_rows(values_only=True))
+    assert summary["ORCA releases"] == shown
+
+
 def test_build_xlsx_has_a_sheet_per_category_plus_sticks_and_esd_jobs():
     wb = load_workbook(BytesIO(build_xlsx(_full_payload())))
     assert wb.sheetnames == [

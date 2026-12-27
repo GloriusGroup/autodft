@@ -23,6 +23,7 @@ class QMResult:
         conformer_degeneracies: GOAT's degeneracy per conformer, index-aligned
                     with ``conformers``.
         electron_count: The last SCF's grid-integrated number of electrons (if printed).
+        orca_version: The ORCA release that wrote the output, e.g. ``"7.0.0"`` (if printed).
     """
 
     success: bool
@@ -33,3 +34,4 @@ class QMResult:
     conformer_energies: Optional[list[float]] = None
     conformer_degeneracies: Optional[list[Optional[int]]] = None
     electron_count: Optional[float] = None
+    orca_version: Optional[str] = None
