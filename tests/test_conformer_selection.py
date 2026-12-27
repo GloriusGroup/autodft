@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-import typer
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolTransforms
 from sqlmodel import select
@@ -153,18 +152,18 @@ def test_the_api_refuses_a_window_not_above_zero(window):
 
 @pytest.mark.parametrize("window", [2.5, None])
 def test_the_cli_writes_the_window_only_when_set(window):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import new_entrypoint
+    from autodft.cli.submit import default_options, submit_request
 
-    metadata = json.loads(_build_request_metadata(
-        "nho/p", "nho", False, True, True, False, True, 10, 1, 1, 1, conformer_diversity_window=window,
-    ))
-    assert metadata.get("conformer_diversity_window") == window
+    body = submit_request(default_options(conformer_diversity_window=window), "p")
+    entry = new_entrypoint(None, body, "CCO", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
+    assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 
 @pytest.mark.parametrize("window", [0.0, -1.0, float("nan")])
 def test_the_cli_refuses_a_window_not_above_zero(window):
-    from autodft.cli.submit import _build_request_metadata
+    from autodft.api.submission import SubmissionRefused, check_options
+    from autodft.cli.submit import default_options, submit_request
 
-    with pytest.raises(typer.BadParameter):
-        _build_request_metadata("nho/p", "nho", False, True, True, False, True, 10, 1, 1, 1,
-                                conformer_diversity_window=window)
+    with pytest.raises(SubmissionRefused):
+        check_options(submit_request(default_options(conformer_diversity_window=window), "p"), privileged=True)

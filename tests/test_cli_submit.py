@@ -164,3 +164,70 @@ def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, empty_config
         session.commit()
     for args in commands:
         assert runner.invoke(admin_app, args).exit_code == 0
+
+
+def _entries():
+    with get_session() as session:
+        return session.exec(select(CalculationEntrypoint)).all()
+
+
+def _project(name):
+    from autodft import accounts
+
+    with get_session() as session:
+        return accounts.get_project(session, name)
+
+
+@pytest.mark.parametrize("smiles", ["not-a-smiles", "C" * 600])
+def test_submit_refuses_a_smiles_the_api_refuses(db, empty_config, smiles):
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", smiles, "--project", "p"])
+    assert result.exit_code == 1, result.output
+    assert _entries() == [] and _project("admin/p") is None
+
+
+def test_submit_batch_queues_nothing_when_one_line_is_refused(db, empty_config, tmp_path):
+    csv_file = tmp_path / "m.csv"
+    csv_file.write_text("CCO\nnot-a-smiles\nCCN\n")
+    result = runner.invoke(app, ["submit-batch", "--config", str(empty_config), "--file", str(csv_file),
+                                 "--project", "p"])
+    assert result.exit_code == 1
+    assert "not-a-smiles" in result.output
+    assert _entries() == [] and _project("admin/p") is None
+
+
+@pytest.mark.parametrize("args", [["--priority", "0"], ["--priority", "1001"], ["--max-conformers-s0", "-1"]])
+def test_submit_bounds_priority_and_conformers(db, empty_config, args):
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", *args])
+    assert result.exit_code == 1, result.output
+    assert _entries() == []
+
+
+def test_submit_waits_for_a_running_project_job(db, empty_config):
+    from autodft.models import ProjectJob, ProjectJobKind, ProjectJobStatus
+
+    with get_session() as session:
+        session.add(ProjectJob(qualified_name="admin/p", kind=ProjectJobKind.archive, status=ProjectJobStatus.running))
+        session.commit()
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p"])
+    assert result.exit_code == 1
+    assert "Export and Delete is running" in result.output
+    assert _entries() == []
+
+
+def test_a_refused_header_file_creates_no_project(db, empty_config, tmp_path):
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p",
+                                 "--header-opt", str(tmp_path / "missing.inp")])
+    assert result.exit_code == 1
+    assert _project("admin/p") is None
+
+
+def test_submit_refuses_a_conflict_with_an_existing_molecule(db, empty_config):
+    from autodft.models import Molecule
+
+    with get_session() as session:
+        session.add(Molecule(smiles="c1ccccc1", project_name="admin/p"))
+        session.commit()
+    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p",
+                                 "--uvvis"])
+    assert result.exit_code == 1, result.output
+    assert _entries() == []

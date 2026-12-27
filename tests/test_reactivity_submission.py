@@ -113,28 +113,25 @@ def test_unflagged_metadata_unchanged(api):
     assert categories.REACTIVITY not in meta
 
 
-def _flags(**kw):
-    return cli._category_options_to_flags(uvvis=False, ir=False, esd=False, esd_ht=False, nmr=False, **kw)
-
-
 def test_cli_flag_sets_the_metadata():
-    meta = json.loads(cli._build_request_metadata(
-        project_name="nho/p", project_author="nho",
-        request_t1=False, request_ox=False, request_red=False,
-        skip_confsearch=False, request_vert_ex=True,
-        max_conformers_s0=1, max_conformers_t1=1, max_conformers_ox=1, max_conformers_red=1,
-        category_flags=_flags(reactivity=True),
-    ))
-    assert meta[categories.REACTIVITY] is True
+    from autodft.api.submission import new_entrypoint
+
+    body = cli.submit_request(cli.default_options(reactivity=True), "p")
+    entry = new_entrypoint(None, body, "c1ccccc1", "nho/p", "nho", headers=(None, "!a\n", "!b\n"))
+    assert json.loads(entry.request_metadata)[categories.REACTIVITY] is True
 
 
-def test_cli_reactivity_needs_an_nbo_executable():
-    args = ("c1ccccc1", _flags(reactivity=True), DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT)
-    with pytest.raises(cli.typer.Exit):
-        cli._check_categories(*args, Settings())
-    settings = Settings()
-    settings.orca.nbo_exe = "/path/to/nbo7.i8.exe"
-    cli._check_categories(*args, settings)
+def test_cli_reactivity_needs_an_nbo_executable(tmp_path, monkeypatch, empty_config):
+    from typer.testing import CliRunner
+
+    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
+    reset_engine()
+    args = ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p", "--reactivity"]
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 1 and "nbo_exe" in result.output
+    monkeypatch.setenv("AUTODFT_NBO_EXE", "/path/to/nbo7.i8.exe")
+    assert CliRunner().invoke(cli.app, args).exit_code == 0
+    reset_engine()
 
 
 def test_cli_option_reaches_the_entrypoint(tmp_path, monkeypatch, empty_config):
