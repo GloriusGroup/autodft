@@ -1,5 +1,1 @@
-"""Quantum mechanics engine abstraction layer."""
-
-from autodft.qm.base import QMEngine, QMResult
-
-__all__ = ["QMEngine", "QMResult"]
+"""Quantum mechanics: output checks and the ORCA backend."""

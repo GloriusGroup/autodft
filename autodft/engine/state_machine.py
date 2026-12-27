@@ -39,7 +39,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
-from autodft.qm.base import QMEngine, QMResult
+from autodft.qm.base import QMResult
 from autodft.qm.orca import resources
 from autodft.qm.orca.parser import (
     COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, MP2_RESPONSE_MEMORY, OrcaParser, failed_checks, format_checks,
@@ -152,7 +152,7 @@ def update_running_jobs(session: Session, scheduler: Scheduler) -> None:
 # Step 2 -- Process finished jobs (check QM output)
 # ======================================================================
 
-def process_finished_jobs(session: Session, qm_engine: QMEngine, max_attempts: int = 3) -> None:
+def process_finished_jobs(session: Session, qm_engine: OrcaParser, max_attempts: int = 3) -> None:
     """For jobs with a terminal slurm_status but ``success IS NULL``:
     check the QM output, set ``success`` / ``fail_reason``, and extract
     geometries for successful confsearch/optimization jobs. Each job's files
@@ -179,7 +179,7 @@ class _Verdict(NamedTuple):
     record: Optional[dict] = None
 
 
-def _process_finished_job(session: Session, job_id: int, qm_engine: QMEngine, max_attempts: int) -> None:
+def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, max_attempts: int) -> None:
     """Judge one finished job: read its files with no write pending, then write it under one claim."""
     job = session.get(ComputationJob, job_id)
     if job is None or job.success is not None:
@@ -242,7 +242,7 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: QMEngine, ma
 
 def _judge(
     session: Session, job: ComputationJob, task: ComputationTask, job_path: Optional[Path],
-    qm_engine: QMEngine, max_attempts: int,
+    qm_engine: OrcaParser, max_attempts: int,
 ) -> _Verdict:
     """*job*'s outcome from its files; reads only, so no write lock is held across them."""
     if job_path is None or not job_path.exists():
@@ -735,7 +735,7 @@ def create_singlepoint_task(
 # ======================================================================
 
 def create_retry_jobs(
-    session: Session, settings: Settings, qm_engine: QMEngine,
+    session: Session, settings: Settings, qm_engine: OrcaParser,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For pending tasks with fewer than ``max_attempts`` failed jobs and
@@ -764,7 +764,7 @@ def create_retry_jobs(
             session.commit()
 
 
-def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: QMEngine) -> bool:
+def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
     """Create *task*'s next attempt if its current run calls for one; True when it wrote (or claimed)."""
     max_attempts = settings.pipeline.max_attempts
     jobs = session.exec(
@@ -822,7 +822,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_
 def start_new_tasks(
     session: Session,
     settings: Settings,
-    qm_engine: QMEngine,
+    qm_engine: OrcaParser,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For tasks in ``created`` status: create the initial job, generate
@@ -848,7 +848,7 @@ def start_new_tasks(
             session.commit()
 
 
-def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: QMEngine) -> bool:
+def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
     """Build *task*'s first job and mark it ``pending``; True when it wrote (or claimed)."""
     if not _claim_task(session, task, TaskStatus.created):
         return True  # an archive began since the paused list was read; its UPDATE still opened a write
@@ -1283,7 +1283,7 @@ def _build_job(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: QMEngine | None,
+    qm_engine: OrcaParser | None,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> bool:
     """Build *task*'s job *attempt*; True on success.
@@ -1327,7 +1327,7 @@ def _create_job_for_task(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: QMEngine | None = None,
+    qm_engine: OrcaParser | None = None,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> ComputationJob:
     """Create a :class:`ComputationJob` record for *task* and optionally
@@ -1445,7 +1445,7 @@ class _RenderedJob(NamedTuple):
 
 def render_job_input(
     session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
-    *, job: Optional[ComputationJob] = None, qm_engine: Optional[QMEngine] = None,
+    *, job: Optional[ComputationJob] = None, qm_engine: Optional[OrcaParser] = None,
 ) -> tuple[str, str]:
     """(input.inp, submit.cmd) a fresh job of *task* gets; writes nothing.
 
@@ -1458,7 +1458,7 @@ def render_job_input(
 
 def _render_job(
     session: Session, settings: Settings, task: ComputationTask, state: MoleculeState, multiplicity: int,
-    job: Optional[ComputationJob], qm_engine: Optional[QMEngine],
+    job: Optional[ComputationJob], qm_engine: Optional[OrcaParser],
 ) -> _RenderedJob:
     """*task*'s input and submit script from its header, state metadata and stage config."""
     qm_engine = qm_engine or OrcaParser(settings.orca)
@@ -1554,7 +1554,7 @@ def _generate_job_files(
     job: ComputationJob,
     task: ComputationTask,
     settings: Settings,
-    qm_engine: QMEngine,
+    qm_engine: OrcaParser,
     attempt: int,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> None:

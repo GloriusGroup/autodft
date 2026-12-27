@@ -27,7 +27,7 @@ from autodft.engine.state_machine import (
     update_task_statuses,
 )
 from autodft.engine import circuit_breaker
-from autodft.qm.base import QMEngine
+from autodft.qm.orca.parser import OrcaParser
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class PipelineWorker:
         self,
         settings: Settings,
         scheduler: Scheduler,
-        qm_engine: QMEngine,
+        qm_engine: OrcaParser,
     ) -> None:
         self.settings = settings
         self.scheduler = scheduler

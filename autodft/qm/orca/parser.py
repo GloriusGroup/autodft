@@ -15,7 +15,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from autodft.qm.base import QMEngine, QMResult
+from autodft.qm.base import QMResult
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -242,8 +242,8 @@ def _type_checks(task_type: str) -> tuple[_Check, ...]:
     return (*extra, _nbo_checks) if task_type.startswith("singlepoint") else extra
 
 
-class OrcaParser(QMEngine):
-    """Concrete :class:`QMEngine` implementation for ORCA.
+class OrcaParser:
+    """The ORCA engine: output checks and job rendering.
 
     The parser is stateless between calls -- every public method accepts a
     *job_path* so the same instance can be reused across many jobs.
@@ -257,10 +257,6 @@ class OrcaParser(QMEngine):
     def __init__(self, orca: "OrcaConfig | None" = None) -> None:
         from autodft.config import OrcaConfig
         self.orca = orca if orca is not None else OrcaConfig()
-
-    # ------------------------------------------------------------------
-    # QMEngine interface
-    # ------------------------------------------------------------------
 
     def check_output(
         self, job_path: Path, task_type: str, imag_freq_tolerance: Optional[float] = None,
