@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from autodft import __version__
@@ -153,6 +155,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             body["hint"] = hint
         return JSONResponse(status_code=500, content=body)
 
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     app.include_router(public_router)
     app.include_router(router)
     return app

@@ -570,7 +570,7 @@ class TestKeyRotationEndsSessions:
         client = app_env["client"]
         cookie = self._login(app_env, "owner")
         response = client.post(
-            "/api/admin/users/owner", params={"active": "false"}, headers=app_env["admin"],
+            "/api/admin/users/owner", json={"active": False}, headers=app_env["admin"],
         )
         assert response.status_code == 200
         assert client.get("/api/whoami", headers=cookie).status_code == 401

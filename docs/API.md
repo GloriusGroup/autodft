@@ -106,7 +106,7 @@ confirm the project exists.
 | `GET /api/admin/users` | every account, with projects and molecule counts |
 | `POST /api/admin/users` | create one; the response carries the key, once |
 | `POST /api/admin/users/{username}/rotate-key` | new key, old one and its sessions dead immediately |
-| `POST /api/admin/users/{username}?active=false` | deactivate |
+| `POST /api/admin/users/{username}` `{"active": false}` | deactivate (`true` reactivates) |
 | `POST /api/admin/projects/{name}/reassign` | move a project to another owner |
 
 Reassign takes `{"owner": "<username>"}` and moves the molecules, queued

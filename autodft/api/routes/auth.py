@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -89,10 +90,20 @@ def logout(request: Request):
     return resp
 
 
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+def _static_version() -> str:
+    """The newest static file's mtime: a changed script gets a new URL, so no browser runs a cached one."""
+    return str(max(int(p.stat().st_mtime) for p in _STATIC_DIR.iterdir()))
+
+
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     """Render the single-page HTML dashboard."""
-    return templates.TemplateResponse(request=request, name="dashboard.html")
+    return templates.TemplateResponse(
+        request=request, name="dashboard.html", context={"static_version": _static_version()},
+    )
 
 
 @router.get("/api/whoami")

@@ -67,3 +67,18 @@ def test_molecules_reports_state_counts(env):
 def test_advanced_defaults_reports_the_submit_default_tolerance(env):
     reply = env["client"].get("/api/advanced-defaults", headers=env["owner"]).json()
     assert reply["imag_freq_tolerance"] == 0.0
+
+
+def test_the_dashboard_versions_its_static_files(env):
+    import re
+
+    html = env["client"].get("/", headers=env["owner"]).text
+    versions = set(re.findall(r'/static/[\w.]+\?v=(\w*)"', html))
+    assert len(versions) == 1 and versions.pop().isdigit()
+
+
+def test_a_user_is_deactivated_by_a_json_body(env):
+    client = env["client"]
+    reply = client.post("/api/admin/users/owner", headers=env["admin"], json={"active": False})
+    assert reply.status_code == 200 and reply.json()["active"] is False
+    assert client.post("/api/admin/users/owner", headers=env["admin"], json={"activ": True}).status_code == 422

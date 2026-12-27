@@ -28,7 +28,6 @@ from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
 )
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates" / "dashboard.html"
 
 
 def _output(path, mode):
@@ -385,7 +384,9 @@ def test_cli_refuses_a_tolerance_out_of_range(cli_db, value, empty_config):
 # -- dashboard ---------------------------------------------------------------
 
 def test_the_dashboard_offers_the_tolerance():
-    html = TEMPLATE.read_text()
+    from tests.test_dashboard import dashboard_source
+
+    html = dashboard_source()
     for needle in ('id="imagFreqTolerance"', 'value="0"', 'max="0"', 'min="-300"', 'step="1"',
                    "Imaginary-frequency tolerance (cm⁻¹)",
                    "0 = no imaginary mode; e.g. −10 accepts noise modes down to −10 cm⁻¹",

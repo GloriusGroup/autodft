@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import col, func, select
@@ -275,11 +275,15 @@ def api_rotate_key(username: str, identity: Identity = Depends(current_identity)
     return summary
 
 
+class UpdateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    active: Optional[bool] = None
+
+
 @router.post("/api/admin/users/{username}")
 def api_update_user(
-    username: str,
-    active: Optional[bool] = Query(None),
-    identity: Identity = Depends(current_identity),
+    username: str, body: UpdateUserRequest, identity: Identity = Depends(current_identity),
 ):
     """Deactivate or reactivate an account.
 
@@ -295,13 +299,13 @@ def api_update_user(
             return JSONResponse(
                 status_code=404, content={"detail": f"No user named {username!r}."},
             )
-        if user.username == accounts.ADMIN_USERNAME and active is False:
+        if user.username == accounts.ADMIN_USERNAME and body.active is False:
             return JSONResponse(
                 status_code=400,
                 content={"detail": "The admin account cannot be deactivated."},
             )
-        if active is not None:
-            user.active = active
+        if body.active is not None:
+            user.active = body.active
             session.add(user)
             session.commit()
             session.refresh(user)
