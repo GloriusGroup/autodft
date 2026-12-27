@@ -11,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from autodft import accounts
 from autodft.api.auth import COOKIE_NAME, issue_token
 from autodft.api.identity import Identity, current_identity
-from autodft.api.routes.common import get_active_settings, templates
+from autodft.api.routes.common import templates
+from autodft.config import get_active_settings
 from autodft.db import get_session
 
 router = APIRouter()

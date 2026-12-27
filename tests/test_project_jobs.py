@@ -24,9 +24,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autodft import accounts
-from autodft.api import project_jobs, routes
+from autodft.api import project_jobs
 from autodft.api.app import create_app
-from autodft.config import Settings
+from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.models import (
     ComputationHeader,
@@ -56,7 +56,7 @@ def env(tmp_path):
     settings.storage.data_path = str(tmp_path)
     reset_engine()
     init_db(settings)
-    routes.set_active_settings(settings)
+    set_active_settings(settings)
     with get_session(settings) as session:
         owner, key = accounts.create_user(session, "owner")
         accounts.get_or_create_project(session, owner, "screening")
@@ -142,6 +142,30 @@ class TestLifecycle:
         # A failed job releases the project: nothing is left running.
         with get_session() as session:
             assert project_jobs.active_job(session, PROJECT) is None
+
+
+    def test_a_job_hands_its_settings_to_the_readers(self, env, monkeypatch):
+        """Every reader gets the job's settings, not the process registry."""
+        from autodft.analysis import spectroscopy, state_analysis
+        from autodft.extraction import extractor
+
+        seen = []
+        set_active_settings(None)
+        monkeypatch.setattr(state_analysis, "analyze_project", lambda name, settings=None: seen.append(settings) or {})
+        monkeypatch.setattr(state_analysis, "build_xlsx_bytes", lambda payload: b"")
+        monkeypatch.setattr(spectroscopy, "full_payload", lambda name, settings=None: seen.append(settings) or {})
+        monkeypatch.setattr(extractor, "write_photophysics", lambda *a, **k: (Path("x"), Path("y")))
+        monkeypatch.setattr(spectroscopy, "pending_nmr_references",
+                            lambda name, settings=None: seen.append(settings) or ["TMS"])
+        monkeypatch.setattr(extractor.PipelineExtractor, "export_summary_csv",
+                            lambda self, target, all_conformers=False: seen.append(self.settings))
+        settings = env["settings"]
+        project_jobs._execute(ProjectJobKind.export_csv, PROJECT, {}, settings)
+        project_jobs._execute(ProjectJobKind.export_xlsx, PROJECT, {}, settings)
+        project_jobs._execute(ProjectJobKind.export_photophysics, PROJECT, {}, settings)
+        with pytest.raises(ValueError, match="TMS"):
+            project_jobs._execute(ProjectJobKind.archive, PROJECT, {}, settings)
+        assert seen == [settings] * 4
 
 
 # ----------------------------------------------------------------------
@@ -794,7 +818,7 @@ class TestPendingNmrReferences:
 
         threads = []
 
-        def waiting(name):
+        def waiting(name, settings=None):
             threads.append(threading.current_thread().name)
             return ["TMS"]
 

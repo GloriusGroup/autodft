@@ -13,8 +13,8 @@ import pytest
 from sqlmodel import select
 
 from autodft import categories
-from autodft.api import admin_ops, project_jobs, routes
-from autodft.config import Settings
+from autodft.api import admin_ops, project_jobs
+from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.extraction import results
 from autodft.extraction.extractor import PipelineExtractor
@@ -36,10 +36,10 @@ def db(tmp_path):
     settings.storage.data_path = str(tmp_path)
     reset_engine()
     init_db(settings)
-    routes.set_active_settings(settings)
+    set_active_settings(settings)
     yield settings
     project_jobs.join_all(timeout=10)
-    routes.set_active_settings(None)
+    set_active_settings(None)
     reset_engine()
 
 

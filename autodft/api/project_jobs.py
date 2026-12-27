@@ -398,7 +398,7 @@ def _execute(
     out_root = safe_subdirectory(settings.export_data_path, qualified_name)
     out_root.mkdir(parents=True, exist_ok=True)
     stem = project_file_stem(qualified_name)
-    extractor = PipelineExtractor(qualified_name)
+    extractor = PipelineExtractor(qualified_name, settings)
     all_conformers = bool(params.get("all_conformers", False))
     keep_gbw = bool(params.get("keep_gbw", False))
 
@@ -423,7 +423,7 @@ def _execute(
         from autodft.analysis.state_analysis import analyze_project, build_xlsx_bytes
 
         target = out_root / f"{stem}_state_analysis.xlsx"
-        payload = analyze_project(qualified_name)
+        payload = analyze_project(qualified_name, settings=settings)
         target.write_bytes(build_xlsx_bytes(payload))
         return {"format": "xlsx", "path": str(target), "downloadable": True}
 
@@ -432,7 +432,7 @@ def _execute(
         from autodft.extraction.extractor import write_photophysics
 
         target, data = write_photophysics(qualified_name, out_root, stem,
-                                          payload=spectroscopy.full_payload(qualified_name))
+                                          payload=spectroscopy.full_payload(qualified_name, settings))
         return {"format": "photophysics", "path": str(target), "json_path": str(data), "downloadable": True}
 
     if kind == ProjectJobKind.export_reactivity:
@@ -447,7 +447,7 @@ def _execute(
         from autodft.analysis import spectroscopy
 
         # Frozen NMR shifts are final; their reference must be in first.
-        waiting = spectroscopy.pending_nmr_references(qualified_name)
+        waiting = spectroscopy.pending_nmr_references(qualified_name, settings)
         if waiting:
             raise ValueError(
                 f"Project {qualified_name!r} has NMR molecules still waiting for their reference "

@@ -287,7 +287,7 @@ def _archive_csv(project_name: str, settings) -> Optional[Path]:
     from autodft.paths import project_file_stem, safe_subdirectory
 
     if settings is None:
-        from autodft.api.routes import get_active_settings
+        from autodft.config import get_active_settings
 
         settings = get_active_settings()
     try:

@@ -5,9 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from autodft.api.routes import admin, auth, headers, monitor, projects, submit
-from autodft.api.routes.common import get_active_settings, set_active_settings
 
-__all__ = ["get_active_settings", "public_router", "router", "set_active_settings"]
+__all__ = ["public_router", "router"]
 
 public_router = auth.public_router
 router = APIRouter()

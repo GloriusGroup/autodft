@@ -349,7 +349,7 @@ def frozen_dir(project_name: str, settings) -> Path:
 def _frozen_root(project_name: str, settings=None) -> Optional[Path]:
     """*project_name*'s frozen directory under *settings* (default: the active ones), or None when there isn't one."""
     if settings is None:
-        from autodft.api.routes import get_active_settings
+        from autodft.config import get_active_settings
 
         settings = get_active_settings()
     try:

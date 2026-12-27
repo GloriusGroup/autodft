@@ -1,4 +1,4 @@
-"""Shared pieces of the route modules: the active settings, templates and project helpers."""
+"""Shared pieces of the route modules: templates and project helpers."""
 
 from __future__ import annotations
 
@@ -10,29 +10,12 @@ from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import select
 
-from autodft import accounts, config, paths
+from autodft import accounts, paths
 from autodft.api.identity import Identity, current_identity, resolve_project
 from autodft.db import get_session
 from autodft.models import Molecule
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
-
-# Set by autodft.api.app.create_app(), so handlers need not re-load a TOML.
-_active_settings = None
-
-
-def set_active_settings(settings) -> None:
-    global _active_settings
-    _active_settings = settings
-
-
-def get_active_settings():
-    """Return the settings registered by create_app(), or load defaults."""
-    global _active_settings
-    if _active_settings is None:
-        _active_settings = config.load_settings()
-    return _active_settings
-
 
 def project_param(name: str, identity: Identity = Depends(current_identity)) -> str:
     """The ``{name}`` path parameter, validated and resolved to a project the caller may use.

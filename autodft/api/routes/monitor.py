@@ -18,7 +18,7 @@ from autodft.api.identity import (
     scope_tasks,
     visible_entrypoints,
 )
-from autodft.api.routes.common import get_active_settings
+from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, submission_hold
 from autodft.extraction import results as stored

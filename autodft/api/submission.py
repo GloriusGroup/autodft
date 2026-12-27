@@ -12,7 +12,7 @@ from sqlmodel import select
 from autodft import accounts, categories, paths
 from autodft.api import project_jobs
 from autodft.api.identity import Identity
-from autodft.api.routes.common import get_active_settings
+from autodft.config import get_active_settings
 from autodft.engine import entrypoint_processor, nmr_references
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings

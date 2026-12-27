@@ -13,8 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from autodft import __version__
-from autodft.api.routes import public_router, router, set_active_settings
-from autodft.config import Settings
+from autodft.api.routes import public_router, router
+from autodft.config import Settings, get_active_settings, set_active_settings
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     Args:
         settings: The Settings used by the running controller. When
                   provided, route handlers reach it through
-                  ``autodft.api.routes.get_active_settings()`` so that
+                  ``autodft.config.get_active_settings()`` so that
                   ``[storage].data_path`` and friends are honoured even
                   when env vars / a CLI ``--config`` aren't in scope.
     """
@@ -85,7 +85,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         # Resolve settings lazily so test setups that call create_app()
         # without a settings argument still work.
         from autodft.api.identity import has_key, resolve_identity
-        from autodft.api.routes import get_active_settings
         from autodft.db import get_session
 
         settings = get_active_settings()

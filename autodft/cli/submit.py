@@ -15,7 +15,6 @@ from rich.console import Console
 from rich.markup import escape
 
 from autodft import accounts
-from autodft.api.routes.common import set_active_settings
 from autodft.api.submission import (
     SubmissionRefused,
     SubmitRequest,
@@ -29,6 +28,7 @@ from autodft.api.submission import (
     target_project,
 )
 from autodft.cli.options import cli_settings, required_config_option
+from autodft.config import set_active_settings
 from autodft.db import get_session, init_db
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
 

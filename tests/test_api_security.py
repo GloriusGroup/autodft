@@ -59,12 +59,12 @@ class TestDestructiveRoutesRejectTraversal:
 
     @pytest.fixture()
     def wired(self, tmp_path, monkeypatch):
-        from autodft.api import routes
+        from autodft import config as autodft_config
 
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         settings.ensure_directories()
-        routes.set_active_settings(settings)
+        autodft_config.set_active_settings(settings)
         # A canary exactly where `..` would land.
         (tmp_path / "CANARY").write_text("must survive")
         return settings, tmp_path

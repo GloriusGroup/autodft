@@ -329,7 +329,7 @@ class TestPhotophysicsEndpoint:
 
         seen = {}
         monkeypatch.setattr(spectroscopy, "analyze_spectra",
-                            lambda name, molecule_id=None: seen.update(
+                            lambda name, molecule_id=None, settings=None: seen.update(
                                 name=name, molecule_id=molecule_id) or {"molecules": []})
         client, key = api
         r = client.get("/api/projects/nho:p/photophysics?molecule_id=7", headers=key)

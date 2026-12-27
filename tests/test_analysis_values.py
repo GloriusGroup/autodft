@@ -11,8 +11,7 @@ from openpyxl import load_workbook
 
 from autodft.analysis import methods, solvation, spectroscopy, state_analysis, units
 from autodft.analysis.state_analysis import StatePick, _compute_derived, kabsch_rmsd
-from autodft.api import routes
-from autodft.config import Settings
+from autodft.config import Settings, set_active_settings
 from autodft.db import get_session
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import Molecule, MoleculeState
@@ -134,7 +133,7 @@ def test_an_archived_project_is_read_under_the_settings_given(db, tmp_path):
     PipelineExtractor(PROJECT, db).archive_project(db.export_data_path, db.comp_data_path)
     elsewhere = Settings()
     elsewhere.storage.data_path = str(tmp_path / "elsewhere")
-    routes.set_active_settings(elsewhere)
+    set_active_settings(elsewhere)
     payload = state_analysis.analyze_project(PROJECT, use_cache=False, settings=db)
     assert payload["archived"] and payload["archive_source"].startswith(str(db.export_data_path))
     assert state_analysis.analyze_project(PROJECT, use_cache=False)["archive_source"] is None

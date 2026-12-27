@@ -11,7 +11,7 @@ from sqlmodel import case, col, func, select
 
 from autodft import categories
 from autodft.api.identity import Identity, current_identity
-from autodft.api.routes.common import ProjectName, get_active_settings
+from autodft.api.routes.common import ProjectName
 from autodft.api.submission import (
     MAX_SMILES_LEN,
     TOO_LONG,
@@ -31,6 +31,7 @@ from autodft.api.submission import (
     submission_advanced,
     target_project,
 )
+from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
 from autodft.extraction.results import imaginary_cutoff
