@@ -252,16 +252,30 @@ def with_nbo(header: str, keywords: str) -> str:
 
 
 def with_stability(header: str) -> str:
-    """*header* with SCF stability analysis, merged into its ``%scf`` block if it has one."""
+    """*header* with SCF stability analysis, last in its last ``%scf`` block if it has one.
+
+    Last: ORCA 7 aborts on a ``Convergence`` that directly follows ``STABPerform true``.
+    """
     masked = re.sub(r"#[^\n]*", lambda m: " " * len(m.group(0)), header)
     if re.search(r"\bSTABPerform\b", masked, re.IGNORECASE):
         raise HeaderConflict("The header already sets STABPerform; this job adds its own.")
-    match = re.search(r"%scf\b", masked, re.IGNORECASE)
-    if match is None:
+    found = _block_lines(header, "scf")
+    if not found:
         return append_block(header, STABILITY_BLOCK)
-    # Right after "%scf": a subblock's own "end" (Shift ... end) cannot capture it.
-    rest = header[match.end():].lstrip(" \t")
-    return header[:match.end()] + "\n  STABPerform true" + ("" if rest.startswith("\n") else "\n  ") + rest
+    lines = header.splitlines(keepends=True)
+    last = found[-1][-1][0]
+    code, hash_, comment = lines[last].partition("#")
+    words = code.split()
+    if len(found[-1]) == 1:
+        # One-line block: "%scf MaxIter 100 end".
+        at = code.lower().rindex("end")
+        lines[last] = code[:at] + "STABPerform true " + code[at:] + hash_ + comment
+    elif words and words[0].lower() == "end":
+        lines.insert(last, "  STABPerform true\n")
+    else:
+        # An unclosed block ends the header.
+        lines[last] = lines[last].rstrip("\n") + "\n  STABPerform true\n"
+    return "".join(lines)
 
 
 def with_reactivity(header: str, task_type: str, multiplicity: int, nbo_keywords: str) -> str:
