@@ -7,17 +7,18 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from sqlmodel import col, func, select
 
-from autodft.cli.options import cli_settings, config_option
+from autodft.cli.options import cli_settings, config_option, project_option, require_known_project
 from autodft.db import get_session
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
-from autodft.models.enums import TaskStatus, TaskType
+from autodft.models.enums import SLURM_STATUS_GROUPS, TaskStatus, TaskType
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -25,9 +26,30 @@ console = Console()
 app = typer.Typer(name="status", help="Query pipeline status.")
 
 
+_TASK_STYLES = {
+    TaskStatus.created: "dim",
+    TaskStatus.pending: "cyan",
+    TaskStatus.successful: "green",
+    TaskStatus.failed: "red",
+}
+_SLURM_STYLES = {
+    "RUNNING": "cyan",
+    "PENDING": "yellow",
+    "COMPLETED": "green",
+    "FAILED": "red",
+    "TIMEOUT": "red",
+    "CANCELLED": "red",
+}
+
+
 def _session(config: Optional[str]):
     """A session on the database of *config* (None: the repo's config)."""
     return get_session(cli_settings(config))
+
+
+def _styled(value: str, style: str) -> str:
+    """*value* escaped for Rich markup, wrapped in *style* when there is one."""
+    return f"[{style}]{escape(value)}[/{style}]" if style else escape(value)
 
 
 @app.command()
@@ -44,12 +66,12 @@ def overview(
         ).one()
         n_running_jobs = session.exec(
             select(func.count(ComputationJob.id)).where(
-                ComputationJob.slurm_status == "RUNNING"
+                col(ComputationJob.slurm_status).in_(SLURM_STATUS_GROUPS["running"])
             )
         ).one()
         n_pending_jobs = session.exec(
             select(func.count(ComputationJob.id)).where(
-                ComputationJob.slurm_status == "PENDING"
+                col(ComputationJob.slurm_status).in_(SLURM_STATUS_GROUPS["pending"])
             )
         ).one()
         n_failed_tasks = session.exec(
@@ -79,12 +101,13 @@ def overview(
 
 @app.command()
 def molecules(
-    project: Optional[str] = typer.Option(None, "--project", help="Filter by project name"),
+    project: Optional[str] = project_option(),
     limit: int = typer.Option(20, "--limit", help="Maximum number of rows to show"),
     config: Optional[str] = config_option(),
 ) -> None:
     """List molecules in the database."""
     with _session(config) as session:
+        require_known_project(project)
         stmt = select(Molecule).order_by(col(Molecule.created_at).desc()).limit(limit)
         if project:
             stmt = stmt.where(Molecule.project_name == project)
@@ -103,8 +126,8 @@ def molecules(
     for mol in results:
         table.add_row(
             str(mol.id),
-            mol.smiles,
-            mol.project_name,
+            escape(mol.smiles),
+            escape(mol.project_name),
             mol.created_at.strftime("%Y-%m-%d %H:%M") if mol.created_at else "",
         )
 
@@ -158,17 +181,10 @@ def tasks(
     table.add_column("Updated")
 
     for task in results:
-        status_style = {
-            TaskStatus.created: "dim",
-            TaskStatus.pending: "cyan",
-            TaskStatus.successful: "green",
-            TaskStatus.failed: "red",
-        }.get(task.status, "")
-
         table.add_row(
             str(task.id),
             task.task_type.value,
-            f"[{status_style}]{task.status.value}[/{status_style}]",
+            _styled(task.status.value, _TASK_STYLES.get(task.status, "")),
             str(task.state_id),
             task.updated_at.strftime("%Y-%m-%d %H:%M") if task.updated_at else "",
         )
@@ -207,15 +223,6 @@ def jobs(
     table.add_column("Fail Reason")
 
     for job in results:
-        slurm_style = {
-            "RUNNING": "cyan",
-            "PENDING": "yellow",
-            "COMPLETED": "green",
-            "FAILED": "red",
-            "TIMEOUT": "red",
-            "CANCELLED": "red",
-        }.get(job.slurm_status or "", "")
-
         success_str = ""
         if job.success is True:
             success_str = "[green]yes[/green]"
@@ -227,9 +234,9 @@ def jobs(
             str(job.task_id),
             str(job.attempt),
             str(job.slurm_jobid) if job.slurm_jobid else "-",
-            f"[{slurm_style}]{job.slurm_status or '-'}[/{slurm_style}]",
+            _styled(job.slurm_status or "-", _SLURM_STYLES.get(job.slurm_status or "", "")),
             success_str,
-            (job.fail_reason or "-")[:40],
+            escape((job.fail_reason or "-")[:40]),
         )
 
     console.print(table)
@@ -248,8 +255,8 @@ def molecule(
             raise typer.Exit(code=1)
 
         console.print(f"\n[bold]Molecule #{mol.id}[/bold]")
-        console.print(f"  SMILES:   {mol.smiles}")
-        console.print(f"  Project:  {mol.project_name}")
+        console.print(f"  SMILES:   {escape(mol.smiles)}")
+        console.print(f"  Project:  {escape(mol.project_name)}")
         console.print(f"  Created:  {mol.created_at}")
 
         # States
@@ -266,7 +273,7 @@ def molecule(
 
             for st in states:
                 state_table.add_row(
-                    str(st.id), st.description, str(st.multiplicity), str(st.charge)
+                    str(st.id), escape(st.description), str(st.multiplicity), str(st.charge)
                 )
             console.print(state_table)
 
@@ -284,16 +291,10 @@ def molecule(
                 task_table.add_column("State ID", justify="right")
 
                 for task in task_results:
-                    status_style = {
-                        TaskStatus.created: "dim",
-                        TaskStatus.pending: "cyan",
-                        TaskStatus.successful: "green",
-                        TaskStatus.failed: "red",
-                    }.get(task.status, "")
                     task_table.add_row(
                         str(task.id),
                         task.task_type.value,
-                        f"[{status_style}]{task.status.value}[/{status_style}]",
+                        _styled(task.status.value, _TASK_STYLES.get(task.status, "")),
                         str(task.state_id),
                     )
                 console.print(task_table)
@@ -306,11 +307,12 @@ def queue(
     limit: int = typer.Option(20, "--limit", help="Maximum number of rows to show"),
     config: Optional[str] = config_option(),
 ) -> None:
-    """Show the entrypoint queue."""
+    """Show the waiting entrypoints, most urgent first."""
     with _session(config) as session:
         stmt = (
             select(CalculationEntrypoint)
-            .order_by(col(CalculationEntrypoint.priority), col(CalculationEntrypoint.time_created))
+            .where(col(CalculationEntrypoint.time_started).is_(None))
+            .order_by(col(CalculationEntrypoint.priority).desc(), col(CalculationEntrypoint.time_created))
             .limit(limit)
         )
         results = session.exec(stmt).all()
@@ -324,18 +326,13 @@ def queue(
     table.add_column("SMILES")
     table.add_column("Priority", justify="right")
     table.add_column("Created")
-    table.add_column("Started")
 
     for entry in results:
-        started_str = (
-            entry.time_started.strftime("%Y-%m-%d %H:%M") if entry.time_started else "[dim]waiting[/dim]"
-        )
         table.add_row(
             str(entry.id),
-            entry.smiles[:40] + ("..." if len(entry.smiles) > 40 else ""),
+            escape(entry.smiles[:40] + ("..." if len(entry.smiles) > 40 else "")),
             str(entry.priority),
             entry.time_created.strftime("%Y-%m-%d %H:%M") if entry.time_created else "",
-            started_str,
         )
 
     console.print(table)

@@ -37,3 +37,27 @@ def cli_settings(config: Optional[str]):
         )
         raise typer.Exit(code=1)
     return settings
+
+
+def project_option(required: bool = False):
+    """--project, named as owner/project."""
+    return typer.Option(
+        ... if required else None, "--project",
+        help="Project as owner/project, e.g. admin/phenols",
+    )
+
+
+def require_known_project(project: Optional[str]) -> None:
+    """Exit 1 on a bare --project (no owner/) that names no project: it would silently match nothing."""
+    if project is None or "/" in project:
+        return
+    from sqlmodel import select
+
+    from autodft.db import get_session
+    from autodft.models.molecule import Molecule
+
+    with get_session() as session:
+        known = session.exec(select(Molecule.id).where(Molecule.project_name == project).limit(1)).first()
+    if known is None:
+        console.print(f"[red]No project {project!r}.[/red] Name it as owner/project, e.g. admin/{project}.")
+        raise typer.Exit(code=1)

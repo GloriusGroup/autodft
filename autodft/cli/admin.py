@@ -11,7 +11,9 @@ import typer
 from rich.console import Console
 from sqlmodel import col, select
 
-from autodft.cli.options import cli_settings, config_option, required_config_option
+from autodft.cli.options import (
+    cli_settings, config_option, project_option, require_known_project, required_config_option,
+)
 from autodft.db import get_engine, get_session, init_db
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.enums import TaskStatus
@@ -180,7 +182,7 @@ def reset_task(
 
 @app.command("requeue-failed")
 def requeue_failed(
-    project: Optional[str] = typer.Option(None, "--project", help="Filter by project name"),
+    project: Optional[str] = project_option(),
     config: str = required_config_option(),
 ) -> None:
     """Requeue all failed tasks back to 'created' status, except those with a job in SLURM
@@ -188,6 +190,7 @@ def requeue_failed(
     from autodft.api.admin_ops import begin_write, rerun_blocker, unsettled_jobs
 
     with get_session(cli_settings(config)) as session:
+        require_known_project(project)
         begin_write(session)
         stmt = select(ComputationTask).where(ComputationTask.status == TaskStatus.failed)
 
@@ -235,7 +238,7 @@ def requeue_failed(
 
 @app.command("backfill-results")
 def backfill_results(
-    project: Optional[str] = typer.Option(None, "--project", help="Filter by project name"),
+    project: Optional[str] = project_option(),
     config: str = required_config_option(),
 ) -> None:
     """Store parsed results for successful jobs that have none, or an older parser's.
@@ -248,6 +251,7 @@ def backfill_results(
     from autodft.extraction import results
 
     init_db(cli_settings(config))
+    require_known_project(project)
 
     def _report(counts: dict) -> None:
         console.print(
@@ -294,10 +298,11 @@ def cleanup(
 
 
 def _refuse_while_a_job_runs(project: str) -> None:
-    """Exit 1 while *project* has an archive or export job running; both write its export tree."""
+    """Exit 1 on an unknown bare name, or while *project* has an archive or export job running."""
     from autodft.api.project_jobs import JobInProgress, assert_no_active_job
 
     with get_session() as session:
+        require_known_project(project)
         try:
             assert_no_active_job(session, project)
         except JobInProgress as exc:
@@ -307,7 +312,7 @@ def _refuse_while_a_job_runs(project: str) -> None:
 
 @app.command()
 def export(
-    project: str = typer.Option(..., "--project", help="Project name to export"),
+    project: str = project_option(required=True),
     format: str = typer.Option("csv", "--format", help="Export format: csv or json"),
     output: Optional[Path] = typer.Option(
         None, "--output", "-o",
@@ -320,26 +325,13 @@ def export(
     from autodft.api.routes import set_active_settings
     from autodft.extraction.extractor import PipelineExtractor
 
+    if format not in ("csv", "json"):
+        console.print(f"[red]Unknown format:[/red] {format}. Use 'csv' or 'json'.")
+        raise typer.Exit(code=1)
     settings = cli_settings(config)
     settings.ensure_directories()
     get_engine(settings)  # bind the session to --config before the first query
     set_active_settings(settings)  # frozen payloads are looked up under its export root
-
-    if output is None:
-        # The project directory, then the *bare* name as the filename.
-        # `export_data / f"{project}.csv"` on a namespaced project wrote to
-        # export_data/admin/screening.csv, whose parent may not exist.
-        from autodft.paths import project_file_stem, safe_subdirectory
-
-        out_dir = safe_subdirectory(settings.export_data_path, project)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output = out_dir / f"{project_file_stem(project)}.{format}"
-
-    extractor = PipelineExtractor(project)
-
-    if format not in ("csv", "json"):
-        console.print(f"[red]Unknown format:[/red] {format}. Use 'csv' or 'json'.")
-        raise typer.Exit(code=1)
     _refuse_while_a_job_runs(project)
 
     # The archive's kept CSV/JSON is the only copy; a re-export must not replace it.
@@ -350,6 +342,16 @@ def export(
     if archived is not None:
         console.print(f"[red]Project {project!r} is archived:[/red] its source files are gone, nothing to re-export.")
         raise typer.Exit(code=1)
+
+    if output is None:
+        # <export>/<owner>/<project>/<project>.<format>: the bare name as the file stem.
+        from autodft.paths import project_file_stem, safe_subdirectory
+
+        out_dir = safe_subdirectory(settings.export_data_path, project)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        output = out_dir / f"{project_file_stem(project)}.{format}"
+
+    extractor = PipelineExtractor(project)
 
     write = extractor.export_summary_csv if format == "csv" else extractor.export_summary_json
     if not write(output, all_conformers=all_conformers):
@@ -363,7 +365,7 @@ def export(
 
 @app.command("export-files")
 def export_files(
-    project: str = typer.Option(..., "--project", help="Project name"),
+    project: str = project_option(required=True),
     output_dir: Optional[Path] = typer.Option(
         None, "--output-dir", "-o",
         help="Export root; the tree goes into <root>/<owner>/<project>/ (default: <export_data>)",
@@ -399,7 +401,7 @@ def export_files(
 
 @app.command("progress")
 def progress(
-    project: str = typer.Option(..., "--project", help="Project name"),
+    project: str = project_option(required=True),
     config: Optional[str] = config_option(),
 ) -> None:
     """Show submission progress and success rate for a project."""
@@ -407,6 +409,7 @@ def progress(
     from rich.table import Table
 
     get_engine(cli_settings(config))  # bind the session to --config before the first query
+    require_known_project(project)
     extractor = PipelineExtractor(project)
 
     prog = extractor.get_submission_progress()
