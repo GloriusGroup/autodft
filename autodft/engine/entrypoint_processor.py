@@ -146,7 +146,7 @@ def _process_entrypoint_body(
         metadata = _with_s0_settings(metadata, s0)
 
     _create_states(
-        session, molecule, smiles, charge, multiplicity, metadata, header_ids,
+        session, molecule, charge, multiplicity, metadata, header_ids,
         settings.comp_data_path, initial_xyz, added,
     )
     if s0 is not None:
@@ -237,14 +237,14 @@ def _checked_request(
 
 
 def _create_states(
-    session: Session, molecule: Molecule, smiles: str, charge: int, multiplicity: int,
+    session: Session, molecule: Molecule, charge: int, multiplicity: int,
     metadata: dict, header_ids: dict, base_path: Path, initial_xyz: str, added: set[str],
 ) -> None:
     """S0, the ESD states and the requested T1 / ox / red, each with its first task unless deferred."""
     # verticals_lowest_s0: S0's verticals run on S0* alone (engine.s0_seed).
     lowest = {s0_seed.VERTICALS_LOWEST_S0: True} if metadata.get(s0_seed.VERTICALS_LOWEST_S0) else None
     _create_state(
-        session, molecule, smiles, "S0", multiplicity, charge,
+        session, molecule, "S0", multiplicity, charge,
         metadata, header_ids, base_path, initial_xyz, extra_metadata=lowest,
     )
 
@@ -253,7 +253,7 @@ def _create_states(
     if categories.ESD in added:
         esd = categories.esd_settings(metadata)
         _create_state(
-            session, molecule, smiles, "S1", 1, charge,
+            session, molecule, "S1", 1, charge,
             metadata, header_ids, base_path, initial_xyz,
             defer=True, extra_metadata={**ESD_S1_METADATA, **esd},
         )
@@ -262,7 +262,7 @@ def _create_states(
         else:
             t1_description, t1_metadata = "T1", {}
         _create_state(
-            session, molecule, smiles, t1_description, multiplicity + 2, charge,
+            session, molecule, t1_description, multiplicity + 2, charge,
             metadata, header_ids, base_path, initial_xyz,
             defer=True, extra_metadata={**ESD_T1_METADATA, **t1_metadata, **esd},
         )
@@ -272,22 +272,22 @@ def _create_states(
         if metadata.get(s0_seed.SEED_FROM_S0) else {}
     if metadata.get("request_T1", False):
         _create_state(
-            session, molecule, smiles, "T1", multiplicity + 2, charge,
+            session, molecule, "T1", multiplicity + 2, charge,
             metadata, header_ids, base_path, initial_xyz, **seeded,
         )
     for description, delta in (("ox", 1), ("red", -1)):
         if metadata.get(f"request_{description}", False):
             new_charge = charge + delta
             _create_state(
-                session, molecule, smiles, description,
+                session, molecule, description,
                 calculate_altered_multiplicity(multiplicity, charge, new_charge), new_charge,
                 metadata, header_ids, base_path, initial_xyz, **seeded,
             )
 
 
-def _state(session: Session, molecule: Molecule, description: str, header_ids: dict) -> Optional[MoleculeState]:
-    """*molecule*'s *description* state with these headers, if it exists."""
-    return session.exec(
+def _states(session: Session, molecule: Molecule, description: str, header_ids: dict) -> list[MoleculeState]:
+    """*molecule*'s *description* states with these headers."""
+    return list(session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
             MoleculeState.description == description,
@@ -295,7 +295,13 @@ def _state(session: Session, molecule: Molecule, description: str, header_ids: d
             MoleculeState.optimization_header_id == header_ids["optimization"],
             MoleculeState.singlepoint_header_id == header_ids["singlepoint"],
         )
-    ).first()
+    ).all())
+
+
+def _state(session: Session, molecule: Molecule, description: str, header_ids: dict) -> Optional[MoleculeState]:
+    """*molecule*'s *description* state with these headers, if it exists."""
+    found = _states(session, molecule, description, header_ids)
+    return found[0] if found else None
 
 
 def _regular_t1(session: Session, molecule: Molecule, header_ids: dict) -> bool:
@@ -781,7 +787,6 @@ def _get_or_create_header(
 def _create_state(
     session: Session,
     molecule: Molecule,
-    smiles: str,
     description: str,
     multiplicity: int,
     charge: int,
@@ -797,19 +802,7 @@ def _create_state(
     Skips creation if a state with the same molecule_id, description, and
     header IDs already exists.
     """
-    cs_hid = header_ids.get("confsearch")
-    opt_hid = header_ids.get("optimization")
-    sp_hid = header_ids.get("singlepoint")
-
-    existing = session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == molecule.id,
-            MoleculeState.description == description,
-            MoleculeState.confsearch_header_id == cs_hid,
-            MoleculeState.optimization_header_id == opt_hid,
-            MoleculeState.singlepoint_header_id == sp_hid,
-        )
-    ).all()
+    existing = _states(session, molecule, description, header_ids)
     if nmr_references.is_reference_project(metadata.get("project_name", "")):
         # A reference at the same headers but another NMR method or Advanced method settings is its own state.
         key = (categories.options(metadata).get("nmr_method"), advanced.stored_method_settings(metadata))
@@ -827,9 +820,9 @@ def _create_state(
         multiplicity=multiplicity,
         charge=charge,
         metadata_json=json.dumps(_new_state_metadata(description, metadata, extra_metadata)),
-        confsearch_header_id=cs_hid,
-        optimization_header_id=opt_hid,
-        singlepoint_header_id=sp_hid,
+        confsearch_header_id=header_ids["confsearch"],
+        optimization_header_id=header_ids["optimization"],
+        singlepoint_header_id=header_ids["singlepoint"],
     )
     session.add(state)
     session.flush()
