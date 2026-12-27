@@ -30,7 +30,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -140,29 +140,6 @@ class StatePick:
     sp_mecn: bool = False                # singlepoint ran in MeCN
 
 
-@dataclass
-class ModeAnalysis:
-    """Energies in Hartree (the frontend converts); redox potentials in V."""
-    mode: str
-    picks: dict[str, StatePick]
-    # Triplet: adiabatic gap + forward / backward inner reorganisation.
-    triplet_dE_adiabatic_h: Optional[float] = None
-    triplet_lambda_fwd_h: Optional[float] = None
-    triplet_lambda_bwd_h: Optional[float] = None
-    # Oxidation: ox_dG = G(ox) − G(S0), E vs SCE, forward / backward λ.
-    ox_dG_h: Optional[float] = None
-    ox_E_vs_sce_v: Optional[float] = None
-    ox_lambda_fwd_h: Optional[float] = None
-    ox_lambda_bwd_h: Optional[float] = None
-    ox_note: Optional[str] = None  # why E vs SCE is missing
-    # Reduction: red_dG = G(S0) − G(red), the negative of ΔG(S0 + e⁻ → red).
-    red_dG_h: Optional[float] = None
-    red_E_vs_sce_v: Optional[float] = None
-    red_lambda_fwd_h: Optional[float] = None
-    red_lambda_bwd_h: Optional[float] = None
-    red_note: Optional[str] = None
-
-
 def _sce(pair: tuple[StatePick, StatePick], project_mecn: bool) -> tuple[bool, Optional[str]]:
     """Whether ΔG over *pair* gets E vs SCE, else why not; no note for an all-gas pair in an all-gas project."""
     missing = [f"{p.state} {stage}" for p in pair
@@ -176,9 +153,8 @@ def _sce(pair: tuple[StatePick, StatePick], project_mecn: bool) -> tuple[bool, O
     return False, f"{why}{listed} {'is' if len(missing) == 1 else 'are'} not in MeCN"
 
 
-def _compute_derived(picks: dict[str, StatePick], project_mecn: bool) -> ModeAnalysis:
-    """Compute every derived quantity in Hartree (energies) and V
-    (redox potentials).
+def _compute_derived(picks: dict[str, StatePick], project_mecn: bool, mode: str) -> dict:
+    """One mode's picks and derived quantities: energies in Hartree (the frontend converts), potentials in V.
 
     Reorganisation convention — for an electron transfer R → P:
         λ_fwd = E_P(R_geom) − E_P(P_geom)       (cost on the PRODUCT surface)
@@ -186,54 +162,62 @@ def _compute_derived(picks: dict[str, StatePick], project_mecn: bool) -> ModeAna
     The total Marcus reorg is (λ_fwd + λ_bwd) / 2 in the harmonic limit;
     here we surface both halves separately so asymmetries are visible.
     """
-    ana = ModeAnalysis(mode="", picks=picks)
     s0 = picks.get("S0")
     t1 = picks.get("T1")
     ox = picks.get("ox")
     red = picks.get("red")
+    triplet: dict = {"dE_adiabatic_h": None, "lambda_fwd_h": None, "lambda_bwd_h": None}
+    # A "note" says why E vs SCE is withheld.
+    oxidation: dict = {"dG_h": None, "E_vs_sce_v": None, "lambda_fwd_h": None, "lambda_bwd_h": None}
+    reduction: dict = dict(oxidation)
 
     # ── Triplet ───────────────────────────────────────────────────────
     if s0 and t1 and s0.e_combined is not None and t1.e_combined is not None:
-        ana.triplet_dE_adiabatic_h = t1.e_combined - s0.e_combined
+        triplet["dE_adiabatic_h"] = t1.e_combined - s0.e_combined
 
     # λ_T1_fwd: on T1 surface = E_vert_spin_change(S0) − E_sp(T1)
     if s0 and t1 and s0.e_vert_spin_change is not None and t1.e_sp is not None:
-        ana.triplet_lambda_fwd_h = s0.e_vert_spin_change - t1.e_sp
+        triplet["lambda_fwd_h"] = s0.e_vert_spin_change - t1.e_sp
     # λ_T1_bwd: on S0 surface = E_vert_spin_change(T1) − E_sp(S0)
     if s0 and t1 and t1.e_vert_spin_change is not None and s0.e_sp is not None:
-        ana.triplet_lambda_bwd_h = t1.e_vert_spin_change - s0.e_sp
+        triplet["lambda_bwd_h"] = t1.e_vert_spin_change - s0.e_sp
 
     # ── Oxidation ─────────────────────────────────────────────────────
     if s0 and ox and s0.e_combined is not None and ox.e_combined is not None:
-        ana.ox_dG_h = ox.e_combined - s0.e_combined
-        mecn, ana.ox_note = _sce((s0, ox), project_mecn)
+        oxidation["dG_h"] = ox.e_combined - s0.e_combined
+        mecn, note = _sce((s0, ox), project_mecn)
         if mecn:
-            ana.ox_E_vs_sce_v = ana.ox_dG_h * HARTREE_TO_EV - SCE_ABS_MECN
+            oxidation["E_vs_sce_v"] = oxidation["dG_h"] * HARTREE_TO_EV - SCE_ABS_MECN
+        elif note:
+            oxidation["note"] = note
 
     # λ_ox_fwd: on ox surface = E_vert_ox(S0) − E_sp(ox)
     if s0 and ox and s0.e_vert_ox is not None and ox.e_sp is not None:
-        ana.ox_lambda_fwd_h = s0.e_vert_ox - ox.e_sp
+        oxidation["lambda_fwd_h"] = s0.e_vert_ox - ox.e_sp
     # λ_ox_bwd: on S0 surface = E_vert_red(ox) − E_sp(S0)
     if s0 and ox and ox.e_vert_red is not None and s0.e_sp is not None:
-        ana.ox_lambda_bwd_h = ox.e_vert_red - s0.e_sp
+        oxidation["lambda_bwd_h"] = ox.e_vert_red - s0.e_sp
 
     # ── Reduction ─────────────────────────────────────────────────────
     # red_dG = G(S0) − G(red) = −ΔG_red: positive when reduction is favourable,
     # so E°_red vs SCE = red_dG/F − E_abs(SCE) with the usual sign.
     if s0 and red and s0.e_combined is not None and red.e_combined is not None:
-        ana.red_dG_h = s0.e_combined - red.e_combined
-        mecn, ana.red_note = _sce((s0, red), project_mecn)
+        reduction["dG_h"] = s0.e_combined - red.e_combined
+        mecn, note = _sce((s0, red), project_mecn)
         if mecn:
-            ana.red_E_vs_sce_v = ana.red_dG_h * HARTREE_TO_EV - SCE_ABS_MECN
+            reduction["E_vs_sce_v"] = reduction["dG_h"] * HARTREE_TO_EV - SCE_ABS_MECN
+        elif note:
+            reduction["note"] = note
 
     # λ_red_fwd: on red surface = E_vert_red(S0) − E_sp(red)
     if s0 and red and s0.e_vert_red is not None and red.e_sp is not None:
-        ana.red_lambda_fwd_h = s0.e_vert_red - red.e_sp
+        reduction["lambda_fwd_h"] = s0.e_vert_red - red.e_sp
     # λ_red_bwd: on S0 surface = E_vert_ox(red) − E_sp(S0)
     if s0 and red and red.e_vert_ox is not None and s0.e_sp is not None:
-        ana.red_lambda_bwd_h = red.e_vert_ox - s0.e_sp
+        reduction["lambda_bwd_h"] = red.e_vert_ox - s0.e_sp
 
-    return ana
+    return {"mode": mode, "picks": {st: _pick_to_dict(p) for st, p in picks.items()},
+            "triplet": triplet, "ox": oxidation, "red": reduction}
 
 
 # ----------------------------------------------------------------------
@@ -549,9 +533,7 @@ def _molecule_entry(data: _Project, m: Molecule, family: tuple, groups: dict, ex
     picks_low = _picks_lowest(data, per_state, ref)
     modes = {}
     for mode, picks in (("lowest_energy", picks_low), ("rmsd_matched", _picks_rmsd(data, per_state, picks_low, ref))):
-        ana = _compute_derived(picks, data.solvation_mecn)
-        ana.mode = mode
-        modes[mode] = _ana_to_dict(ana)
+        modes[mode] = _compute_derived(picks, data.solvation_mecn, mode)
     return {**row, "modes": modes, **extra}
 
 
@@ -586,54 +568,12 @@ def _analyze_project_uncached(project_name: str, settings=None,
     }
 
 
-def _ana_to_dict(a: ModeAnalysis) -> dict:
-    out = {
-        "mode": a.mode,
-        "picks": {
-            st: _pick_to_dict(p)
-            for st, p in a.picks.items()
-        },
-        "triplet": {
-            "dE_adiabatic_h": a.triplet_dE_adiabatic_h,
-            "lambda_fwd_h":   a.triplet_lambda_fwd_h,
-            "lambda_bwd_h":   a.triplet_lambda_bwd_h,
-        },
-        "ox": {
-            "dG_h":          a.ox_dG_h,
-            "E_vs_sce_v":    a.ox_E_vs_sce_v,
-            "lambda_fwd_h":  a.ox_lambda_fwd_h,
-            "lambda_bwd_h":  a.ox_lambda_bwd_h,
-        },
-        "red": {
-            "dG_h":          a.red_dG_h,
-            "E_vs_sce_v":    a.red_E_vs_sce_v,
-            "lambda_fwd_h":  a.red_lambda_fwd_h,
-            "lambda_bwd_h":  a.red_lambda_bwd_h,
-        },
-    }
-    # Only a withheld potential has one.
-    for key, note in (("ox", a.ox_note), ("red", a.red_note)):
-        if note:
-            out[key]["note"] = note
-    return out
-
-
 def _pick_to_dict(p: StatePick) -> dict:
-    out = {
-        "state": p.state,
-        "conformer_index": p.conformer_index,
-        "opt_task_id": p.opt_task_id,
-        "rmsd_to_s0": p.rmsd_to_s0,
-        "e_sp": p.e_sp,
-        "e_correction": p.e_correction,
-        "e_combined": p.e_combined,
-        "e_vert_ox": p.e_vert_ox,
-        "e_vert_red": p.e_vert_red,
-        "e_vert_spin_change": p.e_vert_spin_change,
-    }
+    out = asdict(p)
+    del out["opt_mecn"], out["sp_mecn"]
     # Only jobs judged since the check existed have one; older payloads stay as they were.
-    if p.connectivity is not None:
-        out["connectivity"] = p.connectivity
+    if p.connectivity is None:
+        del out["connectivity"]
     return out
 
 

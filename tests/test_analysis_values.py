@@ -61,37 +61,37 @@ class TestDerived:
         ana = _compute_derived({
             "S0": _pick("S0", e_sp=-100.0, e_comb=-99.9, v_spin=-99.85),
             "T1": _pick("T1", e_sp=-99.88, e_comb=-99.79, v_spin=-99.97),
-        }, True)
-        assert ana.triplet_dE_adiabatic_h == pytest.approx(0.11)
-        assert ana.triplet_lambda_fwd_h == pytest.approx(0.03)   # E_T1(S0 geom) − E_T1(T1 geom)
-        assert ana.triplet_lambda_bwd_h == pytest.approx(0.03)   # E_S0(T1 geom) − E_S0(S0 geom)
+        }, True, "lowest_energy")
+        assert ana["triplet"]["dE_adiabatic_h"] == pytest.approx(0.11)
+        assert ana["triplet"]["lambda_fwd_h"] == pytest.approx(0.03)   # E_T1(S0 geom) − E_T1(T1 geom)
+        assert ana["triplet"]["lambda_bwd_h"] == pytest.approx(0.03)   # E_S0(T1 geom) − E_S0(S0 geom)
 
     def test_oxidation_sign_value_and_lambdas(self):
         ana = _compute_derived({
             "S0": _pick("S0", e_sp=-100.0, e_comb=-99.9, v_ox=-99.7),
             "ox": _pick("ox", e_sp=-99.75, e_comb=-99.65, v_red=-99.98),
-        }, True)
-        assert ana.ox_dG_h == pytest.approx(0.25)
-        assert ana.ox_E_vs_sce_v == pytest.approx(0.25 * HARTREE_EV - 4.42)
-        assert ana.ox_lambda_fwd_h == pytest.approx(0.05)
-        assert ana.ox_lambda_bwd_h == pytest.approx(0.02)
+        }, True, "lowest_energy")
+        assert ana["ox"]["dG_h"] == pytest.approx(0.25)
+        assert ana["ox"]["E_vs_sce_v"] == pytest.approx(0.25 * HARTREE_EV - 4.42)
+        assert ana["ox"]["lambda_fwd_h"] == pytest.approx(0.05)
+        assert ana["ox"]["lambda_bwd_h"] == pytest.approx(0.02)
 
     def test_a_favourable_reduction_is_a_positive_red_dg_and_a_less_negative_potential(self):
         # red 0.1 Eh below S0: reduction is downhill, red_dG = G(S0) − G(red) = +0.1.
         ana = _compute_derived({
             "S0": _pick("S0", e_sp=-100.0, e_comb=-99.9, v_red=-100.05),
             "red": _pick("red", e_sp=-100.1, e_comb=-100.0, v_ox=-99.96),
-        }, True)
-        assert ana.red_dG_h == pytest.approx(0.1)
-        assert ana.red_E_vs_sce_v == pytest.approx(0.1 * HARTREE_EV - 4.42)
-        assert ana.red_lambda_fwd_h == pytest.approx(0.05)
-        assert ana.red_lambda_bwd_h == pytest.approx(0.04)
+        }, True, "lowest_energy")
+        assert ana["red"]["dG_h"] == pytest.approx(0.1)
+        assert ana["red"]["E_vs_sce_v"] == pytest.approx(0.1 * HARTREE_EV - 4.42)
+        assert ana["red"]["lambda_fwd_h"] == pytest.approx(0.05)
+        assert ana["red"]["lambda_bwd_h"] == pytest.approx(0.04)
 
     def test_no_potential_outside_mecn(self):
         ana = _compute_derived({"S0": _pick("S0", e_comb=-1.0, mecn=False),
-                                "red": _pick("red", e_comb=-1.1, mecn=False)}, False)
-        assert ana.red_dG_h == pytest.approx(0.1)
-        assert ana.red_E_vs_sce_v is None and ana.red_note is None
+                                "red": _pick("red", e_comb=-1.1, mecn=False)}, False, "lowest_energy")
+        assert ana["red"]["dG_h"] == pytest.approx(0.1)
+        assert ana["red"]["E_vs_sce_v"] is None and "note" not in ana["red"]
 
 
 class TestSolvation:
