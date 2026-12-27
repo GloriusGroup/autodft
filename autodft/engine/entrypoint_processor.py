@@ -1032,7 +1032,7 @@ def _generate_initial_xyz(smiles: str) -> str:
     # Try OpenBabel — Python bindings first, then CLI. It gets the
     # normalised SMILES: OpenBabel reads `[C]` as a bare carbene too.
     try:
-        xyz = _generate_xyz_via_openbabel(_normalized_smiles(smiles))
+        xyz = _generate_xyz_via_openbabel(canonicalize_smiles(smiles))
         min_d = _min_pairwise_distance(xyz)
         if min_d < _MIN_VALID_ATOM_DISTANCE:
             raise RuntimeError(
@@ -1051,21 +1051,6 @@ def _generate_initial_xyz(smiles: str) -> str:
         f"({rdkit_err!r}), OpenBabel error ({obabel_err!r}). Install "
         f"either package on the controller before resubmitting."
     )
-
-
-def _normalized_smiles(smiles: str) -> str:
-    """``smiles`` with the radical hydrogens written out.
-
-    Returned unchanged if RDKit can't parse it or isn't installed — the
-    OpenBabel path is the fallback for exactly that case.
-    """
-    try:
-        from rdkit import Chem
-
-        mol = mol_from_smiles(smiles)
-    except ImportError:
-        return smiles
-    return smiles if mol is None else Chem.MolToSmiles(mol)
 
 
 def _generate_xyz_via_openbabel(smiles: str) -> str:
