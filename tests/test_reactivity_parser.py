@@ -311,7 +311,7 @@ def test_failure_uses_the_normal_retry_budget(session, tmp_path):
     task.task_path = str(tmp_path)
     session.add(task)
     session.commit()
-    create_retry_jobs(session, Settings(), OrcaParser())
+    create_retry_jobs(session, Settings(), True)
     update_task_statuses(session)
     jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
     assert len(jobs) == 3 and task.status == TaskStatus.failed

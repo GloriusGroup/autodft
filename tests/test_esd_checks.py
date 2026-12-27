@@ -232,7 +232,7 @@ class TestNoRetry:
 
     def test_libxc_failures_are_final(self, session):
         task = self._failed_task(session, "['Termination', 'LibXC Needed']")
-        create_retry_jobs(session, Settings(), OrcaParser())
+        create_retry_jobs(session, Settings(), True)
         assert task.status == TaskStatus.failed
         assert len(session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()) == 1
 
@@ -243,19 +243,19 @@ class TestNoRetry:
         monkeypatch.setattr(state_machine, "_create_job_for_task",
                             lambda session, task, attempt, *a, **k: calls.append(attempt))
         task = self._failed_task(session, "['Termination']")
-        create_retry_jobs(session, Settings(), OrcaParser())
+        create_retry_jobs(session, Settings(), True)
         assert calls == [2] and task.status == TaskStatus.pending
 
     def test_a_collapsed_s1_root_is_final(self, session):
         task = self._failed_task(session, "['Excited Root']")
-        create_retry_jobs(session, Settings(), OrcaParser())
+        create_retry_jobs(session, Settings(), True)
         assert task.status == TaskStatus.failed
         assert len(session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()) == 1
 
     def test_a_dissociating_s1_is_final_whatever_else_failed(self, session):
         task = self._failed_task(
             session, "['Termination', 'Optimization Convergence', 'No Error Banner', 'S1 Stays Bound']")
-        create_retry_jobs(session, Settings(), OrcaParser())
+        create_retry_jobs(session, Settings(), True)
         assert task.status == TaskStatus.failed
         assert len(session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()) == 1
 
@@ -266,5 +266,5 @@ class TestNoRetry:
         monkeypatch.setattr(state_machine, "_create_job_for_task",
                             lambda session, task, attempt, *a, **k: calls.append(attempt))
         task = self._failed_task(session, "['Imaginary Frequencies', 'Excited Root']")
-        create_retry_jobs(session, Settings(), OrcaParser())
+        create_retry_jobs(session, Settings(), True)
         assert calls == [2] and task.status == TaskStatus.pending

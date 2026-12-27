@@ -747,7 +747,7 @@ def _runnable(
 
 
 def create_retry_jobs(
-    session: Session, settings: Settings, qm_engine: OrcaParser,
+    session: Session, settings: Settings, write_files: bool,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For pending tasks with fewer than ``max_attempts`` failed jobs and
@@ -762,11 +762,11 @@ def create_retry_jobs(
 
     for task_id in [t.id for t in _runnable(session, pending_tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
-        if task is not None and task.status == TaskStatus.pending and _retry_task(session, task, settings, qm_engine):
+        if task is not None and task.status == TaskStatus.pending and _retry_task(session, task, settings, write_files):
             session.commit()
 
 
-def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
+def _retry_task(session: Session, task: ComputationTask, settings: Settings, write_files: bool) -> bool:
     """Create *task*'s next attempt if its current run calls for one; True when it wrote (or claimed)."""
     max_attempts = settings.pipeline.max_attempts
     jobs = session.exec(
@@ -808,7 +808,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_
     if not _claim_task(session, task, TaskStatus.pending):
         return True  # its UPDATE still opened a write
     # Per task: a retry reads earlier job folders, which may be gone; one raising task stops only itself.
-    if not _build_job(session, task, next_attempt, settings, qm_engine, last_failed):
+    if not _build_job(session, task, next_attempt, settings, write_files, last_failed):
         return True
     logger.info(
         "Created retry job (attempt %d) for task %d",
@@ -824,7 +824,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, qm_
 def start_new_tasks(
     session: Session,
     settings: Settings,
-    qm_engine: OrcaParser,
+    write_files: bool,
     blocked_owners: Collection[str] = (),
 ) -> None:
     """For tasks in ``created`` status: create the initial job, generate
@@ -838,11 +838,11 @@ def start_new_tasks(
 
     for task_id in [t.id for t in _runnable(session, tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
-        if task is not None and _start_task(session, task, settings, qm_engine):
+        if task is not None and _start_task(session, task, settings, write_files):
             session.commit()
 
 
-def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_engine: OrcaParser) -> bool:
+def _start_task(session: Session, task: ComputationTask, settings: Settings, write_files: bool) -> bool:
     """Build *task*'s first job and mark it ``pending``; True when it wrote (or claimed)."""
     if not _claim_task(session, task, TaskStatus.created):
         return True  # an archive began since the paused list was read; its UPDATE still opened a write
@@ -855,7 +855,7 @@ def _start_task(session: Session, task: ComputationTask, settings: Settings, qm_
         task.task_path = str(task_dir(settings.comp_data_path, state, task))
 
     # Per task: one task that raises must not discard the step for every molecule.
-    if not _build_job(session, task, (task.retry_base or 0) + 1, settings, qm_engine):
+    if not _build_job(session, task, (task.retry_base or 0) + 1, settings, write_files):
         return True
 
     task.status = TaskStatus.pending
@@ -1254,7 +1254,7 @@ def _build_job(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: OrcaParser | None,
+    write_files: bool,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> bool:
     """Build *task*'s job *attempt*; True on success.
@@ -1265,7 +1265,7 @@ def _build_job(
     """
     try:
         _create_job_for_task(session, task, attempt, settings,
-                             qm_engine=qm_engine, previous_failed_job=previous_failed_job)
+                             write_files=write_files, previous_failed_job=previous_failed_job)
     except Exception as exc:  # noqa: BLE001 - one bad task must not stop the rest
         reason = None
         if isinstance(exc, TaskCannotRun):
@@ -1298,11 +1298,10 @@ def _create_job_for_task(
     task: ComputationTask,
     attempt: int,
     settings: Settings,
-    qm_engine: OrcaParser | None = None,
+    write_files: bool = False,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> ComputationJob:
-    """Create a :class:`ComputationJob` record for *task* and optionally
-    generate its input files via *qm_engine*.
+    """Create a :class:`ComputationJob` record for *task* and, with *write_files*, its input files.
 
     All or nothing: if anything raises, the row is rolled back and the job
     folder removed before the exception propagates.
@@ -1339,10 +1338,9 @@ def _create_job_for_task(
             job.job_path = str(job_dir)
             session.add(job)
 
-            # Generate input files if qm_engine is available
-            if qm_engine is not None:
+            if write_files:
                 _generate_job_files(
-                    session, job, task, settings, qm_engine, attempt,
+                    session, job, task, settings, attempt,
                     previous_failed_job=previous_failed_job,
                 )
 
@@ -1410,23 +1408,24 @@ class _RenderedJob(NamedTuple):
 
 def render_job_input(
     session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
-    *, job: Optional[ComputationJob] = None, qm_engine: Optional[OrcaParser] = None,
+    *, job: Optional[ComputationJob] = None,
 ) -> tuple[str, str]:
     """(input.inp, submit.cmd) a fresh job of *task* gets; writes nothing.
 
     Without *job* the submit script names a placeholder job directory.
     Raises :class:`TaskCannotRun` when the input cannot be built.
     """
-    rendered = _render_job(session, settings, task, state, job, qm_engine)
+    rendered = _render_job(session, settings, task, state, job)
     return rendered.input_text, rendered.submit_text
 
 
 def _render_job(
     session: Session, settings: Settings, task: ComputationTask, state: MoleculeState,
-    job: Optional[ComputationJob], qm_engine: Optional[OrcaParser],
+    job: Optional[ComputationJob],
 ) -> _RenderedJob:
     """*task*'s input and submit script from its header, state metadata and stage config."""
-    qm_engine = qm_engine or OrcaParser(settings.orca)
+    from autodft.qm.orca.input_generator import render_orca_input, render_submit_script
+
     try:
         charge, multiplicity = get_job_charge_multiplicity(task.task_type, state)
     except ValueError as exc:
@@ -1479,7 +1478,7 @@ def _render_job(
         from autodft.qm.orca.blocks import nmr_trailer
 
         trailer = nmr_trailer(metadata)
-    input_text = qm_engine.render_input(header_text, charge, multiplicity, trailer)
+    input_text = render_orca_input(header_text, charge, multiplicity, trailer)
 
     # Cores and memory from the header, else the stage config.
     nprocs, mem_per_core = parse_resources_from_header(header_text)
@@ -1494,7 +1493,8 @@ def _render_job(
         job_path, job_name = Path(job.job_path), f"autodft_{job.id}_{task.task_type.value}"
     else:
         job_path, job_name = Path(task.task_path or ".") / "job_N", f"autodft_N_{task.task_type.value}"
-    submit_text = qm_engine.render_submit_script(
+    orca = settings.orca
+    submit_text = render_submit_script(
         job_path=job_path,
         job_name=job_name,
         nprocs=nprocs,
@@ -1502,15 +1502,23 @@ def _render_job(
         time_limit=stage_config.time_limit,
         partition=settings.slurm.partition,
         nice=settings.slurm.nice,
+        orca_path=orca.path,
+        orca_extra_args=orca.extra_args,
+        nbo_exe=orca.nbo_exe,
+        mpi_env=orca.mpi_env,
+        tmp_dir=orca.tmp_dir,
+        keep_wavefunction=_is_reactivity(state, task) or orca.keep_wavefunction,
+        keep_densities=orca.keep_densities,
         # Every optimisation, so ESD can be added later (Extend).
         keep_hessian=task.task_type == TaskType.optimization,
         keep_cubes=_keeps_cubes(state, task),
         runs_nbo=_runs_nbo(state, task),
-        keep_wavefunction=_is_reactivity(state, task),
         # Its log names how much memory per rank an MP2 response lacked.
         keep_mp2resp=task.task_type == TaskType.singlepoint_nmr,
         keep_esd_files=task.task_type.value.startswith("esd_"),
         extra_inputs=list(hessians) if hessians is not None else None,
+        stall_minutes=orca.stall_minutes,
+        sync_minutes=orca.sync_output_minutes,
     )
     return _RenderedJob(input_text, submit_text, charge, multiplicity, mem_per_core, record, hessians)
 
@@ -1520,7 +1528,6 @@ def _generate_job_files(
     job: ComputationJob,
     task: ComputationTask,
     settings: Settings,
-    qm_engine: OrcaParser,
     attempt: int,
     previous_failed_job: Optional[ComputationJob] = None,
 ) -> None:
@@ -1534,7 +1541,7 @@ def _generate_job_files(
     state = session.get(MoleculeState, task.state_id)
     if state is None:
         raise TaskCannotRun(f"State {task.state_id} not found")
-    rendered = _render_job(session, settings, task, state, job, qm_engine)
+    rendered = _render_job(session, settings, task, state, job)
 
     geom = session.get(MoleculeGeometry, task.input_geometry_id)
     if geom is None:

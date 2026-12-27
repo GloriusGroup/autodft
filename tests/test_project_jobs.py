@@ -278,7 +278,7 @@ class TestTickPause:
             assert PROJECT in state_machine.paused_project_names(session)
 
             # start_new_tasks must leave the task in `created` and create no job.
-            state_machine.start_new_tasks(session, env["settings"], qm_engine=None)
+            state_machine.start_new_tasks(session, env["settings"], write_files=False)
             session.commit()
 
             after = session.get(ComputationTask, task_id)
@@ -305,8 +305,8 @@ class TestTickPause:
         monkeypatch.setattr(state_machine, "paused_project_names", lambda session: set())
 
         with get_session() as session:
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
             assert [len(_jobs_of(session, t)) for t in ids] == [0, 1]
             assert session.get(ComputationTask, created.id).status == TaskStatus.created
@@ -370,7 +370,7 @@ class TestTickPause:
             # No ProjectJob row -> not paused.
             assert state_machine.paused_project_names(session) == set()
 
-            state_machine.start_new_tasks(session, env["settings"], qm_engine=None)
+            state_machine.start_new_tasks(session, env["settings"], write_files=False)
             session.commit()
 
             after = session.get(ComputationTask, task_id)
@@ -735,8 +735,8 @@ class TestArchiveClosesOpenTasks:
             assert all(j.success is False for j in _jobs_of(session, unsent.id))
             counts = {t: len(_jobs_of(session, t)) for t in ids}
 
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
 
             assert {t: len(_jobs_of(session, t)) for t in ids} == counts
@@ -806,8 +806,8 @@ class TestArchivedLeftovers:
 
             assert PipelineWorker._unsubmitted_job_count(session) == 0
 
-            state_machine.create_retry_jobs(session, settings, qm_engine=None)
-            state_machine.start_new_tasks(session, settings, qm_engine=None)
+            state_machine.create_retry_jobs(session, settings, write_files=False)
+            state_machine.start_new_tasks(session, settings, write_files=False)
             session.commit()
 
             assert [len(_jobs_of(session, t)) for t in ids] == [0, 1, 1]

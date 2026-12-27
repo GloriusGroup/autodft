@@ -12,7 +12,6 @@ from autodft.engine.state_machine import (
     _build_job, _create_conformer_geometries, _followup_confsearch, create_retry_jobs,
 )
 from autodft.models import ComputationJob, ComputationTask, MoleculeGeometry, TaskStatus, TaskType
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import _s0_with_opt
 
 
@@ -48,13 +47,13 @@ class TestUnchangedRerun:
 
     def test_a_failure_no_strategy_changes_fails_after_one_unchanged_rerun(self, session, tmp_path):
         settings, task = self._settings(), _singlepoint(session, tmp_path)
-        assert _build_job(session, task, 1, settings, OrcaParser())
+        assert _build_job(session, task, 1, settings, True)
         session.commit()
         _fail_last(session, task, "['No Error Banner']")
-        create_retry_jobs(session, settings, OrcaParser())
+        create_retry_jobs(session, settings, True)
         assert len(_jobs(session, task)) == 2 and task.status == TaskStatus.pending
         _fail_last(session, task, "['No Error Banner']")
-        create_retry_jobs(session, settings, OrcaParser())
+        create_retry_jobs(session, settings, True)
         jobs = _jobs(session, task)
         assert task.status == TaskStatus.failed and len(jobs) == 3 and jobs[-1].job_path is None
         assert jobs[-1].fail_reason == "['No Error Banner'] again after an unchanged rerun"
@@ -62,20 +61,20 @@ class TestUnchangedRerun:
     @pytest.mark.parametrize("reason", ["['Crashed']", "['Stalled']", "['Copy-back']", "SLURM has no record of the job"])
     def test_infrastructure_failures_keep_rerunning(self, session, tmp_path, reason):
         settings, task = self._settings(), _singlepoint(session, tmp_path)
-        assert _build_job(session, task, 1, settings, OrcaParser())
+        assert _build_job(session, task, 1, settings, True)
         session.commit()
         for _ in range(3):
             _fail_last(session, task, reason)
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
         assert task.status == TaskStatus.pending and len(_jobs(session, task)) == 4
 
     def test_a_different_failure_is_retried(self, session, tmp_path):
         settings, task = self._settings(), _singlepoint(session, tmp_path)
-        assert _build_job(session, task, 1, settings, OrcaParser())
+        assert _build_job(session, task, 1, settings, True)
         session.commit()
         for reason in ("['No Error Banner']", "['Absorption Spectrum']"):
             _fail_last(session, task, reason)
-            create_retry_jobs(session, settings, OrcaParser())
+            create_retry_jobs(session, settings, True)
         assert task.status == TaskStatus.pending and len(_jobs(session, task)) == 3
 
 
@@ -91,7 +90,7 @@ def test_a_header_conflict_fails_the_task_at_once(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    assert not _build_job(session, task, 1, Settings(), OrcaParser())
+    assert not _build_job(session, task, 1, Settings(), True)
     [job] = _jobs(session, task)
     assert task.status == TaskStatus.failed and job.job_path is None and "%plots" in job.fail_reason
     assert not any((tmp_path / "sp").glob("job_*"))

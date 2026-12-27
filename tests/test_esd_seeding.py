@@ -332,7 +332,7 @@ def test_the_tick_advances_photophysics_after_the_followups(tmp_path, monkeypatc
     try:
         init_db(settings)
         PipelineWorker(settings=settings, scheduler=_StubScheduler(),
-                       qm_engine=OrcaParser(orca=settings.orca)).tick()
+                       qm_engine=OrcaParser()).tick()
     finally:
         reset_engine()
     assert labels.index("4b: advance photophysics") == labels.index("4: start follow-up tasks") + 1

@@ -38,7 +38,7 @@ def _build(session, esd, task):
     task.task_path = str(esd["tmp_path"] / "rates" / f"{task.task_type.value}_{task.id}")
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     path = Path(job.job_path)
     return job, (path / "input.inp").read_text(), (path / "submit.cmd").read_text()
 
@@ -169,7 +169,7 @@ def test_a_part_whose_inputs_changed_is_refused(session, esd):
     session.add(task)
     session.commit()
     task.task_path = str(esd["tmp_path"] / "rates" / "changed")
-    assert not _build_job(session, task, 1, Settings(), OrcaParser())
+    assert not _build_job(session, task, 1, Settings(), True)
     job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
     assert job.success is False and "no longer runs the jobs" in job.fail_reason
     assert task.status == TaskStatus.failed

@@ -130,7 +130,7 @@ def test_force_drops_dependents_and_old_jobs_then_new_followups_follow_the_new_j
     assert not any(Path(f).exists() for f in folders)
 
     # Pending while its new job runs.
-    start_new_tasks(session, settings, qm_engine=None)
+    start_new_tasks(session, settings, write_files=False)
     session.commit()
     update_task_statuses(session)
     session.refresh(task)
@@ -222,13 +222,13 @@ def test_a_failed_task_resets_as_before_and_its_unjudged_job_no_longer_blocks_re
     assert stale.success is False
     assert len(_ids(session, ComputationJob)) == 3
 
-    start_new_tasks(session, settings, qm_engine=None)
+    start_new_tasks(session, settings, write_files=False)
     session.commit()
     new = session.exec(select(ComputationJob).where(ComputationJob.attempt == 4)).one()
     new.success, new.fail_reason = False, "['Termination']"
     session.add(new)
     session.commit()
-    create_retry_jobs(session, settings, qm_engine=None)
+    create_retry_jobs(session, settings, write_files=False)
     session.commit()
     attempts = session.exec(select(ComputationJob.attempt).where(ComputationJob.task_id == task.id)).all()
     assert sorted(attempts) == [1, 2, 3, 4, 5]

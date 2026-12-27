@@ -242,20 +242,7 @@ def _type_checks(task_type: str) -> tuple[_Check, ...]:
 
 
 class OrcaParser:
-    """The ORCA engine: output checks and job rendering.
-
-    The parser is stateless between calls -- every public method accepts a
-    *job_path* so the same instance can be reused across many jobs.
-
-    An optional :class:`autodft.config.OrcaConfig` can be injected at
-    construction time to control which ORCA binary the generated submit
-    script invokes, what extra args to pass, and whether to stage I/O
-    through a per-job ``/tmp`` directory.
-    """
-
-    def __init__(self, orca: "OrcaConfig | None" = None) -> None:
-        from autodft.config import OrcaConfig
-        self.orca = orca if orca is not None else OrcaConfig()
+    """The ORCA output checks; stateless, so one instance serves every job."""
 
     def check_output(
         self, job_path: Path, task_type: str, imag_freq_tolerance: Optional[float] = None,
@@ -337,62 +324,6 @@ class OrcaParser:
             conformer_energies=conformer_energies,
             conformer_degeneracies=conformer_degeneracies,
             electron_count=self.extract_electron_count(content),
-        )
-
-    def render_input(self, header: str, charge: int, multiplicity: int, trailer: str = "") -> str:
-        """Delegated to :func:`input_generator.render_orca_input`."""
-        from autodft.qm.orca.input_generator import render_orca_input
-
-        return render_orca_input(header, charge, multiplicity, trailer)
-
-    def render_submit_script(
-        self,
-        job_path: Path,
-        job_name: str,
-        nprocs: int,
-        mem_per_core: int,
-        time_limit: str,
-        partition: str,
-        nice: int = 0,
-        keep_hessian: bool = False,
-        keep_cubes: bool = False,
-        runs_nbo: bool = False,
-        keep_mp2resp: bool = False,
-        keep_esd_files: bool = False,
-        extra_inputs: Optional[list[str]] = None,
-        keep_wavefunction: bool = False,
-    ) -> str:
-        """Delegated to :func:`input_generator.render_submit_script`.
-
-        Threads through the :class:`OrcaConfig` injected at construction
-        time so the resulting script uses the correct ORCA binary and
-        optional MPI / NBO / tmp-dir settings.
-        """
-        from autodft.qm.orca.input_generator import render_submit_script
-
-        return render_submit_script(
-            job_path=job_path,
-            job_name=job_name,
-            nprocs=nprocs,
-            mem_per_core=mem_per_core,
-            time_limit=time_limit,
-            partition=partition,
-            nice=nice,
-            orca_path=self.orca.path,
-            orca_extra_args=self.orca.extra_args,
-            nbo_exe=self.orca.nbo_exe,
-            mpi_env=self.orca.mpi_env,
-            tmp_dir=self.orca.tmp_dir,
-            keep_wavefunction=keep_wavefunction or self.orca.keep_wavefunction,
-            keep_densities=self.orca.keep_densities,
-            keep_hessian=keep_hessian,
-            keep_cubes=keep_cubes,
-            runs_nbo=runs_nbo,
-            keep_mp2resp=keep_mp2resp,
-            keep_esd_files=keep_esd_files,
-            extra_inputs=extra_inputs,
-            stall_minutes=self.orca.stall_minutes,
-            sync_minutes=self.orca.sync_output_minutes,
         )
 
     @staticmethod

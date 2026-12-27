@@ -26,7 +26,6 @@ from autodft.models import (
 )
 from autodft.qm.orca import blocks
 from autodft.qm.orca.input_generator import render_orca_input
-from autodft.qm.orca.parser import OrcaParser
 
 SP = "!B3LYP def2-TZVP TightSCF\n%maxcore 500\n%pal nprocs 2 end\n"
 
@@ -166,7 +165,7 @@ class TestJobInput:
         )
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         return (tmp_path / task_type.value / f"job_{job.id}" / "input.inp").read_text()
 
     def test_uvvis_input_has_the_block(self, session, tmp_path):
@@ -197,6 +196,6 @@ class TestJobInput:
         )
         session.add(task)
         session.commit()
-        assert not _build_job(session, task, 1, Settings(), OrcaParser())
+        assert not _build_job(session, task, 1, Settings(), True)
         job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
         assert job.success is False and "%tddft" in job.fail_reason and task.status == TaskStatus.failed

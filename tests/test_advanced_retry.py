@@ -342,16 +342,15 @@ def test_without_a_maxcore_token_the_margin_is_taken_over_the_stage_default():
 
 def test_a_retry_takes_the_stages_maxcore_for_a_header_without_one(session, sample_task, tmp_path):
     from autodft.engine.state_machine import _create_job_for_task
-    from autodft.qm.orca.parser import OrcaParser
 
     settings = Settings()
     settings.pipeline.optimization.default_mem_per_core = 3000
     sample_task.task_path = str(tmp_path)
-    first = _create_job_for_task(session, sample_task, 1, settings, qm_engine=OrcaParser())
+    first = _create_job_for_task(session, sample_task, 1, settings, write_files=True)
     first.success, first.fail_reason = False, "['Termination', 'OUT_OF_MEMORY']"
     session.add(first)
     session.commit()
-    retry = _create_job_for_task(session, sample_task, 2, settings, qm_engine=OrcaParser(),
+    retry = _create_job_for_task(session, sample_task, 2, settings, write_files=True,
                                  previous_failed_job=first)
     sub = (Path(retry.job_path) / "submit.cmd").read_text()
     assert f"--mem={16 * 4550 * 5 // 4}\n" in sub and "--ntasks-per-node=16" in sub

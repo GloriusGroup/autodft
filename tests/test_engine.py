@@ -1332,7 +1332,7 @@ class TestRequeueFreshAttemptBudget:
 
         settings = Settings()
         settings.storage.comp_data_path = str(tmp_path)
-        start_new_tasks(session, settings, qm_engine=None)
+        start_new_tasks(session, settings, write_files=False)
         session.commit()
         session.refresh(task)
         assert task.status == TaskStatus.pending
@@ -1357,7 +1357,7 @@ class TestRequeueFreshAttemptBudget:
             update_task_statuses(session, max_attempts=3)
             session.refresh(task)
             assert task.status == TaskStatus.pending
-            create_retry_jobs(session, settings, qm_engine=None)
+            create_retry_jobs(session, settings, write_files=False)
             session.commit()
 
         jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
@@ -1573,7 +1573,7 @@ class TestExpansionBackpressure:
 
             PipelineWorker(
                 settings=settings, scheduler=_StubScheduler(),
-                qm_engine=OrcaParser(orca=settings.orca),
+                qm_engine=OrcaParser(),
             ).tick()
 
             with get_session(settings) as session:

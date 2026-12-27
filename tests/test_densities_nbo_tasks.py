@@ -11,7 +11,6 @@ from sqlmodel import select
 from autodft.engine.state_machine import _build_job, _create_job_for_task
 from autodft.models import ComputationJob, ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import blocks
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import SP, _s0_with_opt
 
 PLOTS_HEADER = "%plots\n  dim1 75\n  dim2 75\n  dim3 75\n  Format Gaussian_Cube\n"
@@ -117,7 +116,7 @@ def test_singlepoint_job_input_has_both_blocks(session, tmp_path):
     session.commit()
     settings = Settings()
     settings.orca.nbo_exe = "/path/to/nbo7.i8.exe"
-    job = _create_job_for_task(session, task, 1, settings, qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, settings, write_files=True)
     job_dir = tmp_path / "sp" / f"job_{job.id}"
     text = (job_dir / "input.inp").read_text()
     assert "NBO" in text.splitlines()[0]
@@ -143,7 +142,7 @@ def test_open_shell_state_singlepoint_gets_spindens(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     text = (tmp_path / "sp" / f"job_{job.id}" / "input.inp").read_text()
     assert 'SpinDens("SpinDens.cube")' in text
 
@@ -157,7 +156,7 @@ def test_unflagged_singlepoint_job_has_no_new_blocks_and_no_keep_cubes(session, 
     )
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
     job_dir = tmp_path / "sp" / f"job_{job.id}"
     text = (job_dir / "input.inp").read_text()
     assert text.startswith(SP.rstrip())
@@ -179,7 +178,7 @@ def test_nbo_without_a_configured_executable_fails_the_job(session, tmp_path):
     )
     session.add(task)
     session.commit()
-    assert not _build_job(session, task, 1, Settings(), OrcaParser())
+    assert not _build_job(session, task, 1, Settings(), True)
     job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).one()
     assert job.success is False and "nbo_exe" in job.fail_reason
     # Deterministic: the task fails at once instead of burning every attempt.

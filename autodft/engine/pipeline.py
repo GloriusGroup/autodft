@@ -39,7 +39,7 @@ class PipelineWorker:
     Args:
         settings: Application configuration.
         scheduler: Job scheduler implementation (SLURM or Local).
-        qm_engine: Quantum-mechanics engine for input/output handling.
+        qm_engine: Quantum-mechanics engine that checks job outputs.
     """
 
     def __init__(
@@ -159,9 +159,9 @@ class PipelineWorker:
                     break
 
             self._run_step(session, "6a: create retry jobs",
-                           lambda: create_retry_jobs(session, self.settings, self.qm_engine, blocked))
+                           lambda: create_retry_jobs(session, self.settings, True, blocked))
             self._run_step(session, "6b: start new tasks",
-                           lambda: start_new_tasks(session, self.settings, self.qm_engine, blocked))
+                           lambda: start_new_tasks(session, self.settings, True, blocked))
 
             self._run_step(session, "7: submit pending jobs",
                            lambda: submit_pending_jobs(session, self.scheduler, self.settings, blocked))

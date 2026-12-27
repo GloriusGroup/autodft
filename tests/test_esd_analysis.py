@@ -18,7 +18,6 @@ from autodft.engine.state_machine import _create_job_for_task
 from autodft.extraction import results
 from autodft.models import ComputationJob, ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import esd_inputs
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_esd_joins import FIXTURES, _job, _rates, esd  # noqa: F401 - fixture
 from tests.test_esd_parser import DONE
 
@@ -49,7 +48,7 @@ def _finish_rates(session, esd):
     photophysics.advance_photophysics(session, Settings())
     for task in _rates(session, esd).values():
         task.task_path = str(esd["tmp_path"] / "rates" / task.task_type.value)
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         (Path(job.job_path) / "output.out").write_text(
             _with_diagnostics(task, (FIXTURES / OUTPUTS[task.task_type]).read_text()))
         job.success = True

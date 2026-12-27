@@ -8,7 +8,6 @@ from autodft.config import Settings
 from autodft.engine.state_machine import _create_job_for_task, start_followup_tasks
 from autodft.models import ComputationTask, TaskStatus, TaskType
 from autodft.qm.orca import blocks
-from autodft.qm.orca.parser import OrcaParser
 from tests.test_uvvis_tasks import SP, TestFollowup, _children, _s0_with_opt
 
 LEGACY = TestFollowup.LEGACY
@@ -118,7 +117,7 @@ class TestJobInput:
         )
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         return (tmp_path / task_type.value / f"job_{job.id}" / "input.inp").read_text()
 
     def test_soc_input(self, session, tmp_path):

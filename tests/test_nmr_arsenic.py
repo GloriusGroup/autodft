@@ -13,7 +13,6 @@ from autodft.extraction import results
 from autodft.models import ComputationTask, MoleculeGeometry, TaskStatus, TaskType
 from autodft.qm.orca import blocks
 from autodft.qm.orca.input_generator import render_orca_input
-from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.spectra_parser import Efg, parse_efg
 from tests.test_nmr_analysis import B3LYP_NMR, FIXTURES, _detail, _job, _state, _task, _tms, db  # noqa: F401
 from tests.test_uvvis_tasks import _s0_with_opt
@@ -63,7 +62,7 @@ class TestInput:
         )
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         text = (tmp_path / "nmr" / f"job_{job.id}" / "input.inp").read_text()
         assert text.endswith("input.xyz\n\n" + TRAILER + "\n") is block
         assert ("%eprnmr" in text) is block
@@ -77,7 +76,7 @@ class TestInput:
         )
         session.add(task)
         session.commit()
-        job = _create_job_for_task(session, task, 1, Settings(), qm_engine=OrcaParser())
+        job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
         assert "%eprnmr" not in (tmp_path / "sp" / f"job_{job.id}" / "input.inp").read_text()
 
 
