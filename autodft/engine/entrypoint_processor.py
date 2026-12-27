@@ -485,18 +485,10 @@ def calculate_altered_multiplicity(
     Returns:
         New multiplicity (always >= 1).
     """
-    spin = (original_multiplicity - 1) / 2.0
-    delta_e = new_charge - original_charge
-
-    for _ in range(abs(delta_e)):
-        if spin == 0:
-            spin = 0.5
-        elif spin == 0.5:
-            spin = 0
-        else:
-            spin -= 0.5
-
-    return int(2 * spin + 1)
+    multiplicity = original_multiplicity
+    for _ in range(abs(new_charge - original_charge)):
+        multiplicity = 2 if multiplicity == 1 else multiplicity - 1
+    return multiplicity
 
 
 # ======================================================================

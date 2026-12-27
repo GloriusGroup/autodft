@@ -1611,14 +1611,10 @@ def get_job_charge_multiplicity(
     charge = state.charge
     multiplicity = state.multiplicity
 
-    if task_type == TaskType.singlepoint_vert_ox:
-        new_charge = charge + 1
+    if task_type in (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red):
         from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
-        return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
 
-    elif task_type == TaskType.singlepoint_vert_red:
-        new_charge = charge - 1
-        from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
+        new_charge = charge + (1 if task_type == TaskType.singlepoint_vert_ox else -1)
         return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
 
     elif task_type == TaskType.singlepoint_vert_spin_change:
