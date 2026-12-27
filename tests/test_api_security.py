@@ -14,6 +14,7 @@ import pytest
 from autodft.api.auth import issue_token, verify_token
 from autodft.config import Settings
 from autodft.paths import InvalidProjectName, safe_subdirectory, validate_qualified_project_name
+from tests.conftest import api_client
 
 
 class TestProjectNameValidation:
@@ -377,21 +378,8 @@ class TestAuthUnderWriteLock:
 
     @pytest.fixture()
     def app_env(self, tmp_path):
-        from fastapi.testclient import TestClient
-
-        from autodft import accounts
-        from autodft.api.app import create_app
-        from autodft.db import get_session, init_db, reset_engine
-
-        settings = Settings()
-        settings.storage.data_path = str(tmp_path)
-        reset_engine()
-        init_db(settings)
-        with get_session(settings) as session:
-            _, key = accounts.create_user(session, "mhoffmann")
-        with TestClient(create_app(settings)) as client:
-            yield client, {"X-AutoDFT-API-Key": key}, tmp_path / "autodft.db"
-        reset_engine()
+        with api_client(tmp_path, user="mhoffmann") as (client, headers, _):
+            yield client, headers, tmp_path / "autodft.db"
 
     @staticmethod
     def _last_seen(db_file):
@@ -490,21 +478,8 @@ class TestInputValidation:
 
     @pytest.fixture()
     def app_env(self, tmp_path):
-        from fastapi.testclient import TestClient
-
-        from autodft import accounts
-        from autodft.api.app import create_app
-        from autodft.db import get_session, init_db, reset_engine
-
-        settings = Settings()
-        settings.storage.data_path = str(tmp_path)
-        reset_engine()
-        init_db(settings)
-        with get_session(settings) as session:
-            _, key = accounts.create_user(session, "mhoffmann")
-        with TestClient(create_app(settings), raise_server_exceptions=False) as client:
-            yield client, {"X-AutoDFT-API-Key": key}
-        reset_engine()
+        with api_client(tmp_path, user="mhoffmann", raise_server_exceptions=False) as (client, headers, _):
+            yield client, headers
 
     @pytest.mark.parametrize("query, choice", [("status=bogus", "pending"), ("type=bogus", "confsearch")])
     def test_an_unknown_task_status_or_type_is_a_400_naming_the_choices(self, app_env, query, choice):

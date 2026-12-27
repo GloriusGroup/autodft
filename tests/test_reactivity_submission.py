@@ -5,17 +5,16 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import select
 
-from autodft import accounts, categories
-from autodft.api.app import create_app
+from autodft import categories
 from autodft.cli import submit as cli
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.models import CalculationEntrypoint, MoleculeState
 from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT
+from tests.conftest import api_client
 
 REACT = {"smiles": "c1ccccc1", "project": "p", "request_sp_reactivity": True,
          "request_t1": True, "request_ox": True, "request_red": True}
@@ -30,33 +29,16 @@ def _stored(text: str) -> None:
         session.commit()
 
 
-def _api(tmp_path, nbo_exe):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    settings.orca.nbo_exe = nbo_exe
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        user, key = accounts.create_user(session, "nho")
-        accounts.get_or_create_project(session, user, "p")
-        session.commit()
-    return settings, key
-
-
 @pytest.fixture()
 def api(tmp_path):
-    settings, key = _api(tmp_path, "/path/to/nbo7.i8.exe")
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": key}, settings
-    reset_engine()
+    with api_client(tmp_path, user="nho", project="p", nbo_exe="/path/to/nbo7.i8.exe") as env:
+        yield env
 
 
 @pytest.fixture()
 def api_no_nbo(tmp_path):
-    settings, key = _api(tmp_path, "")
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": key}
-    reset_engine()
+    with api_client(tmp_path, user="nho", project="p", nbo_exe="") as env:
+        yield env[:2]
 
 
 def test_api_submit_reactivity_snapshots_every_state(api, monkeypatch):

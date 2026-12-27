@@ -16,12 +16,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from autodft import accounts
-from autodft.api.app import create_app
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from tests.conftest import api_client
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates"
 STATIC = TEMPLATE.parent / "static"
@@ -88,16 +84,8 @@ def test_every_static_file_is_referenced_and_exists():
 
 @pytest.fixture()
 def client(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        admin = accounts.get_user_by_username(session, "admin")
-        key = accounts.rotate_api_key(session, admin)
-    with TestClient(create_app(settings)) as c:
-        yield c, {"X-AutoDFT-API-Key": key}
-    reset_engine()
+    with api_client(tmp_path) as (c, headers, _):
+        yield c, headers
 
 
 def _served_dashboard(c, headers) -> str:
@@ -611,7 +599,6 @@ def test_a_user_load_blocks_at_once_and_shows_after_the_delay():
     assert out["later"]["indeterminate"]
     assert out["body"] == {"a": 1} and out["signal"]
     assert not out["done"]["blocked"] and not out["done"]["inert"]
-
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

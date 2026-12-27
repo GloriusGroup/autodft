@@ -8,19 +8,16 @@ directory is never created -- survived into a passing suite.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import select
 
-from autodft import accounts
-from autodft.api.app import create_app
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.models import Molecule, MoleculeState
 from autodft.paths import (
     InvalidProjectName,
     project_file_stem,
     safe_subdirectory,
 )
+from tests.conftest import api_client
 from tests.test_export_exclusion import _conformer
 
 
@@ -59,18 +56,11 @@ class TestExportDirectory:
 
 @pytest.fixture()
 def client(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        owner, key = accounts.create_user(session, "owner")
-        accounts.get_or_create_project(session, owner, "screening")
+    def seed(session):
         session.add(Molecule(smiles="CCO", project_name="owner/screening"))
-        session.commit()
-    with TestClient(create_app(settings)) as c:
-        yield c, {"X-AutoDFT-API-Key": key}, tmp_path
-    reset_engine()
+
+    with api_client(tmp_path, user="owner", project="screening", seed=seed) as (c, headers, _):
+        yield c, headers, tmp_path
 
 
 def _run_export_job(c, headers, response):

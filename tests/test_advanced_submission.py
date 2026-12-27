@@ -5,18 +5,17 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft import accounts, categories
-from autodft.api.app import create_app
+from autodft import categories
 from autodft.cli import submit as cli
 from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.models import CalculationEntrypoint, MoleculeState
 from autodft.qm.orca.advanced import CHOICES, defaults, resolve
+from tests.conftest import api_client
 from tests.fixtures.advanced.generate import LEGACY_HEADERS
 
 LEGACY = {f"header_{stage}": text for stage, text in LEGACY_HEADERS.items()}
@@ -24,18 +23,9 @@ LEGACY = {f"header_{stage}": text for stage, text in LEGACY_HEADERS.items()}
 
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        user, key = accounts.create_user(session, "nho")
-        accounts.get_or_create_project(session, user, "p")
-        session.commit()
     monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": key}, settings
-    reset_engine()
+    with api_client(tmp_path, user="nho", project="p") as env:
+        yield env
 
 
 def _stored(text: str) -> None:

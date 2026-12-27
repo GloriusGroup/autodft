@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from typing import Callable, Optional
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
@@ -17,6 +19,45 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+
+
+@contextmanager
+def api_client(
+    tmp_path, user: Optional[str] = None, project: Optional[str] = None,
+    seed: Optional[Callable] = None, raise_server_exceptions: bool = True, nbo_exe: Optional[str] = None,
+):
+    """(client, auth headers, settings) of an app on a fresh database in *tmp_path*.
+
+    The key is *user*'s (created, owning *project*), else admin's; *seed(session)* fills the database first.
+    """
+    from fastapi.testclient import TestClient
+
+    from autodft import accounts
+    from autodft.api.app import create_app
+    from autodft.config import Settings
+    from autodft.db import get_session, init_db, reset_engine
+
+    settings = Settings()
+    settings.storage.data_path = str(tmp_path)
+    if nbo_exe is not None:
+        settings.orca.nbo_exe = nbo_exe
+    reset_engine()
+    init_db(settings)
+    try:
+        with get_session(settings) as session:
+            if user is None:
+                key = accounts.rotate_api_key(session, accounts.get_user_by_username(session, "admin"))
+            else:
+                owner, key = accounts.create_user(session, user)
+                if project is not None:
+                    accounts.get_or_create_project(session, owner, project)
+            if seed is not None:
+                seed(session)
+            session.commit()
+        with TestClient(create_app(settings), raise_server_exceptions=raise_server_exceptions) as client:
+            yield client, {"X-AutoDFT-API-Key": key}, settings
+    finally:
+        reset_engine()
 
 
 @pytest.fixture(scope="session")

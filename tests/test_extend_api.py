@@ -6,14 +6,12 @@ import json
 from datetime import datetime, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import select
 
 from autodft import accounts, categories
-from autodft.api.app import create_app
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
+from tests.conftest import api_client
 
 OPT = "!wB97X-D3 def2-SVP Opt Freq\n"
 SP = "!wB97X-D3 def2-TZVP\n"
@@ -21,31 +19,25 @@ SP = "!wB97X-D3 def2-TZVP\n"
 
 @pytest.fixture()
 def api(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    with get_session(settings) as session:
-        user, key = accounts.create_user(session, "nho")
-        accounts.get_or_create_project(session, user, "p")
-        headers = [ComputationHeader(header_text=t) for t in ("!GOAT XTB2\n", OPT, SP)]
-        session.add_all(headers)
+    with api_client(tmp_path, user="nho", project="p", seed=_seed) as (client, headers, _):
+        yield client, headers
+
+
+def _seed(session):
+    headers = [ComputationHeader(header_text=t) for t in ("!GOAT XTB2\n", OPT, SP)]
+    session.add_all(headers)
+    session.commit()
+    ids = dict(confsearch_header_id=headers[0].id, optimization_header_id=headers[1].id,
+               singlepoint_header_id=headers[2].id)
+    for smiles, extra in (("CCO", {categories.UVVIS: True, "uvvis_nroots": 20, "uvvis_tda": False}),
+                          ("CC=O", {})):
+        mol = Molecule(smiles=smiles, project_name="nho/p")
+        session.add(mol)
         session.commit()
-        ids = dict(confsearch_header_id=headers[0].id, optimization_header_id=headers[1].id,
-                   singlepoint_header_id=headers[2].id)
-        for smiles, extra in (("CCO", {categories.UVVIS: True, "uvvis_nroots": 20, "uvvis_tda": False}),
-                              ("CC=O", {})):
-            mol = Molecule(smiles=smiles, project_name="nho/p")
-            session.add(mol)
-            session.commit()
-            session.add(MoleculeState(molecule_id=mol.id, description="S0", multiplicity=1, charge=0,
-                                      metadata_json=json.dumps({"max_conformers_S0": 3, **extra}), **ids))
-            session.add(MoleculeState(molecule_id=mol.id, description="T1", multiplicity=3, charge=0,
-                                      metadata_json=json.dumps({"max_conformers_T1": 3}), **ids))
-        session.commit()
-    with TestClient(create_app(settings)) as client:
-        yield client, {"X-AutoDFT-API-Key": key}
-    reset_engine()
+        session.add(MoleculeState(molecule_id=mol.id, description="S0", multiplicity=1, charge=0,
+                                  metadata_json=json.dumps({"max_conformers_S0": 3, **extra}), **ids))
+        session.add(MoleculeState(molecule_id=mol.id, description="T1", multiplicity=3, charge=0,
+                                  metadata_json=json.dumps({"max_conformers_T1": 3}), **ids))
 
 
 def test_extend_info_reports_what_is_there(api):
