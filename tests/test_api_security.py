@@ -70,7 +70,7 @@ class TestDestructiveRoutesRejectTraversal:
         return settings, tmp_path
 
     def test_wipe_preview_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes import api_project_wipe_preview
+        from autodft.api.routes.admin import api_project_wipe_preview
 
         _, tmp_path = wired
         response = api_project_wipe_preview("..", admin_identity)
@@ -78,7 +78,7 @@ class TestDestructiveRoutesRejectTraversal:
         assert (tmp_path / "CANARY").exists()
 
     def test_wipe_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes import WipeRequest, api_project_wipe
+        from autodft.api.routes.admin import WipeRequest, api_project_wipe
 
         _, tmp_path = wired
         response = api_project_wipe("..", WipeRequest(confirm=".."), admin_identity)
@@ -88,7 +88,7 @@ class TestDestructiveRoutesRejectTraversal:
         assert (tmp_path / "export_data").exists()
 
     def test_export_rejects_traversal(self, wired, admin_identity):
-        from autodft.api.routes import api_project_export
+        from autodft.api.routes.projects import api_project_export
 
         response = api_project_export("..", format="csv", identity=admin_identity)
         assert response.status_code == 400
@@ -101,7 +101,7 @@ class TestSubmitRequestBounds:
         controller down with it."""
         from pydantic import ValidationError
 
-        from autodft.api.routes import SubmitRequest
+        from autodft.api.submission import SubmitRequest
 
         with pytest.raises(ValidationError):
             SubmitRequest(smiles="C" * 20000, project="t")
@@ -109,13 +109,13 @@ class TestSubmitRequestBounds:
     def test_project_name_is_validated_on_submit(self):
         from pydantic import ValidationError
 
-        from autodft.api.routes import SubmitRequest
+        from autodft.api.submission import SubmitRequest
 
         with pytest.raises(ValidationError):
             SubmitRequest(smiles="CCO", project="..")
 
     def test_a_normal_submission_still_validates(self):
-        from autodft.api.routes import SubmitRequest
+        from autodft.api.submission import SubmitRequest
 
         request = SubmitRequest(smiles="CCO", project="additives_heteroarenes_new")
         assert request.project == "additives_heteroarenes_new"
@@ -251,7 +251,7 @@ class TestBatchSubmission:
 
     @pytest.fixture()
     def _submit(self, admin_identity):
-        from autodft.api.routes import SubmitBatchRequest, api_submit_batch
+        from autodft.api.routes.submit import SubmitBatchRequest, api_submit_batch
 
         def submit(**kwargs):
             return api_submit_batch(SubmitBatchRequest(**kwargs), admin_identity)
@@ -323,7 +323,7 @@ class TestSubmitEchoesWhereItLanded:
     def submit(self, tmp_path):
         from autodft import accounts
         from autodft.api.identity import Identity
-        from autodft.api.routes import SubmitBatchRequest, SubmitRequest, api_submit, api_submit_batch
+        from autodft.api.routes.submit import SubmitBatchRequest, SubmitRequest, api_submit, api_submit_batch
         from autodft.config import Settings as _Settings
         from autodft.db import get_session, init_db, reset_engine
 
@@ -369,7 +369,7 @@ class TestUnbootstrappedSubmissionOwner:
         from fastapi import HTTPException
 
         from autodft.api.identity import Identity
-        from autodft.api.routes import SubmitRequest, _submission_owner
+        from autodft.api.submission import SubmitRequest, submission_owner
         from autodft.config import Settings as _Settings
         from autodft.db import get_session, init_db, reset_engine
 
@@ -380,7 +380,7 @@ class TestUnbootstrappedSubmissionOwner:
         identity = Identity(username="ghost", is_admin=True, user_id=None)
         with get_session(settings) as session:
             with pytest.raises(HTTPException) as exc:
-                _submission_owner(
+                submission_owner(
                     session, identity, SubmitRequest(smiles="CCO", project="admin/reference_systems"),
                 )
         assert exc.value.status_code == 400

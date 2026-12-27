@@ -564,13 +564,14 @@ class TestReadsHoldOffTheArchive:
     def test_a_download_ends_its_read_when_sent_abandoned_or_failed(self, env, tmp_path):
         import asyncio
 
-        from autodft.api import project_jobs, routes
+        from autodft.api import project_jobs
+        from autodft.api.routes import projects
 
         assert _file(env, "opt").status_code == 200
         assert project_jobs.reads_in_flight("owner/p") == 0
 
         (tmp_path / "f.out").write_text("x\n" * 1000)
-        response = routes._while_reading("owner/p", lambda: routes._ReadResponse(tmp_path / "f.out"))
+        response = projects._while_reading("owner/p", lambda: projects._ReadResponse(tmp_path / "f.out"))
         assert project_jobs.reads_in_flight("owner/p") == 1
 
         async def receive():
@@ -587,7 +588,7 @@ class TestReadsHoldOffTheArchive:
             raise RuntimeError("lookup failed")
 
         with pytest.raises(RuntimeError):
-            routes._while_reading("owner/p", broken)
+            projects._while_reading("owner/p", broken)
         assert project_jobs.reads_in_flight("owner/p") == 0
 
 
@@ -598,7 +599,9 @@ def test_orca_plot_sits_next_to_orca():
 
 
 def test_the_molecules_page_has_the_toggles_and_viewer():
-    html = (Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates" / "dashboard.html").read_text()
+    from tests.test_dashboard import dashboard_source
+
+    html = dashboard_source()
     for needle in ('id="showEnergies"', 'id="showDensities"', 'id="densityModal"', 'id="densityIso"',
                    "'sp-energies'", "'sp-densities'", "'/densities/'", "{ method: 'POST', signal: ctl.signal }", "energiesP",
                    "https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js"):
@@ -836,9 +839,9 @@ def test_the_download_probe_reads_one_byte_and_ends_its_read(env):
     (150 * 2**20, False, True, False),
 ])
 def test_a_large_cube_asks_before_loading(size, answer, asked, shown):
-    from tests.test_dashboard import TEMPLATE, _functions
+    from tests.test_dashboard import _functions, dashboard_source
 
-    html = (TEMPLATE / "dashboard.html").read_text()
+    html = dashboard_source()
     limit = re.search(r"\n *var DENSITY_ASK_BYTES = .*\n", html).group(0)
     script = (limit + _functions("projectPath", "detailText", "apiError", "webglAvailable", "openDensityModal", "closeDensityModal") + """
 var els = {};

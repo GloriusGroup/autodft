@@ -135,18 +135,18 @@ def test_without_a_window_no_state_carries_one(engine, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("window", [2.5, None])
 def test_the_api_writes_the_window_only_when_set(session, window):
-    from autodft.api.routes import SubmitRequest, _new_entrypoint
+    from autodft.api.submission import SubmitRequest, new_entrypoint
 
     body = SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window)
-    entry = _new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
+    entry = new_entrypoint(session, body, "c1ccccc1", headers=("!GOAT XTB2\n", "!B3LYP OPT\n", "!B3LYP\n"))
     assert json.loads(entry.request_metadata).get("conformer_diversity_window") == window
 
 
 @pytest.mark.parametrize("window", [0.0, -1.0, float("nan")])
 def test_the_api_refuses_a_window_not_above_zero(window):
-    from autodft.api.routes import SubmitRequest, _conformers_error
+    from autodft.api.submission import SubmitRequest, conformers_error
 
-    response = _conformers_error(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window))
+    response = conformers_error(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window))
     assert response is not None and response.status_code == 400
 
 

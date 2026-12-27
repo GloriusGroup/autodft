@@ -614,7 +614,7 @@ class TestConcurrentWipeOverHttp:
         import json
 
         from autodft.api import routes
-        from autodft.api.routes import WipeRequest, api_project_wipe
+        from autodft.api.routes.admin import WipeRequest, api_project_wipe
         from autodft.config import Settings
         from autodft.db import init_db, reset_engine
 
@@ -726,7 +726,7 @@ class TestReassign:
 
     @staticmethod
     def _reassign(admin_identity, owner="lab"):
-        from autodft.api.routes import ReassignRequest, api_reassign_project
+        from autodft.api.routes.admin import ReassignRequest, api_reassign_project
 
         return api_reassign_project("nho/p", ReassignRequest(owner=owner), admin_identity)
 
@@ -876,7 +876,7 @@ class TestReassign:
     def test_the_new_owner_downloads_a_moved_export(self, archived, admin_identity):
         from autodft import accounts
         from autodft.api.identity import Identity
-        from autodft.api.routes import api_job_download
+        from autodft.api.routes.projects import api_job_download
         from autodft.db import get_session
         from autodft.models import ProjectJob, ProjectJobKind
 
