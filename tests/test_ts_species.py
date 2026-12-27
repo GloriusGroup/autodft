@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from fractions import Fraction
 
 import pytest
 
@@ -23,9 +24,9 @@ def _sp(i, formula, charge=0, m=1, family=("f",), version="7.0"):
 
 
 def test_spin_set():
-    assert species.spin_set([1]) == {0}
-    assert species.spin_set([2, 2]) == {0, 1}
-    assert species.spin_set([3, 2]) == {0.5, 1.5}
+    assert species.spin_set([1]) == {Fraction(0)}
+    assert species.spin_set([2, 2]) == {Fraction(0), Fraction(1)}
+    assert species.spin_set([3, 2]) == {Fraction(1, 2), Fraction(3, 2)}
 
 
 @pytest.mark.parametrize("react, prod, allowed", [
@@ -173,3 +174,48 @@ def test_broken_conformer_is_left_out(session, project, monkeypatch):
                         lambda s, ids: {i: {"lost": [[0, 1]]} for i in ids})
     assert species.species_of_project(session, "nho/p") == []
 
+
+
+def test_pair_equal_to_reactants_dropped_in_a_larger_pool():
+    a, b, c, d = _sp(1, "C"), _sp(2, "O"), _sp(3, "N"), _sp(4, "CO")
+    found = species.candidates([a, b, c, d], [a, b])
+    assert _ids(found) == [((4,), (1,))]
+
+
+def test_lone_reactant_without_candidates():
+    a = _sp(1, "CH")
+    assert species.candidates([a], [a]) == []
+    assert species.candidates([a, _sp(2, "H")], [a]) == []
+    assert species.candidates([a, _sp(2, "CH", m=3)], [a]) == []
+
+
+def test_state_with_successful_followups_is_not_finished(session, project):
+    from sqlmodel import select
+
+    _, st = project("O", extra=TaskStatus.successful)
+    opt = session.exec(select(ComputationTask).where(ComputationTask.state_id == st.id,
+                                                      ComputationTask.task_type == TaskType.optimization)).one()
+    opt.has_followups = True
+    session.add(opt)
+    session.commit()
+    entries, skipped = species.species_report(session, "nho/p")
+    assert entries == [] and st.id in skipped
+
+
+def test_failed_optimisation_is_not_pickable(session):
+    header = ComputationHeader(header_text="!B3LYP Opt Freq\n")
+    session.add(header)
+    session.commit()
+    mol = Molecule(smiles="O", project_name="nho/p")
+    session.add(mol)
+    session.commit()
+    st = MoleculeState(molecule_id=mol.id, description="S0", multiplicity=1, charge=0, metadata_json="{}",
+                       confsearch_header_id=header.id, optimization_header_id=header.id,
+                       singlepoint_header_id=header.id)
+    session.add(st)
+    session.commit()
+    session.add(ComputationTask(task_type=TaskType.optimization, status=TaskStatus.failed, state_id=st.id,
+                                header_id=header.id, has_followups=False))
+    session.commit()
+    entries, skipped = species.species_report(session, "nho/p")
+    assert entries == [] and st.id in skipped

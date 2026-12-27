@@ -110,12 +110,13 @@ def candidates(pool: list, reactants: list) -> list[Candidate]:
 
     out = [c for s in by_key.get(_key({"formula": target, "charge": charge}), [])
            if s["state_id"] not in taken and (c := found((s,)))]
+    position = {s["state_id"]: i for i, s in enumerate(pool)}
     for i, b in enumerate(pool):
         if not is_submultiset(b["formula"], target):
             continue
         rest = _key({"formula": target - b["formula"], "charge": charge - b["charge"]})
         for c in by_key.get(rest, []):
-            if pool.index(c) < i or sorted([b["state_id"], c["state_id"]]) == taken:
+            if position[c["state_id"]] < i or sorted([b["state_id"], c["state_id"]]) == taken:
                 continue
             if cand := found((b, c)):
                 out.append(cand)
