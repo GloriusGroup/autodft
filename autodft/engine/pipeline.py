@@ -8,6 +8,8 @@ a single cycle, useful in tests).
 from __future__ import annotations
 
 import logging
+import signal
+import threading
 import time
 from typing import Collection
 
@@ -32,6 +34,8 @@ from autodft.qm.orca.parser import OrcaParser
 
 logger = logging.getLogger(__name__)
 
+_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
 
 class PipelineWorker:
     """Orchestrates the eight-step pipeline cycle.
@@ -51,33 +55,64 @@ class PipelineWorker:
         self.settings = settings
         self.scheduler = scheduler
         self.qm_engine = qm_engine
+        # Set by the first SIGINT/SIGTERM under run_forever.
+        self.stop = threading.Event()
+        self._signals_armed = False
 
     def run_forever(self) -> None:
-        """Main loop -- runs until interrupted (e.g. ``KeyboardInterrupt``).
-
-        Each iteration calls :meth:`tick` and then sleeps for the
-        configured interval.
-        """
+        """Tick, then wait the configured interval, until a SIGINT/SIGTERM or ``KeyboardInterrupt``."""
         logger.info(
             "Pipeline worker starting (interval=%ds)",
             self.settings.pipeline.loop_interval_seconds,
         )
-        while True:
-            try:
-                self.tick()
-            except KeyboardInterrupt:
-                logger.info("Pipeline worker interrupted -- shutting down")
-                break
-            except Exception:
-                logger.exception("Error in pipeline tick")
+        previous = {sig: signal.getsignal(sig) for sig in _STOP_SIGNALS}
+        self._signals_armed = True
+        try:
+            while not self.stop.is_set():
+                try:
+                    self.tick()
+                except KeyboardInterrupt:
+                    logger.info("Pipeline worker interrupted -- shutting down")
+                    break
+                except Exception:
+                    logger.exception("Error in pipeline tick")
+                self._wait(self.settings.pipeline.loop_interval_seconds)
+        finally:
+            self._signals_armed = False
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
-            time.sleep(self.settings.pipeline.loop_interval_seconds)
+    def _arm_stop_signals(self) -> None:
+        """(Re)install the SIGINT/SIGTERM handlers; RDKit embedding or matching leaves its own SIGINT handler."""
+        if self._signals_armed:
+            for sig in _STOP_SIGNALS:
+                signal.signal(sig, self._on_stop_signal)
+
+    def _on_stop_signal(self, signum, frame) -> None:  # noqa: ANN001
+        """The first signal stops after the current step, a second one at once."""
+        if self.stop.is_set():
+            raise KeyboardInterrupt
+        logger.info("%s received; stopping after the current step", signal.Signals(signum).name)
+        self.stop.set()
+
+    def _wait(self, seconds: float) -> None:
+        """Sleep *seconds* in slices of at most one, re-arming the handlers, until a stop."""
+        deadline = time.monotonic() + seconds
+        while not self.stop.is_set():
+            self._arm_stop_signals()
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(left, 1.0))
 
     def _run_step(self, session, label: str, fn):
-        """Run one pipeline step, commit it, and contain its failures; *fn*'s result, or False if it raised.
+        """Run one pipeline step, commit it, and contain its failures; *fn*'s result, or False if it raised or stopped.
 
         Each step commits on its own so that one raising job cannot discard the rest of the tick's progress.
         """
+        self._arm_stop_signals()
+        if self.stop.is_set():
+            return False
         logger.debug("Step: %s", label)
         try:
             result = fn()

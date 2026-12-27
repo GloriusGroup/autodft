@@ -13,7 +13,7 @@ import shlex
 import subprocess
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -193,7 +193,10 @@ class SlurmScheduler(Scheduler):
 
     # Parsable (no column width, so no truncated states) and allocations only
     # (ORCA's mpirun adds one step per module call).
-    _SACCT_ARGS = ["-X", "-P", "--format=JobID,State", "--noheader"]
+    _SACCT_ARGS = ["-X", "-P", "--format=JobID,State,Submit", "--noheader"]
+    # Job ids wrap around and slurmdbd keeps the old jobs under them; -S still
+    # lists every job pending or running now, whatever its age.
+    _SACCT_WINDOW = timedelta(days=60)
 
     @staticmethod
     def _normalize_state(raw: str) -> str:
@@ -208,14 +211,20 @@ class SlurmScheduler(Scheduler):
 
     @classmethod
     def _parse_sacct(cls, stdout: str) -> dict[str, str]:
-        """``{job_id: state}`` from ``sacct -P`` output; the first line per job wins."""
+        """``{job_id: state}`` from ``sacct -P`` output; the latest Submit per job wins."""
         out: dict[str, str] = {}
+        submitted: dict[str, str] = {}
         for line in stdout.splitlines():
-            job_id, sep, state = line.strip().partition("|")
+            job_id, sep, rest = line.strip().partition("|")
+            state, _, submit = rest.partition("|")
             if not sep or not state.strip():
                 continue
             # Steps appear as "12345.batch" / "12345.0"; keep the parent.
-            out.setdefault(job_id.split(".")[0], cls._normalize_state(state))
+            job_id = job_id.split(".")[0]
+            if job_id in out and submit <= submitted[job_id]:
+                continue
+            out[job_id] = cls._normalize_state(state)
+            submitted[job_id] = submit
         return out
 
     def get_status(self, job_id: str) -> str:
@@ -234,9 +243,10 @@ class SlurmScheduler(Scheduler):
             return out
 
         absent: list[str] = []
+        since = (datetime.now() - self._SACCT_WINDOW).strftime("%Y-%m-%dT%H:%M:%S")
         for start in range(0, len(job_ids), self._SACCT_CHUNK):
             chunk = [str(j) for j in job_ids[start:start + self._SACCT_CHUNK]]
-            cmd = self._command(["sacct", "-j", ",".join(chunk), *self._SACCT_ARGS])
+            cmd = self._command(["sacct", "-j", ",".join(chunk), "-S", since, *self._SACCT_ARGS])
             try:
                 result = subprocess.run(
                     cmd, capture_output=True, text=True, check=True,
