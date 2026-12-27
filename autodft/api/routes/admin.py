@@ -517,7 +517,7 @@ def api_reset_database(
             with get_session() as session:
                 return admin_ops.reset_database(
                     session, settings.comp_data_path, settings.export_data_path,
-                    delete_files=body.delete_files, keep_headers=body.keep_headers,
+                    data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
                     scheduler=_admin_scheduler(settings),
                 )
     except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:

@@ -1137,7 +1137,10 @@ class TestWipes:
         for mid in (*project["victim"], *project["bystander"]):
             self._result_for(session, mid)
 
-        admin_ops.reset_database(session, project["comp_root"], project["export_root"], background=False)
+        admin_ops.reset_database(
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
+            background=False,
+        )
         assert session.exec(select(JobResult)).all() == []
 
 

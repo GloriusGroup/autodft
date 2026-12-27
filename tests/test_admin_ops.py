@@ -115,6 +115,18 @@ class TestRemoveTree:
     def test_a_missing_tree_is_not_an_error(self, tmp_path):
         assert admin_ops._remove_tree(tmp_path / "nope") == (False, 0)
 
+    def test_a_symlinked_dir_loses_only_the_link(self, tmp_path):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        target = tmp_path / "mol_1"
+        target.mkdir()
+        (target / "linked").symlink_to(outside, target_is_directory=True)
+
+        assert admin_ops._remove_tree(target)[0] is True
+        assert not target.exists()
+        assert (outside / "keep.txt").read_text() == "keep"
+
 
 class TestExclusive:
     def test_a_second_operation_is_refused_not_queued(self):
@@ -239,7 +251,7 @@ def _wipe(op, session, project, scheduler=None):
         return admin_ops.wipe_project(session, "victim", *roots, scheduler=scheduler, background=False)
     if op == "molecule":
         return admin_ops.wipe_molecule(session, project["victim"][0], roots[0], scheduler=scheduler)
-    return admin_ops.reset_database(session, *roots, scheduler=scheduler, background=False)
+    return admin_ops.reset_database(session, *roots, data_path=roots[0].parent, scheduler=scheduler, background=False)
 
 
 class TestMidSbatch:
@@ -477,7 +489,8 @@ class TestDiskUsage:
 class TestResetDatabase:
     def test_empties_every_table_but_keeps_headers(self, session, project):
         result = admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"], background=False,
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
+            background=False,
         )
 
         assert result["rows"]["molecules"] == 3
@@ -490,7 +503,7 @@ class TestResetDatabase:
 
     def test_files_can_be_kept(self, session, project):
         admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"],
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
             delete_files=False, background=False,
         )
         assert list(project["comp_root"].iterdir()) != []
@@ -498,11 +511,20 @@ class TestResetDatabase:
     def test_cancels_everything_running(self, session, project):
         scheduler = _StubScheduler()
         result = admin_ops.reset_database(
-            session, project["comp_root"], project["export_root"],
+            session, project["comp_root"], project["export_root"], data_path=project["comp_root"].parent,
             scheduler=scheduler, background=False,
         )
         assert result["jobs_cancelled"] == 3
         assert len(scheduler.cancelled) == 3
+
+    @pytest.mark.parametrize("root", ["comp_root", "export_root"])
+    def test_a_data_root_holding_the_database_is_not_emptied(self, session, project, root):
+        data_path = project[root]
+        (data_path / "autodft.db").write_text("db")
+        admin_ops.reset_database(
+            session, project["comp_root"], project["export_root"], data_path=data_path, background=False,
+        )
+        assert (data_path / "autodft.db").read_text() == "db"
 
 
 class TestBackgroundRemoval:
@@ -576,7 +598,7 @@ class TestBackgroundRemoval:
         process, so mol_1 gets recreated within a tick. If the deleter were
         still walking the old mol_1 it would be walking the new one."""
         comp_root = project["comp_root"]
-        result = admin_ops.reset_database(session, comp_root, project["export_root"])
+        result = admin_ops.reset_database(session, comp_root, project["export_root"], data_path=comp_root.parent)
 
         # comp_data itself was renamed aside and recreated empty -- one
         # rename for the whole tree, not one per molecule.
