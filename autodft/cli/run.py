@@ -109,8 +109,9 @@ def _run(settings, scheduler: str, once: bool) -> None:  # noqa: ANN001
         try:
             worker.run_forever()
         except KeyboardInterrupt:
-            console.print("\n[yellow]Shutting down...[/yellow]")
-            logger.info("Pipeline worker stopped by user")
+            pass
+        console.print("\n[yellow]Shutting down...[/yellow]")
+        logger.info("Pipeline worker stopped by user")
 
 
 def _start_api_server(settings) -> None:  # noqa: ANN001
