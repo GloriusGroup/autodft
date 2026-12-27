@@ -76,6 +76,12 @@ _SBATCH_RETRYING = f"{SBATCH_FAILED} (retrying)"
 # fail_reason prefix of such a job SLURM was found not to have.
 _NOT_ACCEPTED = "not in SLURM after"
 _SBATCH_REJECTED = re.compile(r"^sbatch failed \(rejected (\d+)/")
+# A job written but never handed to sbatch.
+UNSENT = (
+    col(ComputationJob.slurm_jobid).is_(None),
+    col(ComputationJob.slurm_status).is_(None),
+    col(ComputationJob.success).is_(None),
+)
 
 
 # ======================================================================
@@ -733,6 +739,17 @@ def create_singlepoint_task(
 # Step 6a -- Create retry jobs for pending tasks with failed attempts
 # ======================================================================
 
+def _runnable(
+    session: Session, tasks: list[ComputationTask], blocked_owners: Collection[str],
+) -> list[ComputationTask]:
+    """*tasks* that may get a job: not archived (files gone), not in a paused project, owner not breaker-blocked."""
+    tasks = [t for t in tasks if not _molecule_is_archived(session, t)]
+    paused = paused_project_names(session)
+    if paused:
+        tasks = [t for t in tasks if _task_project(session, t) not in paused]
+    return _unblocked(session, tasks, blocked_owners)
+
+
 def create_retry_jobs(
     session: Session, settings: Settings, qm_engine: OrcaParser,
     blocked_owners: Collection[str] = (),
@@ -747,17 +764,7 @@ def create_retry_jobs(
         )
     ).all()
 
-    # A retry would recreate an archived molecule's deleted job folders.
-    pending_tasks = [t for t in pending_tasks if not _molecule_is_archived(session, t)]
-
-    # Don't create retry jobs for a project being archived/exported.
-    paused = paused_project_names(session)
-    if paused:
-        pending_tasks = [t for t in pending_tasks if _task_project(session, t) not in paused]
-    # Nor for an owner whose circuit breaker has tripped.
-    pending_tasks = _unblocked(session, pending_tasks, blocked_owners)
-
-    for task_id in [t.id for t in pending_tasks]:
+    for task_id in [t.id for t in _runnable(session, pending_tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
         if task is not None and task.status == TaskStatus.pending and _retry_task(session, task, settings, qm_engine):
             session.commit()
@@ -833,15 +840,7 @@ def start_new_tasks(
         ).order_by(ComputationTask.id.asc())  # type: ignore[union-attr]
     ).all()
 
-    # An archived molecule's files are gone, and a paused project's are being archived or exported.
-    tasks = [t for t in tasks if not _molecule_is_archived(session, t)]
-    paused = paused_project_names(session)
-    if paused:
-        tasks = [t for t in tasks if _task_project(session, t) not in paused]
-    # Nor for an owner whose circuit breaker has tripped.
-    tasks = _unblocked(session, tasks, blocked_owners)
-
-    for task_id in [t.id for t in tasks]:
+    for task_id in [t.id for t in _runnable(session, tasks, blocked_owners)]:
         task = session.get(ComputationTask, task_id)
         if task is not None and _start_task(session, task, settings, qm_engine):
             session.commit()
@@ -1005,9 +1004,7 @@ def _submission_rows(
         .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
         .where(
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             col(Molecule.archived).is_(False),
         )
         .order_by(
@@ -1116,9 +1113,7 @@ def _claim(session: Session, job_id: int) -> bool:
         update(ComputationJob)
         .where(
             col(ComputationJob.id) == job_id,
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             _unpaused(ComputationJob.task_id),
         )
         .values(slurm_status=SlurmStatus.SUBMITTING.value)
@@ -1144,9 +1139,7 @@ def _resolve_paused_sbatch_failures(session: Session, scheduler: Scheduler) -> N
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
         .where(
             col(Molecule.project_name).in_(sorted(paused)),
-            col(ComputationJob.slurm_jobid).is_(None),
-            col(ComputationJob.slurm_status).is_(None),
-            col(ComputationJob.success).is_(None),
+            *UNSENT,
             col(ComputationJob.fail_reason).startswith(SBATCH_FAILED),
         )
     ).all()

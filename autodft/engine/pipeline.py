@@ -18,6 +18,7 @@ from autodft.engine.photophysics import advance_photophysics
 from autodft.engine.s0_seed import advance_s0_seeds
 from autodft.engine.scheduler import Scheduler
 from autodft.engine.state_machine import (
+    UNSENT,
     create_retry_jobs,
     process_finished_jobs,
     start_followup_tasks,
@@ -194,9 +195,7 @@ class PipelineWorker:
             .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
             .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
             .where(
-                col(ComputationJob.slurm_jobid).is_(None),
-                col(ComputationJob.slurm_status).is_(None),
-                col(ComputationJob.success).is_(None),
+                *UNSENT,
                 col(Molecule.archived).is_(False),
                 *unblocked,
             )
