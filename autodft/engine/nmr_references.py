@@ -19,6 +19,7 @@ from sqlmodel import Session, col, select
 from autodft import categories
 from autodft.accounts import ADMIN_USERNAME
 from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import method_settings, stored_method_settings
 
 REFERENCE_PROJECT = "reference_systems"
@@ -167,10 +168,10 @@ def _reference_known(session, smiles, header_optimization, header_singlepoint, m
         ).all():
             opt = session.get(ComputationHeader, state.optimization_header_id) if state.optimization_header_id else None
             sp = session.get(ComputationHeader, state.singlepoint_header_id) if state.singlepoint_header_id else None
-            state_metadata = json.loads(state.metadata_json or "{}")
+            meta = state_metadata(state)
             if (opt and sp and (opt.header_text, sp.header_text) == (header_optimization, header_singlepoint)
-                    and method_key(state_metadata) == method
-                    and stored_method_settings(state_metadata) == settings):
+                    and method_key(meta) == method
+                    and stored_method_settings(meta) == settings):
                 return molecule
 
     for entry in session.exec(
