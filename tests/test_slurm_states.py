@@ -22,12 +22,13 @@ from autodft.qm.base import QMResult
 
 
 def _fake_sacct(
-    states: dict[str, str], steps: int = 3, queue: dict[str, tuple[str, str]] | None = None,
+    states: dict[str, str | list[tuple[str, str]]], steps: int = 3, queue: dict[str, tuple[str, str]] | None = None,
     sacct_fails: bool = False, squeue_fails: bool = False, scancel_fails: bool = False,
 ):
     """A subprocess.run stand-in that formats like sacct for the flags it is given.
 
     *queue* is what slurmctld holds, ``{job_id: (state, reason)}``, for squeue.
+    A *states* value may be several ``(state, submit)`` records under one reused id.
     """
     calls: list[list[str]] = []
     queue = queue or {}
@@ -53,18 +54,25 @@ def _fake_sacct(
             return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
         if sacct_fails:
             raise subprocess.CalledProcessError(1, cmd, output="", stderr="slurmdbd: error")
+        since = argv[argv.index("-S") + 1] if "-S" in argv else ""
         rows = []
         for jid in ids:
-            if jid not in states:
-                continue
-            rows.append((jid, states[jid]))
-            if "-X" not in argv:
-                rows += [(f"{jid}.batch", "COMPLETED")] + [(f"{jid}.{i}", "COMPLETED") for i in range(steps)]
+            records = states.get(jid, [])
+            if isinstance(records, str):
+                records = [(records, "2026-12-27T12:00:00")]
+            for state, submit in records:
+                if submit < since and state not in ("PENDING", "RUNNING"):
+                    continue  # -S: finished before the window
+                rows.append((jid, state, submit))
+                if "-X" not in argv:
+                    rows += [(f"{jid}.batch", "COMPLETED", submit)]
+                    rows += [(f"{jid}.{i}", "COMPLETED", submit) for i in range(steps)]
+        with_submit = any(a.startswith("--format=") and "Submit" in a for a in argv)
         if "-P" in argv:
-            out = "".join(f"{j}|{s}\n" for j, s in rows)
+            out = "".join(f"{j}|{s}|{t}\n" if with_submit else f"{j}|{s}\n" for j, s, t in rows)
         else:
             # Fixed-width columns: State is 10 wide and a longer value ends in "+".
-            out = "".join(f"{j:>12} {s if len(s) <= 10 else s[:9] + '+':>10} \n" for j, s in rows)
+            out = "".join(f"{j:>12} {s if len(s) <= 10 else s[:9] + '+':>10} \n" for j, s, _ in rows)
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
 
     run.calls = calls
@@ -134,6 +142,14 @@ class TestSacctParsing:
         fake = fake_sacct({}, sacct_fails=True)
         assert SlurmScheduler().get_statuses(["106"]) == {"106": "UNKNOWN"}
         assert all(c[0] == "sacct" for c in fake.calls)  # squeue alone cannot tell a finished job from none
+
+    def test_an_old_job_under_a_reused_id_is_not_read_for_a_new_one(self, fake_sacct):
+        fake_sacct({"636430": [("COMPLETED", "2025-04-29T08:08:39")]}, queue={"636430": ("PENDING", "None")})
+        assert SlurmScheduler().get_statuses(["636430"]) == {"636430": "PENDING"}
+
+    def test_the_latest_submission_under_a_reused_id_wins(self, fake_sacct):
+        fake_sacct({"636430": [("COMPLETED", "2025-04-29T08:08:39"), ("PENDING", "2026-12-27T15:43:02")]})
+        assert SlurmScheduler().get_statuses(["636430"]) == {"636430": "PENDING"}
 
     def test_queries_ask_for_allocations_only_in_parsable_form(self, fake_sacct):
         fake = fake_sacct({"101": "RUNNING"})
