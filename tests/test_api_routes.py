@@ -161,3 +161,44 @@ def test_deleted_headers_are_listed_for_admin_only(env):
 
     assert deleted("owner") == []
     assert len(deleted("admin")) == 1
+
+
+@pytest.mark.parametrize("path, body", [("/api/submit", {"smiles": "CCO"}),
+                                        ("/api/submit-batch", {"smiles_list": ["CCO"]})])
+def test_an_unknown_header_id_is_refused_not_defaulted(env, path, body):
+    from sqlmodel import select
+
+    from autodft.models import CalculationEntrypoint
+
+    reply = env["client"].post(path, headers=env["owner"],
+                               json={**body, "project": "p", "header_optimization_id": 9999})
+    assert reply.status_code == 400
+    assert "header #9999 does not exist" in reply.json()["detail"]
+    with get_session() as session:
+        assert session.exec(select(CalculationEntrypoint)).all() == []
+
+
+@pytest.mark.parametrize("path, body", [("/api/submit", {"smiles": "CCN"}),
+                                        ("/api/submit-batch", {"smiles_list": ["CCN"]}),
+                                        ("/api/projects/owner:p/extend", {"smiles_list": ["CCO"],
+                                                                          "request_spec_ir": True})])
+def test_a_submission_during_a_wipe_of_its_project_is_refused(env, path, body):
+    from sqlmodel import select
+
+    from autodft.api import project_jobs
+    from autodft.models import CalculationEntrypoint
+
+    with project_jobs.wiping("owner/p"):
+        reply = env["client"].post(path, headers=env["owner"], json={**body, "project": "p"})
+    assert reply.status_code == 409, reply.text
+    assert "being wiped" in reply.json()["detail"]
+    with get_session() as session:
+        assert session.exec(select(CalculationEntrypoint)).all() == []
+
+
+def test_a_refused_batch_creates_no_project(env):
+    reply = env["client"].post("/api/submit-batch", headers=env["owner"],
+                               json={"smiles_list": ["not-a-smiles"], "project": "fresh"})
+    assert reply.json()["counts"] == {"queued": 0, "rejected": 1}
+    with get_session() as session:
+        assert accounts.get_project(session, "owner/fresh") is None

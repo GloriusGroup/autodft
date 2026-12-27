@@ -226,6 +226,16 @@ header's text again when it expands the entrypoint of a non-admin author
 (package defaults excepted), and a non-admin Extend whose project headers
 include a deleted one.
 
+A `header_*_id` no stored header has answers **400** ("header #N does not
+exist"); it no longer falls back to the text or the default. A body field
+this table does not list answers **422** with the field named in the
+error's `loc`, so a misspelt option (`request_T1` for `request_t1`) is
+refused rather than silently dropped. Submit, submit-batch and Extend
+answer **409** while the project is being wiped, the database is being
+reset, or the project has an archive or export running; the check and the
+insert happen under the same lock as a wipe's, so nothing lands in a
+project a wipe has just emptied.
+
 **Body — every option:**
 
 | Field                                       | Type   | Default       | Notes                                                                                       |
@@ -1252,7 +1262,7 @@ Five properties worth knowing:
   `Export and Delete is running for this project.` for the archive), and
   a reset while any project has one. Until the wipe's rows are gone, an
   export or archive of that project (any project, for a reset) answers
-  **409**.
+  **409**, and so does a submission to it (to any project, for a reset).
 
 ### Sizes, and why they are not free
 

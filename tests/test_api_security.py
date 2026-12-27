@@ -358,30 +358,16 @@ class TestSubmitEchoesWhereItLanded:
         assert result["counts"]["queued"] == 2
 
 
-class TestUnbootstrappedSubmissionOwner:
-    """The shared-password admin path (no account row for the caller) is not
-    a way around the reserved reference-project name."""
+class TestReservedProject:
+    """The NMR reference project's name is the pipeline's, never a submission's."""
 
-    def test_it_refuses_the_reference_project_too(self, tmp_path):
-        from fastapi import HTTPException
+    def test_target_project_refuses_the_reference_project(self):
+        from autodft.api.submission import SubmissionRefused, SubmitRequest, target_project
+        from autodft.engine.nmr_references import REFERENCE_PROJECT
 
-        from autodft.api.identity import Identity
-        from autodft.api.submission import SubmitRequest, submission_owner
-        from autodft.config import Settings as _Settings
-        from autodft.db import get_session, init_db, reset_engine
-
-        settings = _Settings()
-        settings.storage.data_path = str(tmp_path)
-        reset_engine()
-        init_db(settings)
-        identity = Identity(username="ghost", is_admin=True, user_id=None)
-        with get_session(settings) as session:
-            with pytest.raises(HTTPException) as exc:
-                submission_owner(
-                    session, identity, SubmitRequest(smiles="CCO", project="admin/reference_systems"),
-                )
-        assert exc.value.status_code == 400
-        reset_engine()
+        with pytest.raises(SubmissionRefused) as exc:
+            target_project("admin", SubmitRequest(smiles="CCO", project=REFERENCE_PROJECT))
+        assert exc.value.status == 400
 
 
 class TestAuthUnderWriteLock:

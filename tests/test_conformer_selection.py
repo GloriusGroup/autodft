@@ -144,10 +144,11 @@ def test_the_api_writes_the_window_only_when_set(session, window):
 
 @pytest.mark.parametrize("window", [0.0, -1.0, float("nan")])
 def test_the_api_refuses_a_window_not_above_zero(window):
-    from autodft.api.submission import SubmitRequest, conformers_error
+    from autodft.api.submission import SubmissionRefused, SubmitRequest, check_options
 
-    response = conformers_error(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window))
-    assert response is not None and response.status_code == 400
+    with pytest.raises(SubmissionRefused) as exc:
+        check_options(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window), privileged=True)
+    assert exc.value.status == 400 and "conformer_diversity_window" in exc.value.detail
 
 
 @pytest.mark.parametrize("window", [2.5, None])

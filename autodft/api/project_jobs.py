@@ -144,6 +144,18 @@ def assert_no_active_job(session: Session, qualified_name: str) -> None:
         )
 
 
+def refuse_while_busy(session: Session, qualified_name: str) -> None:
+    """Raise :class:`JobInProgress` during a database reset, a wipe of *qualified_name* or a job on it.
+
+    Call it under :func:`creation_lock`, so none of them can start before the caller commits.
+    """
+    if None in _wiping:
+        raise JobInProgress("The database is being reset.")
+    if qualified_name in _wiping:
+        raise JobInProgress(f"Project {qualified_name!r} is being wiped.")
+    assert_no_active_job(session, qualified_name)
+
+
 def archive_running(session: Session, qualified_name: str) -> bool:
     """Whether *qualified_name*'s Export and Delete is running."""
     existing = active_job(session, qualified_name)
@@ -287,7 +299,7 @@ def start_job(
             # A wipe may have emptied it since the caller looked.
             if session.exec(select(Molecule.id).where(Molecule.project_name == qualified_name)).first() is None:
                 raise ProjectGone(f"Project {qualified_name!r} has no molecules.")
-            assert_no_active_job(session, qualified_name)
+            refuse_while_busy(session, qualified_name)
             job = ProjectJob(
                 qualified_name=qualified_name,
                 owner_id=owner_id,

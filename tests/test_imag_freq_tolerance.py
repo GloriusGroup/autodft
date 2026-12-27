@@ -316,10 +316,13 @@ def test_api_refuses_strict_convergence(api, route, body, value):
     assert "imag_freq_tolerance" in r.json()["detail"] and "strict_convergence" in r.json()["detail"]
 
 
-def test_api_still_ignores_other_unknown_fields(api):
+@pytest.mark.parametrize("path, body", [("/api/submit", SUBMIT),
+                                        ("/api/submit-batch", {"smiles_list": ["CCO"], "project": "p"})])
+def test_api_refuses_unknown_fields_by_name(api, path, body):
     client, key, _ = api
-    r = client.post("/api/submit", headers=key, json={**SUBMIT, "colour": "blue"})
-    assert r.status_code == 200, r.text
+    r = client.post(path, headers=key, json={**body, "request_T1": True})
+    assert r.status_code == 422, r.text
+    assert any(err["loc"][-1] == "request_T1" for err in r.json()["detail"])
 
 
 @pytest.mark.parametrize("sent, stored", [({}, 0.0), ({"imag_freq_tolerance": -10}, -10.0)])

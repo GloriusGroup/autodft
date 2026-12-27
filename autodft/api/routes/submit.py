@@ -10,23 +10,26 @@ from pydantic import BaseModel, Field
 from sqlmodel import case, col, func, select
 
 from autodft import categories
-from autodft.api import project_jobs
 from autodft.api.identity import Identity, current_identity
 from autodft.api.routes.common import ProjectName, get_active_settings
 from autodft.api.submission import (
+    MAX_SMILES_LEN,
+    TOO_LONG,
+    SubmissionRefused,
     SubmitBatchRequest,
     SubmitRequest,
     category_flags,
-    conformers_error,
-    header_access_error,
+    check_header_access,
+    check_molecule,
+    check_nbo,
+    check_options,
+    conflict_reason,
     new_entrypoint,
-    priority_error,
+    queue_entries,
     reject_reason,
     resolved_headers,
     submission_advanced,
-    submission_owner,
     target_project,
-    tolerance_error,
 )
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
@@ -39,7 +42,7 @@ router = APIRouter()
 
 
 class ValidateSmilesRequest(BaseModel):
-    smiles: str = Field(max_length=512)
+    smiles: str = Field(max_length=MAX_SMILES_LEN)
 
 
 @router.post("/api/validate-smiles")
@@ -60,9 +63,9 @@ class ValidateSmilesBatchRequest(BaseModel):
 
 @router.post("/api/validate-smiles-batch")
 def api_validate_smiles_batch(body: ValidateSmilesBatchRequest):
-    """``/api/validate-smiles`` for up to 100 SMILES, answered in order; a line over 512 characters is invalid."""
-    return [entrypoint_processor.validate_smiles(s) if len(s) <= 512 else entrypoint_processor.invalid_smiles("SMILES too long (>512).")
-            for s in body.smiles_list]
+    """``/api/validate-smiles`` for up to 100 SMILES, answered in order; an over-long line is invalid."""
+    return [entrypoint_processor.validate_smiles(s) if len(s) <= MAX_SMILES_LEN
+            else entrypoint_processor.invalid_smiles(TOO_LONG) for s in body.smiles_list]
 
 
 @router.get("/api/advanced-defaults")
@@ -83,58 +86,38 @@ def api_submit(
     is doing. Whether the work can start now is the controller's problem, not
     the caller's.
     """
-    bad = priority_error(identity, body) or tolerance_error(body) or conformers_error(body)
-    if bad is not None:
-        return bad
-    with get_session() as session:
-        forbidden = header_access_error(session, identity, body)
-        if forbidden is not None:
-            return forbidden
-        headers = resolved_headers(session, body)
-        advanced, detail = submission_advanced(session, body, target_project(session, identity, body), headers)
-        if detail is not None:
-            return JSONResponse(status_code=400, content={"detail": detail})
-        detail, check = reject_reason(body, body.smiles, headers, advanced)
-        if detail is not None:
-            return JSONResponse(
-                status_code=400, content={"detail": detail, "validation": check},
-            )
-        flags = category_flags(body)
-        if categories.NBO_NEEDED & categories.requested(flags):
-            unavailable = categories.nbo_unavailable(get_active_settings())
-            if unavailable:
-                return JSONResponse(
-                    status_code=400, content={"detail": unavailable, "validation": check},
-                )
-        project_name, author = submission_owner(session, identity, body)
-        conflict = categories.existing_conflict(
-            session, project_name, check["canonical"], categories.requested(flags),
-            {**categories.options(flags), categories.ESD_HT: bool(flags.get(categories.ESD_HT))}, advanced, headers,
-        )
-        if conflict:
-            return JSONResponse(
-                status_code=400, content={"detail": conflict, "validation": check},
-            )
-        try:
-            project_jobs.assert_no_active_job(session, project_name)
-        except project_jobs.JobInProgress as exc:
-            return JSONResponse(status_code=409, content={"detail": str(exc)})
-        entry = new_entrypoint(session, body, body.smiles, project_name, author, headers, advanced)
-        session.add(entry)
-        session.commit()
-        session.refresh(entry)
-
-        return {
-            "id": entry.id,
-            "smiles": entry.smiles,
-            "status": "queued",
-            # Echoed because the caller sent a *bare* name and the server
-            # qualified it. Without this a script cannot tell which
-            # namespace its work landed in without a second request.
-            "project": project_name,
-            "author": author,
-            "time_created": entry.time_created.isoformat() if entry.time_created else None,
-        }
+    try:
+        check_options(body, identity.is_admin)
+        with get_session() as session:
+            check_header_access(session, identity, body)
+            headers = resolved_headers(session, body)
+            project = target_project(identity.username, body)
+            advanced = submission_advanced(session, body, project, headers)
+            detail, check = reject_reason(body, body.smiles, headers, advanced)
+            if detail is not None:
+                raise SubmissionRefused(detail, validation=check)
+            try:
+                check_nbo(body)
+            except SubmissionRefused as exc:
+                exc.validation = check
+                raise
+            conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced)
+            if conflict is not None:
+                raise SubmissionRefused(conflict, validation=check)
+            entry = new_entrypoint(session, body, body.smiles, project, identity.username, headers, advanced)
+            queue_entries(session, project, [entry], owner=identity.username)
+            session.refresh(entry)
+            return {
+                "id": entry.id,
+                "smiles": entry.smiles,
+                "status": "queued",
+                # The caller sent a bare name: say which namespace it landed in.
+                "project": project,
+                "author": identity.username,
+                "time_created": entry.time_created.isoformat() if entry.time_created else None,
+            }
+    except SubmissionRefused as exc:
+        return exc.response()
 
 
 def _extend_scope(session, name: str) -> dict:
@@ -227,9 +210,10 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
 
     Runs under the project's own headers; each molecule gains only what it lacks.
     """
-    bad = priority_error(identity, body) or tolerance_error(body) or conformers_error(body)
-    if bad is not None:
-        return bad
+    try:
+        check_options(body, identity.is_admin)
+    except SubmissionRefused as exc:
+        return exc.response()
     if body.advanced is not None:
         return JSONResponse(status_code=400, content={
             "detail": "An extension runs at the project's own Advanced settings; send no advanced."})
@@ -241,10 +225,6 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
             h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()
         ):
             return JSONResponse(status_code=400, content={"detail": entrypoint_processor.EXTEND_DELETED_HEADER})
-        try:
-            project_jobs.assert_no_active_job(session, name)
-        except project_jobs.JobInProgress as exc:
-            return JSONResponse(status_code=409, content={"detail": str(exc)})
         headers = tuple(h["text"] if h else None for h in (scope["headers"][k] for k in
                                                             ("confsearch", "optimization", "singlepoint")))
         advanced = scope["advanced"]
@@ -254,10 +234,6 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
         accepted, rejected, skipped = [], [], []
         queued_now: set = set()
         for smiles in body.smiles_list or scope["smiles"]:
-            if len(smiles) > 512:
-                # As in submit-batch: RDKit overflows the C stack on very long input.
-                rejected.append({"smiles": smiles[:120], "detail": "SMILES too long (>512)."})
-                continue
             detail, check = reject_reason(body, smiles, headers, advanced)
             if detail is None and check["canonical"] not in known:
                 detail = f"{smiles} is not an unarchived molecule of {name}."
@@ -265,7 +241,7 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
             if detail is None:
                 detail, added = categories.extension(session, name, check["canonical"], wanted)
             if detail is not None:
-                rejected.append({"smiles": smiles, "detail": detail})
+                rejected.append(_rejection(smiles, detail))
                 continue
             if not added and states <= _state_descriptions(session, name, check["canonical"]):
                 skipped.append(smiles)
@@ -277,9 +253,11 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
             entry = new_entrypoint(session, body, check["canonical"], name, identity.username, headers, advanced)
             entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True})
             accepted.append((smiles, entry))
-        # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
-        session.add_all(entry for _, entry in accepted)
-        session.commit()
+        try:
+            # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
+            queue_entries(session, name, [entry for _, entry in accepted])
+        except SubmissionRefused as exc:
+            return exc.response()
         return {
             "project": name,
             "queued": [{"id": entry.id, "smiles": smiles} for smiles, entry in accepted],
@@ -332,62 +310,38 @@ def api_submit_batch(
             status_code=400,
             content={"detail": "smiles_list is empty; nothing to queue."},
         )
-    bad = priority_error(identity, body) or tolerance_error(body) or conformers_error(body)
-    if bad is not None:
-        return bad
-
     accepted: list[tuple[str, CalculationEntrypoint]] = []
     rejected: list[dict] = []
+    try:
+        check_options(body, identity.is_admin)
+        with get_session() as session:
+            check_header_access(session, identity, body)
+            headers = resolved_headers(session, body)
+            project = target_project(identity.username, body)
+            check_nbo(body)
+            advanced = submission_advanced(session, body, project, headers)
+            for smiles in body.smiles_list:
+                try:
+                    check_molecule(session, body, smiles, project, headers, advanced)
+                except SubmissionRefused as exc:
+                    rejected.append(_rejection(smiles, exc.detail))
+                    continue
+                accepted.append((smiles, new_entrypoint(session, body, smiles, project, identity.username,
+                                                        headers, advanced)))
+            # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
+            queue_entries(session, project, [entry for _, entry in accepted], owner=identity.username)
+            queued = [{"id": entry.id, "smiles": smiles} for smiles, entry in accepted]
+    except SubmissionRefused as exc:
+        return exc.response()
+    return {
+        "queued": queued,
+        "rejected": rejected,
+        "project": project,
+        "author": identity.username,
+        "counts": {"queued": len(accepted), "rejected": len(rejected)},
+    }
 
 
-    with get_session() as session:
-        forbidden = header_access_error(session, identity, body)
-        if forbidden is not None:
-            return forbidden
-        headers = resolved_headers(session, body)
-        project_name, author = submission_owner(session, identity, body)
-        try:
-            project_jobs.assert_no_active_job(session, project_name)
-        except project_jobs.JobInProgress as exc:
-            return JSONResponse(status_code=409, content={"detail": str(exc)})
-        flags = category_flags(body)
-        wanted = categories.requested(flags)
-        if categories.NBO_NEEDED & wanted:
-            unavailable = categories.nbo_unavailable(get_active_settings())
-            if unavailable:
-                return JSONResponse(status_code=400, content={"detail": unavailable})
-        advanced, detail = submission_advanced(session, body, project_name, headers)
-        if detail is not None:
-            return JSONResponse(status_code=400, content={"detail": detail})
-        requested_options = {**categories.options(flags), categories.ESD_HT: bool(flags.get(categories.ESD_HT))}
-        for smiles in body.smiles_list:
-            if len(smiles) > 512:
-                # Matches the bound on SubmitRequest.smiles: RDKit's parser
-                # overflows the C stack on very long input, and it runs in a
-                # thread of the controller process.
-                rejected.append({"smiles": smiles[:120], "detail": "SMILES too long (>512)."})
-                continue
-            detail, check = reject_reason(body, smiles, headers, advanced)
-            if detail is None:
-                detail = categories.existing_conflict(
-                    session, project_name, check["canonical"], wanted, requested_options, advanced, headers,
-                )
-            if detail is not None:
-                rejected.append({"smiles": smiles, "detail": detail})
-                continue
-            entry = new_entrypoint(session, body, smiles, project_name, author, headers, advanced)
-            accepted.append((smiles, entry))
-
-        # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
-        session.add_all(entry for _, entry in accepted)
-        session.commit()
-
-        return {
-            "queued": [
-                {"id": entry.id, "smiles": smiles} for smiles, entry in accepted
-            ],
-            "rejected": rejected,
-            "project": project_name,
-            "author": author,
-            "counts": {"queued": len(accepted), "rejected": len(rejected)},
-        }
+def _rejection(smiles: str, detail: str) -> dict:
+    """One refused line of a batch; an over-long SMILES is cut short in the reply."""
+    return {"smiles": smiles[:120] if len(smiles) > MAX_SMILES_LEN else smiles, "detail": detail}
