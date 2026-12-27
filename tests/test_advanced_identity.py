@@ -58,7 +58,8 @@ def test_resubmit_with_other_grid_refused(api):
         entry = CalculationEntrypoint(smiles="c1ccccc1", header_optimization="!wB97X-D3 def2-SVP\n",
                                       header_singlepoint="!wB97X-D3 def2-TZVP\n",
                                       header_confsearch=_confsearch_header(), request_metadata=json.dumps(
-                                          {"project_name": "nho/p", "advanced": {"singlepoint": {"grid": "DEFGRID2"}}}))
+                                          {"project_name": "nho/p", "orca_version": "7.0",
+                                           "advanced": {"singlepoint": {"grid": "DEFGRID2"}}}))
         session.add(entry)
         session.commit()
         entry_id = entry.id
@@ -70,8 +71,16 @@ def test_resubmit_with_other_grid_refused(api):
 def test_resubmit_of_a_legacy_molecule_in_new_mode_at_its_headers_refused(api):
     client, key, settings = api
     _bare_legacy_project(settings)
-    r = _submit(client, key, smiles="CCO", **BARE)
+    r = _submit(client, key, smiles="CCO", orca_version="6.1", **BARE)
     assert r.status_code == 400 and "header-embedded" in r.json()["detail"]
+
+
+def test_resubmit_of_a_legacy_molecule_on_another_orca_version_refused(api):
+    client, key, settings = api
+    _bare_legacy_project(settings)
+    _stored("!B3LYP def2-QZVP\n")
+    r = _submit(client, key, smiles="CCO", **{**BARE, "header_singlepoint": "!B3LYP def2-QZVP\n"})
+    assert r.status_code == 400 and "on ORCA 6.1, 7.0 requested" in r.json()["detail"]
 
 
 def _s0_states(smiles):
@@ -95,7 +104,7 @@ def test_resubmit_with_other_grid_at_other_headers_makes_new_states(api):
 def test_resubmit_of_a_legacy_molecule_in_new_mode_at_other_headers_makes_new_states(api):
     client, key, settings = api
     _legacy_project(settings)
-    r = _submit(client, key, smiles="CCO", advanced={})
+    r = _submit(client, key, smiles="CCO", advanced={}, orca_version="6.1")
     assert r.status_code == 200, r.text
     _process(settings)
     with get_session() as session:

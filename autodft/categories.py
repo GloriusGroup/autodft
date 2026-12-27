@@ -479,11 +479,12 @@ def present(session: Session, project_name: str, canonical_smiles: str) -> set[s
 def existing_conflict(
     session: Session, project_name: str, canonical_smiles: str, wanted: set[str],
     requested_options: Optional[dict] = None, advanced: Optional[dict] = None,
-    headers: tuple = (None, None, None),
+    headers: tuple = (None, None, None), orca_version: Optional[str] = None,
 ) -> Optional[str]:
     """Refuse categories for a molecule that already exists without them, or
-    with different options for them, and other Advanced method settings
-    (*advanced* None is a legacy submission) at the same *headers* (texts).
+    with different options for them, other Advanced method settings
+    (*advanced* None is a legacy submission) at the same *headers* (texts),
+    or another ORCA version (*orca_version* None is the legacy one) at any headers.
 
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
@@ -491,6 +492,7 @@ def existing_conflict(
     from autodft.models.header import header_ids_for
     from autodft.models.molecule import Molecule
     from autodft.models.state import MoleculeState, state_metadata
+    from autodft.qm.orca import versions
 
     molecule = session.exec(
         select(Molecule).where(
@@ -506,6 +508,7 @@ def existing_conflict(
     have: set[str] = set()
     stored_metadata: dict = {}
     settings_conflict = None
+    wanted_version = versions.of({versions.METADATA_KEY: orca_version})
     for state in session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
@@ -513,6 +516,13 @@ def existing_conflict(
         )
     ).all():
         metadata = state_metadata(state)
+        if versions.of(metadata) != wanted_version:
+            # Every state of a molecule runs one ORCA version.
+            return (
+                f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id}) on ORCA "
+                f"{versions.of(metadata)}, {wanted_version} requested; a molecule runs one ORCA version, so "
+                f"submit it with orca_version {versions.of(metadata)!r} or into another project."
+            )
         have |= requested(metadata)
         stored_metadata.update(metadata)
         same_headers = header_ids == (

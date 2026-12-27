@@ -345,11 +345,12 @@ def test_the_submit_form_has_an_advanced_section(client):
     assert "/api/advanced-defaults" in html
 
 
-def test_the_payload_carries_advanced_except_on_extend():
+def test_the_payload_carries_advanced_and_the_orca_version_except_on_extend():
     html = dashboard_source()
-    # Extend inherits the S0's settings server-side.
-    assert "if (!extendMode) commonBody.advanced = advancedSettings();" in html
-    assert html.count("commonBody.advanced =") == 1
+    # Extend inherits the S0's settings and ORCA version server-side.
+    assert ("if (!extendMode) {\n        commonBody.advanced = advancedSettings();\n"
+            "        commonBody.orca_version = document.getElementById('orcaVersion').value;\n    }") in html
+    assert html.count("commonBody.advanced =") == 1 and html.count("commonBody.orca_version =") == 1
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -2213,7 +2214,8 @@ def _extend_info(tolerance) -> dict:
             # Header 9 (UV/Vis would be refused) is in no dropdown: legacy, deleted or another user's.
             "headers": {"confsearch": None, "optimization": {"id": 7, "text": "!wB97X-D3 def2-SVP"},
                         "singlepoint": {"id": 9, "text": "!wB97X-D3 def2-TZVP\n%tddft nroots 5 end\n"}},
-            "advanced": None, "imag_freq_tolerance": tolerance, "categories": none, "options": {},
+            "advanced": None, "orca_versions": ["6.1"], "imag_freq_tolerance": tolerance, "categories": none,
+            "options": {},
             "states": {"T1": "none", "ox": "none", "red": "none"}, "max_conformers": {"S0": 1},
             "settings": {"request_singlepoint_vertical_excitations": True, "request_confsearch": False},
             "submit_only": [], "smiles": ["CCO", "CC=O"]}
@@ -2298,7 +2300,7 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
     assert out["reloaded"] == out["extending"]
     assert ("-10 cm" in out["note"]) is (tolerance is not None)
     assert ("differs between molecules" in out["note"]) is (tolerance is None)
-    assert "imag_freq_tolerance" not in out["body"]
+    assert "imag_freq_tolerance" not in out["body"] and "orca_version" not in out["body"]
     assert [out["body"][f"header_{k}_id"] for k in ("confsearch", "optimization", "singlepoint")] == [None, 7, 9]
     assert out["after"] == out["before"]
 

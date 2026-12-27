@@ -118,6 +118,8 @@ async function enterExtendMode(project) {
         var parts = el.id.split('-');
         setField(el.id, info.advanced ? info.advanced[parts[1]][parts[2]] : null, true);
     });
+    // Each molecule keeps its own version; one value shows when they share it.
+    setField('orcaVersion', info.orca_versions.length === 1 ? info.orca_versions[0] : null, true);
     if (!info.advanced) document.getElementById('advSummary').textContent = 'Advanced: none, the legacy headers set everything';
     Object.keys(EXTEND_STATES).forEach(function (state) {
         var ids = EXTEND_STATES[state];
@@ -337,7 +339,10 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     }
 
     // Extend inherits the S0's settings server-side.
-    if (!extendMode) commonBody.advanced = advancedSettings();
+    if (!extendMode) {
+        commonBody.advanced = advancedSettings();
+        commonBody.orca_version = document.getElementById('orcaVersion').value;
+    }
     if (extendMode) {
         delete commonBody.imag_freq_tolerance;  // S0's applies; the field only shows it
         await submitExtend(commonBody, btn, feedback);

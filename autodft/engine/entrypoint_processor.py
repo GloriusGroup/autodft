@@ -28,7 +28,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
 from autodft.models.enums import TaskType, TaskStatus
-from autodft.qm.orca import advanced
+from autodft.qm.orca import advanced, versions
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +197,10 @@ def _checked_request(
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved
+    if versions.METADATA_KEY in metadata:
+        reason = versions.requested_error(metadata[versions.METADATA_KEY], settings)
+        if reason:
+            raise ValueError(f"{reason} Nothing was submitted for this molecule.")
 
     # A header admin deleted is revoked for users; Extend checks the project's own rows later.
     by_user = _submitted_by_user(session, metadata)
@@ -229,7 +233,7 @@ def _checked_request(
     else:
         conflict = categories.existing_conflict(
             session, project, canonicalize_smiles(smiles), wanted, requested_options, metadata.get("advanced"),
-            headers,
+            headers, metadata.get(versions.METADATA_KEY),
         )
     if conflict:
         raise ValueError(conflict)
@@ -319,8 +323,8 @@ def _initial_geometry(session: Session, state: MoleculeState) -> Optional[str]:
 
 
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
-    """*metadata* with S0's imaginary-mode cutoff keys and ``advanced`` in place of the request's."""
-    keys = ("imag_freq_tolerance", "strict_convergence", "advanced")
+    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced`` and ORCA version in place of the request's."""
+    keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY)
     s0_metadata = state_metadata(s0)
     return {**{k: v for k, v in metadata.items() if k not in keys},
             **{k: s0_metadata[k] for k in keys if k in s0_metadata}}
@@ -795,11 +799,14 @@ def _create_state(
     """
     existing = _states(session, molecule, description, header_ids)
     if nmr_references.is_reference_project(metadata.get("project_name", "")):
-        # A reference at the same headers but another NMR method or Advanced method settings is its own state.
-        key = (categories.options(metadata).get("nmr_method"), advanced.stored_method_settings(metadata))
+        # A reference at the same headers but another NMR method, Advanced method settings or ORCA
+        # version is its own state.
+        key = (categories.options(metadata).get("nmr_method"), advanced.stored_method_settings(metadata),
+               versions.of(metadata))
         stored = [(s, state_metadata(s)) for s in existing]
         existing = [s for s, meta in stored
-                    if (nmr_references.method_key(meta), advanced.stored_method_settings(meta)) == key]
+                    if (nmr_references.method_key(meta), advanced.stored_method_settings(meta),
+                        versions.of(meta)) == key]
     if existing:
         logger.info("State '%s' already exists for molecule %d (state_id=%d)",
                     description, molecule.id, existing[0].id)
@@ -857,6 +864,8 @@ def _new_state_metadata(description: str, metadata: dict, extra_metadata: Option
     state_meta.update(categories.every_state_snapshot(metadata))
     if "advanced" in metadata:
         state_meta["advanced"] = metadata["advanced"]
+    if versions.METADATA_KEY in metadata:
+        state_meta[versions.METADATA_KEY] = metadata[versions.METADATA_KEY]
     if extra_metadata:
         state_meta.update(extra_metadata)
     return state_meta
