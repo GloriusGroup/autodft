@@ -1,8 +1,11 @@
 """MoleculeState model -- a specific electronic state of a molecule (S0, T1, ox, red, ...)."""
 
-from typing import TYPE_CHECKING, List, Optional
+import json
+from typing import TYPE_CHECKING, Any, List, Optional
 
-from sqlmodel import Field, Relationship, SQLModel
+from sqlalchemy import case, func
+from sqlalchemy.sql.elements import ColumnElement
+from sqlmodel import Field, Relationship, SQLModel, col
 
 if TYPE_CHECKING:
     from autodft.models.geometry import MoleculeGeometry
@@ -28,3 +31,14 @@ class MoleculeState(SQLModel, table=True):
     molecule: Optional["Molecule"] = Relationship(back_populates="states")
     geometries: List["MoleculeGeometry"] = Relationship(back_populates="state")
     tasks: List["ComputationTask"] = Relationship(back_populates="state")
+
+
+def state_metadata(state: Optional[MoleculeState]) -> dict:
+    """*state*'s ``metadata_json`` as a dict; empty without one."""
+    return json.loads(state.metadata_json) if state is not None and state.metadata_json else {}
+
+
+def metadata_value(key: str) -> ColumnElement[Any]:
+    """SQL: the value under *key* in a state's ``metadata_json`` (NULL when absent or not JSON)."""
+    meta = col(MoleculeState.metadata_json)
+    return case((func.json_valid(meta), func.json_extract(meta, f"$.{key}")))

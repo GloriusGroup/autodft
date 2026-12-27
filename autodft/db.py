@@ -27,34 +27,19 @@ def get_engine(settings: Settings | None = None):
             from autodft.config import load_settings
             settings = load_settings()
 
-        # Resolve database URL via the Settings helper so the
-        # data_path-derived default applies uniformly.
         url = settings.database_url
 
-        # For SQLite, make sure the parent directory exists before
-        # the engine tries to open the file.
-        if url.startswith("sqlite:///") and not url.startswith("sqlite:////:memory:"):
+        # A file-backed SQLite database needs its directory before the engine opens it.
+        if url.startswith("sqlite:///") and ":memory:" not in url:
             from pathlib import Path
             db_file = Path(url.removeprefix("sqlite:///"))
             db_file.parent.mkdir(parents=True, exist_ok=True)
 
         connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
         pool_args: dict = {}
-        # File-backed only: an in-memory SQLite database gets a
-        # SingletonThreadPool / StaticPool, which has no overflow to size.
+        # File-backed only (in-memory SQLite has no overflow to size): the pool
+        # covers the dashboard's 40-wide threadpool plus the pipeline thread.
         if url.startswith("sqlite:///") and ":memory:" not in url:
-            # SQLAlchemy's default for a file-backed SQLite database is
-            # QueuePool(size=5, max_overflow=10) -- fifteen connections for
-            # the whole process. The dashboard runs in a thread of the
-            # controller on a threadpool that is 40 wide, so a handful of
-            # slow handlers could hold every slot while the pipeline thread
-            # wanted one too; the 41st caller then waited 30 s and got a
-            # QueuePool timeout. Under WAL an extra reader is a file handle
-            # and a page cache, so the ceiling is raised to cover the
-            # threadpool outright. The real fix is that no handler holds a
-            # connection across filesystem work any more (see admin_ops),
-            # but that fix should not be the only thing standing between a
-            # slow request and a dead dashboard.
             pool_args = {"pool_size": 20, "max_overflow": 30, "pool_recycle": 3600}
         _engine = create_engine(url, echo=False, connect_args=connect_args, **pool_args)
 
@@ -65,12 +50,7 @@ def get_engine(settings: Settings | None = None):
                 cursor = dbapi_conn.cursor()
                 cursor.execute("PRAGMA journal_mode=WAL")
                 cursor.execute("PRAGMA foreign_keys=ON")
-                # The controller holds the write lock across filesystem work
-                # on a network mount, which can take tens of seconds when a
-                # tick creates many task directories. With SQLite's 5 s
-                # default, every concurrent write -- dashboard submissions,
-                # header edits -- failed with "database is locked" for the
-                # whole window. Wait instead of failing.
+                # Wait for the write lock rather than fail: a tick can hold it across NFS work.
                 cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
                 cursor.close()
 
@@ -91,18 +71,11 @@ def init_db(settings: Settings | None = None) -> None:
     engine = get_engine(settings)
     SQLModel.metadata.create_all(engine)
 
-    # Lightweight, SQLite-specific schema migrations for columns added
-    # after the initial release. Adding NULL-default columns is safe.
     _migrate_sqlite_schema(engine)
 
-    # A job_results row that outlived its job (a pre-records wipe or reset
-    # that never touched the table) would otherwise be served for whatever
-    # new job later reuses that recycled rowid. Cheap backstop; the real
-    # guard is the identity check in extraction.results.for_job.
+    # Backstop: a row that outlived its job would be served for a job reusing its rowid.
     _purge_orphaned_job_results(engine)
 
-    # Seed standard headers if the table is empty.
-    _seed_default_headers(engine)
     _ensure_default_headers(engine)
 
     # Accounts. Creates the admin user on first boot and brings any
@@ -204,14 +177,10 @@ def _migrate_sqlite_schema(engine) -> None:
         ("computation_tasks",        "retry_base",      "INTEGER"),
         ("computation_tasks",        "build_failures",  "INTEGER NOT NULL DEFAULT 0"),
         ("molecule_geometries",      "degeneracy",      "INTEGER"),
+        ("molecule_geometries",      "relative_energy", "REAL"),
         ("job_results",              "updated_at",      "DATETIME"),
     ]
-    # Indexes on the columns the pipeline loop actually filters by. The
-    # model-level index=True fields cover foreign keys and lookups but none
-    # of the hot-path status columns, so every tick was doing full table
-    # scans -- tolerable at 45k rows, but `depends_on_task_id` and
-    # `origin_task_id` are scanned once *per task* in the followup and
-    # extraction loops, which is quadratic in campaign size.
+    # The hot-path columns each tick filters by; scanned per task they would be quadratic.
     indexes = [
         ("ix_computation_tasks_status",           "computation_tasks(status)"),
         ("ix_computation_tasks_depends_on",       "computation_tasks(depends_on_task_id)"),
@@ -258,7 +227,7 @@ def _purge_orphaned_job_results(engine) -> None:
 
 @contextmanager
 def get_session(settings: Settings | None = None) -> Generator[Session, None, None]:
-    """Yield a transactional session, committing on success."""
+    """Yield a session; the caller commits its own writes."""
     engine = get_engine(settings)
     with Session(engine) as session:
         yield session
