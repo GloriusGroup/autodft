@@ -1300,7 +1300,7 @@ class TestRequeueFreshAttemptBudget:
         self._exhaust(session, task)
 
         monkeypatch.setattr(service, "get_session", lambda *a, **k: contextlib.nullcontext(session))
-        service.rerun(local_admin())
+        service.rerun(local_admin(), all_projects=True)
         session.refresh(task)
         assert task.status == TaskStatus.created
         assert task.retry_base == 3

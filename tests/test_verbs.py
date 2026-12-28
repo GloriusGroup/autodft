@@ -58,17 +58,19 @@ def _count(model) -> int:
     (["status", "molecule", "1"], lambda: service.status(ADMIN, molecule_id=1)),
     (["status", "molecules", "--project", "admin/p"],
      lambda: service.search(ADMIN, "molecules", project="admin/p", limit=20)),
-    (["status", "tasks", "--status", "successful"], lambda: service.search(ADMIN, "tasks", status="successful", limit=20)),
+    (["status", "tasks", "--status", "successful"],
+     lambda: service.search(ADMIN, "tasks", status="successful", limit=20)),
     (["status", "jobs", "--task-id", "1"], lambda: service.search(ADMIN, "jobs", task_id=1, limit=20)),
     (["status", "queue"], lambda: service.search(ADMIN, "queue", limit=20)),
     (["admin", "progress", "--project", "admin/p"], lambda: service.status(ADMIN, project="admin/p")),
     (["ts", "list", "--project", "admin/p"], lambda: service.search(ADMIN, "reactions", project="admin/p", limit=None)),
     (["admin", "requeue-failed", "--project", "admin/p", "--dry-run"],
      lambda: service.rerun(ADMIN, project="admin/p", dry_run=True)),
+    (["admin", "requeue-failed", "--dry-run"], lambda: service.rerun(ADMIN, all_projects=True, dry_run=True)),
     (["admin", "reset-task", "1", "--force", "--dry-run"],
      lambda: service.rerun(ADMIN, task_id=1, force=True, dry_run=True)),
     (["submit", "submit", "--smiles", "CCO", "--project", "q", "--dry-run"],
-     lambda: service.submit(ADMIN, service.Submission(smiles_list=["CCO"], project="q"), dry_run=True)),
+     lambda: service.submit(ADMIN, service.Submission(smiles_list=["CCO"], project="q"), dry_run=True, atomic=True)),
 ])
 def test_json_prints_exactly_what_the_verb_returns(config, args, verb):
     result = runner.invoke(app, [*args, "--json", "--config", str(config)])
@@ -82,7 +84,7 @@ def test_a_refusal_prints_its_envelope_with_json(config):
     assert json.loads(result.stdout) == {"detail": "Task #999 not found.", "code": "not_found", "status": 404}
 
 
-def test_a_submit_with_a_refused_line_prints_the_dry_run_and_queues_nothing(config, tmp_path):
+def test_a_submit_with_a_refused_line_is_refused_whole_and_queues_nothing(config, tmp_path):
     batch = tmp_path / "m.csv"
     batch.write_text("CCO\nnot-a-smiles\n")
     before = _count(CalculationEntrypoint)
@@ -90,8 +92,32 @@ def test_a_submit_with_a_refused_line_prints_the_dry_run_and_queues_nothing(conf
                                  "--config", str(config)])
     assert result.exit_code == 1
     out = json.loads(result.stdout)
-    assert out["dry_run"] is True and [r["code"] for r in out["rejected"]] == ["invalid_smiles"]
+    assert (out["code"], out["status"], out["detail"]) == ("invalid_smiles", 400, "Nothing queued: 1 of 2 refused.")
+    assert [r["smiles"] for r in out["rejected"]] == ["not-a-smiles"] and set(out["validation"]) == {
+        "CCO", "not-a-smiles"}
     assert _count(CalculationEntrypoint) == before
+
+
+def test_atomic_queues_nothing_when_a_line_is_refused_at_queueing_time(config, monkeypatch):
+    """A line that passed a dry run but is refused when queued (another submission came first): nothing goes in."""
+    from autodft.api.submission import SubmissionRefused
+    from autodft.models import Project
+
+    spec = service.Submission(smiles_list=["CCO", "CCN"], project="q")
+    assert [q["smiles"] for q in service.submit(ADMIN, spec, dry_run=True, atomic=True)["queued"]] == ["CCO", "CCN"]
+    real = service.check_molecule
+
+    def conflicting(session, body, smiles, *args):
+        if smiles == "CCN":
+            raise SubmissionRefused("CCN is already in the project.", code="conflict", validation={})
+        return real(session, body, smiles, *args)
+
+    monkeypatch.setattr(service, "check_molecule", conflicting)
+    before = (_count(CalculationEntrypoint), _count(Project))
+    with pytest.raises(Refused) as refused:
+        service.submit(ADMIN, spec, atomic=True)
+    assert refused.value.code == "conflict" and [r["smiles"] for r in refused.value.extra["rejected"]] == ["CCN"]
+    assert (_count(CalculationEntrypoint), _count(Project)) == before
 
 
 def test_rerun_of_a_busy_project_is_refused_with_its_code(config):
@@ -112,7 +138,7 @@ def test_a_rerun_dry_run_writes_nothing(config):
     _fail(sp.id)
     assert service.rerun(ADMIN, task_id=opt.id, force=True, dry_run=True)["deleted"] == {
         "tasks": 1, "jobs": 2, "geometries": 1, "folders": 2}
-    assert service.rerun(ADMIN, dry_run=True)["reset"] == [sp.id]
+    assert service.rerun(ADMIN, all_projects=True, dry_run=True)["reset"] == [sp.id]
     assert service.rerun(ADMIN, task_id=sp.id, dry_run=True)["reset"] == [sp.id]
     assert (_task(TaskType.optimization).status, _task(TaskType.singlepoint).status) == (
         TaskStatus.successful, TaskStatus.failed)
@@ -122,6 +148,8 @@ def test_a_rerun_dry_run_writes_nothing(config):
 
 @pytest.mark.parametrize("kwargs, code", [
     ({}, "invalid_request"),
+    ({"dry_run": True}, "invalid_request"),
+    ({"task_id": 1, "all_projects": True}, "invalid_request"),
     ({"task_id": 1, "project": "admin/p"}, "invalid_request"),
     ({"project": "admin/p", "force": True}, "invalid_request"),
     ({"task_id": 999}, "not_found"),

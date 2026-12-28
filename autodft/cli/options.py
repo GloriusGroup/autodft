@@ -79,9 +79,9 @@ JsonFlag = Annotated[bool, typer.Option("--json", help="Print the result as JSON
 DryRunFlag = Annotated[bool, typer.Option("--dry-run", help="Check and plan only; write nothing")]
 
 
-def call(verb, *args, as_json: bool = False, refused: str = "", quiet: bool = False, **kwargs):
-    """``verb(*args, **kwargs)``, printed as JSON with *as_json* unless *quiet*; a refusal is printed
-    (``{detail, code, status}`` with *as_json*, else after *refused*) and exits 1."""
+def call(verb, *args, as_json: bool = False, refused: str = "", **kwargs):
+    """``verb(*args, **kwargs)``, printed as JSON with *as_json*; a refusal is printed (its body and ``status``
+    with *as_json*, else its rejected lines and *refused* + detail) and exits 1."""
     from rich.markup import escape
 
     from autodft.refusals import Refused
@@ -92,8 +92,10 @@ def call(verb, *args, as_json: bool = False, refused: str = "", quiet: bool = Fa
         if as_json:
             typer.echo(json.dumps({**exc.body(), "status": exc.status}))
         else:
+            for line in exc.extra.get("rejected", []):
+                console.print(f"[red]{escape(line['detail'] + ' — ' + line['smiles'])}[/red]")
             console.print(f"[red]{escape(refused + exc.detail)}[/red]")
         raise typer.Exit(code=1)
-    if as_json and not quiet:
+    if as_json:
         typer.echo(json.dumps(result))
     return result

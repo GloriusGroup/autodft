@@ -35,6 +35,7 @@ from autodft import service
 from autodft.api.identity import Identity, local_admin
 from autodft.config import Settings
 from autodft.qm.orca.defaults import GFN2_HEADER_CONFSEARCH
+from autodft.schemas import Submission
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +67,7 @@ def submit(smiles: str, project: str, *, user: str = USER, dry_run: bool = False
     settings()
     # As on the controller's shell: the operator may set priority and header text.
     caller = Identity(username=user, is_admin=True)
-    return service.submit(caller, service.Submission(smiles=smiles, project=project, **options), dry_run=dry_run)
+    return service.submit(caller, Submission(smiles=smiles, project=project, **options), dry_run=dry_run)
 
 
 def header_by_description(kind: str, contains: str) -> dict | None:
@@ -120,8 +121,9 @@ if __name__ == "__main__":
                      header_optimization_id=tzvp_opt["id"], header_singlepoint_id=qzvpd_sp["id"])
         print(f"#{out['queued'][0]['id']}  CCN  (opt header #{tzvp_opt['id']} + sp header #{qzvpd_sp['id']})")
 
-    # 5) Pre-flight: a dry run checks a batch as the queue would, writing nothing.
-    checked = service.submit(Identity(username=USER, is_admin=True), service.Submission(
+    # 5) Pre-flight: a dry run checks a batch as the queue would, writing nothing
+    #    (``validation`` is keyed by SMILES, so a repeated line has one entry).
+    checked = service.submit(Identity(username=USER, is_admin=True), Submission(
         smiles_list=["c1ccccc1", "[Fe+2]", "not a smiles"], project="preflight"), dry_run=True)
     for smi, check in checked["validation"].items():
         refusal = next((r["detail"] for r in checked["rejected"] if r["smiles"] == smi), None)

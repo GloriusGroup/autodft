@@ -261,15 +261,16 @@ def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run):
 
 def test_a_dry_run_submission_writes_nothing(run, tmp_path):
     from autodft.api.identity import Identity
+    from autodft.models import Project
 
     def rows():
         with get_session() as session:
             return [len(session.exec(select(model)).all())
-                    for model in (CalculationEntrypoint, ComputationTask, ComputationJob)]
+                    for model in (CalculationEntrypoint, ComputationTask, ComputationJob, Project)]
 
     before = rows()
     result = service.submit(Identity(username="admin", is_admin=True, user_id=None),
-                            service.Submission(smiles_list=["CCC(C)=O", "C1CC"], project="p"), dry_run=True)
+                            service.Submission(smiles_list=["CCC(C)=O", "C1CC"], project="fresh"), dry_run=True)
     assert result["dry_run"] is True and [r["smiles"] for r in result["rejected"]] == ["C1CC"]
     assert rows() == before
     assert sorted(p.name for p in Path(tmp_path, "comp_data").iterdir()) == []

@@ -1445,7 +1445,8 @@ def rerun_task(session: Session, task: ComputationTask, comp_root: Path, dry_run
     Raises:
         WipeRefused: if SLURM may be running any of these jobs; :func:`rerun_blocker`'s refusal.
     """
-    begin_write(session)
+    if not dry_run:
+        begin_write(session)
     session.refresh(task)
     blocker = rerun_blocker(session, task)
     if blocker:

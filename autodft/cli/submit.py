@@ -6,7 +6,6 @@ import csv
 import functools
 import inspect
 import itertools
-import json
 from pathlib import Path
 from typing import Optional
 
@@ -234,29 +233,20 @@ def submit_request(opts: dict, project: str, **fields) -> Submission:
 
 
 def _queue(settings, opts: dict, project: str, smiles_list: list[str], dry_run: bool, as_json: bool) -> dict:
-    """Queue every SMILES under *opts* as ``--user`` (service.submit), or none of them: the batch is
-    checked first (a dry run) and queued only if nothing was refused. Exits 1 on any refusal."""
+    """Queue every SMILES under *opts* as ``--user`` (service.submit, atomic), or none of them; exits 1 on any
+    refusal."""
     init_db(settings)
-    spec = submit_request(opts, project, smiles_list=smiles_list)
     # The operator on the controller may set priority and header text, as admin may.
-    caller = Identity(username=opts["user"], is_admin=True)
-    planned = call(service.submit, caller, spec, dry_run=True, as_json=as_json, quiet=not dry_run)
-    if planned["rejected"]:
-        if as_json and not dry_run:
-            typer.echo(json.dumps(planned))
-        elif not as_json:
-            for refusal in planned["rejected"]:
-                console.print(f"[red]{escape(refusal['detail'] + ' — ' + refusal['smiles'])}[/red]")
-            console.print(f"[red]Nothing queued:[/red] {len(planned['rejected'])} of {len(smiles_list)} refused.")
-        raise typer.Exit(code=1)
+    found = call(service.submit, Identity(username=opts["user"], is_admin=True),
+                 submit_request(opts, project, smiles_list=smiles_list), dry_run=dry_run, atomic=True, as_json=as_json)
     if not as_json:
-        for check in planned["validation"].values():
+        for check in found["validation"].values():
             if check.get("warning"):
                 console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
-    if dry_run and not as_json:
-        console.print(f"[green]Dry run:[/green] {len(planned['queued'])} molecule(s) would be queued "
-                      f"in {planned['project']}.")
-    return planned if dry_run else call(service.submit, caller, spec, as_json=as_json)
+        if dry_run:
+            console.print(f"[green]Dry run:[/green] {len(found['queued'])} molecule(s) would be queued "
+                          f"in {found['project']}.")
+    return found
 
 
 @app.command()
@@ -275,7 +265,8 @@ def submit(
         return
     [entry] = found["queued"]
     cs = "skip" if options["skip_confsearch"] else ("custom" if options["header_confsearch"] else "default")
-    console.print(f"[green]Submitted[/green] {escape(smiles)} (entry #{entry['id']}, project={project}, confsearch={cs})")
+    console.print(f"[green]Submitted[/green] {escape(smiles)} "
+                  f"(entry #{entry['id']}, project={project}, confsearch={cs})")
 
 
 def _read_smiles(file: Path) -> list[str]:

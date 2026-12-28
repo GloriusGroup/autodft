@@ -134,7 +134,8 @@ def requeue_failed(
     Transition-state tasks are left to their reaction's retry."""
     cli_database(config)
     require_known_project(project)
-    found = call(service.rerun, local_admin(), project=project, dry_run=dry_run, as_json=as_json)
+    found = call(service.rerun, local_admin(), project=project, all_projects=project is None, dry_run=dry_run,
+                 as_json=as_json)
     if as_json:
         return
     skipped = found["skipped"]

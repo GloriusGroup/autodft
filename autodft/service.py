@@ -86,7 +86,8 @@ def status(caller: Identity, *, project: Optional[str] = None, molecule_id: Opti
         raise Refused("view must be one of: summary, molecules, extend.")
     targets = [k for k, v in (("molecule_id", molecule_id), ("reaction_id", reaction_id),
                               ("operation_id", operation_id)) if v is not None]
-    if len(targets) > 1 or (targets and view != "summary") or (project is not None and targets not in ([], ["reaction_id"])):
+    if len(targets) > 1 or (targets and view != "summary") \
+            or (project is not None and targets not in ([], ["reaction_id"])):
         raise Refused("Give one of molecule_id, reaction_id or operation_id, with no view; "
                       "only reaction_id takes a project.")
     if project is None and view != "summary":
@@ -114,7 +115,7 @@ def _operation(caller: Identity, operation_id: int) -> dict:
         return project_jobs.serialize(job)
 
 
-def _reaction_of(session, caller: Identity, reaction_id: int, name: Optional[str]) -> TsReaction:
+def reaction_of(session, caller: Identity, reaction_id: int, name: Optional[str]) -> TsReaction:
     """The reaction *caller* may see, of project *name* when given; 404 otherwise."""
     reaction = session.get(TsReaction, reaction_id)
     if reaction is None or (name is not None and reaction.project_name != name) \
@@ -127,19 +128,19 @@ def _reaction_detail(caller: Identity, reaction_id: int, project: Optional[str])
     """The list row (live stage and status), spin sets, active bonds and cached results."""
     name = project_name(caller, project) if project is not None else None
     with get_session() as session:
-        reaction = _reaction_of(session, caller, reaction_id, name)
-        [row] = _reaction_rows(session, [reaction])
+        reaction = reaction_of(session, caller, reaction_id, name)
+        [row] = reaction_rows(session, [reaction])
     bonds = json.loads(reaction.active_bonds_json) if reaction.active_bonds_json else None
     return {
         **row,
         "spin_sets": json.loads(reaction.spin_sets_json) if reaction.spin_sets_json else None,
         "active_bonds": {k: bonds.get(k) for k in ("formed", "broken", "mode")} if bonds else None,
         "mapped_smiles": reaction_options(reaction).get("mapped_smiles"),
-        "results": _payload(reaction),
+        "results": reaction_payload(reaction),
     }
 
 
-def _payload(reaction: TsReaction) -> dict:
+def reaction_payload(reaction: TsReaction) -> dict:
     return json.loads(reaction.results_json) if reaction.results_json else {}
 
 
@@ -147,7 +148,7 @@ def _kcal(barriers: Optional[dict], side: str, key: str) -> Optional[float]:
     return ((barriers or {}).get(side) or {}).get(key)
 
 
-def _reaction_rows(session, reactions: list[TsReaction]) -> list[dict]:
+def reaction_rows(session, reactions: list[TsReaction]) -> list[dict]:
     """Each reaction's :func:`reaction_row`."""
     counts: dict = {}
     hosts = [r.host_molecule_id for r in reactions]
@@ -164,7 +165,7 @@ def _reaction_rows(session, reactions: list[TsReaction]) -> list[dict]:
 def reaction_row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -> dict:
     """One reaction as the list shows it (*counts*: {host id: {task status: n}}); a live reaction whose host is
     archived reads ``archived`` (T12-9)."""
-    payload = _payload(reaction)
+    payload = reaction_payload(reaction)
     archived = bool(host is not None and host.archived)
     reactant_ids, product_ids = json.loads(reaction.reactant_state_ids), json.loads(reaction.product_state_ids)
     b = payload.get("barriers")
@@ -691,7 +692,7 @@ def _reactions_listed(session, caller, name, status, type, limit, offset):
     """A project's TS reactions with stage, status, flag, NEB level and the barrier summary."""
     if name is None:
         raise Refused("Reactions are listed per project.")
-    return _page(_reaction_rows(session, session.exec(
+    return _page(reaction_rows(session, session.exec(
         select(TsReaction).where(TsReaction.project_name == name).order_by(col(TsReaction.id))).all()), limit, offset)
 
 
@@ -934,13 +935,15 @@ def _task_file(name: str, task_id: int, kind: str) -> dict:
 # ======================================================================
 
 
-def submit(caller: Identity, spec: Submission, *, dry_run: bool = False) -> dict:
+def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic: bool = False) -> dict:
     """Queue molecules (``smiles`` or ``smiles_list``), an Extend of the project's molecules (``extend``: all, or
     ``smiles_list``) or TS reactions (``reactions``, all or none); *dry_run* checks and plans, writing nothing.
 
     ``{"project", "dry_run", "queued": [{"id", "smiles", "time_created"}], "rejected": [{"smiles", "detail",
-    "code"}], "skipped": [smiles], "reactions": [ids], "validation": {smiles: SMILES check}}``.
-    A lone ``smiles`` is refused whole, with its ``validation``; priority other than 10 is admin's.
+    "code"}], "skipped": [smiles], "reactions": [ids], "validation": {smiles: SMILES check}}``; ``validation`` is
+    keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
+    *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is. Priority other than 10
+    is admin's.
     """
     if spec.reactions and (spec.extend or spec.smiles or spec.smiles_list):
         raise Refused("reactions take no smiles, smiles_list or extend.")
@@ -952,9 +955,9 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False) -> dict
             out["reactions"] = ts_ops.create_reactions(
                 session, get_active_settings(), name, [r.model_dump() for r in spec.reactions], dry_run)
     elif spec.extend:
-        _extend(caller, spec, dry_run, out)
+        _extend(caller, spec, dry_run, atomic, out)
     else:
-        _molecules_submitted(caller, spec, dry_run, out)
+        _molecules_submitted(caller, spec, dry_run, atomic, out)
     return out
 
 
@@ -963,7 +966,7 @@ def _shown(smiles: str) -> str:
     return smiles[:120] if len(smiles) > MAX_SMILES_LEN else smiles
 
 
-def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, out: dict) -> None:
+def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
     single = not spec.smiles_list
     if single and not spec.smiles:
         raise SubmissionRefused("smiles_list is empty; nothing to queue.", code="invalid_request")
@@ -979,7 +982,8 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, out:
         advanced = submission_advanced(session, spec, project, headers)
         orca_version = submission_orca_version(spec)
         if single:
-            # A lone SMILES is refused for itself before the NBO check, which then names it.
+            # A lone SMILES is refused for itself before the NBO check, which then names it
+            # (check_molecule below validates it again).
             detail, check = reject_reason(spec, spec.smiles, headers, advanced)
             if detail is not None:
                 raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
@@ -1001,11 +1005,15 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, out:
                 continue
             accepted.append((smiles, new_entrypoint(spec, smiles, project, caller.username, headers, advanced,
                                                     orca_version)))
-        _queue_accepted(session, project, accepted, dry_run, out, owner=caller.username)
+        _queue_accepted(session, project, accepted, dry_run, atomic, out, owner=caller.username)
 
 
-def _queue_accepted(session, project: str, accepted: list, dry_run: bool, out: dict,
+def _queue_accepted(session, project: str, accepted: list, dry_run: bool, atomic: bool, out: dict,
                     owner: Optional[str] = None) -> None:
+    if atomic and out["rejected"]:
+        n, total = len(out["rejected"]), len(accepted) + len(out["rejected"]) + len(out["skipped"])
+        raise SubmissionRefused(f"Nothing queued: {n} of {total} refused.", code=out["rejected"][0]["code"],
+                                rejected=out["rejected"], validation=out["validation"])
     if dry_run:
         project_jobs.refuse_while_busy(session, project)
     else:
@@ -1019,7 +1027,7 @@ def _queue_accepted(session, project: str, accepted: list, dry_run: bool, out: d
 _EXTEND_STATES = (("T1", "request_t1"), ("ox", "request_ox"), ("red", "request_red"))
 
 
-def _extend(caller: Identity, spec: Submission, dry_run: bool, out: dict) -> None:
+def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
     """Each molecule gains only what it lacks, under the project's own headers."""
     out["project"] = name = project_name(caller, spec.project)
     check_options(spec, caller.is_admin)
@@ -1061,7 +1069,7 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, out: dict) -> Non
                 entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True},
                                                     allow_nan=False)
                 accepted.append((smiles, entry))
-        _queue_accepted(session, name, accepted, dry_run, out)
+        _queue_accepted(session, name, accepted, dry_run, atomic, out)
 
 
 def _extend_waiting(session, project: str, canonical: str, added: set, states: set) -> bool:
@@ -1107,7 +1115,9 @@ def export(caller: Identity, project: str,
 
     Returns the Operation as ``project_jobs.serialize`` gives it. *wait* runs it in this process and returns it
     finished and unrecorded (id None); only then may *output* name the csv/json file or the files root, and an
-    archive is refused while a controller runs or anything of the project is in flight.
+    archive is refused while a controller runs or anything of the project is in flight. An in-process run records
+    no Operation, so another process on the database does not see the project busy: an MCP archive should run in
+    the background.
     """
     kind = ProjectJobKind.archive if archive else _EXPORT_KINDS.get(format)
     if kind is None:
@@ -1172,26 +1182,34 @@ def _in_flight(name: str) -> int:
 
 
 def rerun(caller: Identity, *, task_id: Optional[int] = None, project: Optional[str] = None,
-          reaction_id: Optional[int] = None, force: bool = False, dry_run: bool = False) -> dict:
+          reaction_id: Optional[int] = None, all_projects: bool = False, force: bool = False,
+          dry_run: bool = False) -> dict:
     """task_id: a failed task back to created (*force*: any task, deleting its jobs and what was built on them).
-    reaction_id: a failed reaction restarted at its failed stage (of *project* when given). Else every failed task
-    of *project*, or of all projects, but those in SLURM, blocked or of a reaction. Tasks are admin's.
+    reaction_id: a failed reaction restarted at its failed stage (of *project* when given). project, or
+    *all_projects*: every failed task of it, or of all, but those in SLURM, blocked or of a reaction. Tasks are
+    admin's.
 
-    ``{"dry_run", "reset": [ids], "skipped": {"in_slurm", "blocked", "ts"}, "deleted": {...}}``; *dry_run* writes nothing.
+    ``{"dry_run", "reset": [ids], "skipped": {"in_slurm", "blocked", "ts"}, "deleted": {...}}``;
+    *dry_run* writes nothing.
     """
     if task_id is not None and (project is not None or reaction_id is not None):
         raise Refused("task_id takes no project or reaction_id.")
     if force and task_id is None:
         raise Refused("force is for a task_id.")
+    if all_projects != (task_id is None and project is None and reaction_id is None):
+        raise Refused("Give task_id, project, reaction_id or all_projects=True (alone).")
     out = {"dry_run": dry_run, "reset": [], "skipped": {"in_slurm": 0, "blocked": 0, "ts": 0}, "deleted": {}}
     if reaction_id is not None:
         name = project_name(caller, project) if project is not None else None
         with project_jobs.creation_lock(), get_session() as session:
-            reaction = _reaction_of(session, caller, reaction_id, name)
+            reaction = reaction_of(session, caller, reaction_id, name)
             ts_ops.refuse_write(session, reaction.project_name)
+            stage = reaction.stage
+            # The checks need the rows flushed, so a dry run holds the same locks and rolls back.
             ts_ops.retry_reaction(session, reaction)
             if not dry_run:
                 session.commit()
+                logger.info("Reaction %d restarted at %s", reaction_id, stage)
         out["reset"] = [reaction_id]
         return out
     require_admin(caller)
@@ -1201,10 +1219,11 @@ def rerun(caller: Identity, *, task_id: Optional[int] = None, project: Optional[
     name = project_name(caller, project) if project is not None else None
     now = datetime.now(timezone.utc)
     with get_session() as session:
-        admin_ops.begin_write(session)
+        if not dry_run:
+            admin_ops.begin_write(session)
         failed = session.exec(select(ComputationTask).where(
-            ComputationTask.status == TaskStatus.failed, *([col(ComputationTask.id).in_(_task_ids(name))] if name else [])
-        )).all()
+            ComputationTask.status == TaskStatus.failed,
+            *([col(ComputationTask.id).in_(_task_ids(name))] if name else []))).all()
         busy = {j.task_id for j in admin_ops.unsettled_jobs(session, [t.id for t in failed])}
         out["skipped"]["in_slurm"] = len(busy)
         for task in failed:
@@ -1224,7 +1243,8 @@ def rerun(caller: Identity, *, task_id: Optional[int] = None, project: Optional[
 
 def _rerun_task(task_id: int, force: bool, dry_run: bool, out: dict) -> None:
     with get_session() as session:
-        admin_ops.begin_write(session)
+        if not dry_run:
+            admin_ops.begin_write(session)
         task = session.get(ComputationTask, task_id)
         if task is None:
             raise Refused(f"Task #{task_id} not found.", 404)
@@ -1263,7 +1283,10 @@ def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Opti
     if molecule_id is not None and dry_run:
         with get_session() as session:
             require_molecule(session, caller, molecule_id)
-            return admin_ops.preview_molecule_wipe(session, molecule_id, comp)
+            preview = admin_ops.preview_molecule_wipe(session, molecule_id, comp)
+        if preview is None:
+            raise Refused(f"Molecule {molecule_id} not found", 404)
+        return preview
     if molecule_id is not None:
         with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
             with get_session() as session:
@@ -1271,7 +1294,8 @@ def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Opti
                 if confirm != molecule.smiles:
                     raise confirmation_mismatch(molecule.smiles, confirm)
             with project_jobs.wiping(molecule.project_name), get_session() as session:
-                return admin_ops.wipe_molecule(session, molecule_id, comp, scheduler=admin_ops.admin_scheduler(settings))
+                return admin_ops.wipe_molecule(session, molecule_id, comp,
+                                               scheduler=admin_ops.admin_scheduler(settings))
     name = project_name(caller, project) if project is not None else None
     if reaction_id is None:
         if dry_run:
@@ -1283,7 +1307,7 @@ def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Opti
             return admin_ops.wipe_project(session, name, comp, settings.export_data_path,
                                           delete_exports=delete_exports, scheduler=admin_ops.admin_scheduler(settings))
     with get_session() as session:
-        reaction = _reaction_of(session, caller, reaction_id, name)
+        reaction = reaction_of(session, caller, reaction_id, name)
         name = reaction.project_name
         if dry_run:
             preview = admin_ops.preview_molecule_wipe(session, reaction.host_molecule_id, comp)
@@ -1292,7 +1316,7 @@ def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Opti
             return {"reaction_id": reaction_id, **preview}
     with admin_ops.exclusive(f"delete of reaction {reaction_id}"), project_jobs.wiping(name):
         with get_session() as session:
-            reaction = _reaction_of(session, caller, reaction_id, name)
+            reaction = reaction_of(session, caller, reaction_id, name)
             host = session.get(Molecule, reaction.host_molecule_id)
             if host is None:
                 raise Refused(f"No reaction {reaction_id} in {name}.", 404)

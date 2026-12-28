@@ -4,7 +4,6 @@ A reaction is deleted with its host molecule (``admin_ops.wipe_molecule``)."""
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime, timezone
 
 from sqlmodel import Session, col, select
@@ -20,8 +19,6 @@ from autodft.models.molecule import project_is_archived
 from autodft.models.ts_reaction import STAGES, TsReaction
 from autodft.ts import species
 
-logger = logging.getLogger(__name__)
-
 
 def refuse_write(session: Session, project: str) -> None:
     """409 while *project* is wiped, has a background job or is archived (call under ``creation_lock``)."""
@@ -33,6 +30,8 @@ def refuse_write(session: Session, project: str) -> None:
 def create_reactions(session: Session, settings: Settings, project: str, specs: list[dict],
                      dry_run: bool = False) -> list[int]:
     """Create every reaction of *specs* or none (D20); commits and returns their ids, *dry_run* rolls back and [].
+
+    A dry run holds the same locks as a create: the later checks read the earlier reactions' flushed rows.
 
     A spec holds ``reactants``, ``products`` (state ids) and optionally ``multiplicity``, ``mapped_smiles``.
     The first refusal rolls back all and raises, naming the reaction's 1-based position when there are several.
@@ -96,5 +95,4 @@ def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:
     reaction.updated_at = datetime.now(timezone.utc)
     session.add(reaction)
     session.flush()
-    logger.info("Reaction %d restarted at %s", reaction.id, stage)
     return reaction

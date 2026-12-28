@@ -15,7 +15,7 @@ from typing import Optional, Union
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from autodft import service
 from autodft.analysis import transition_states as ts_results
@@ -51,10 +51,6 @@ class DeleteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     confirm: str
-
-
-def _not_found(reaction_id: int, name: str) -> Refused:
-    return Refused(f"No reaction {reaction_id} in {name}.", 404)
 
 
 def _hill(formula: Counter) -> str:
@@ -186,14 +182,11 @@ def api_ts_preview(name: ProjectName, body: ReactionSpec):
     }
 
 
-def _payload(reaction: TsReaction) -> dict:
-    return json.loads(reaction.results_json) if reaction.results_json else {}
-
-
-def _rows(identity: Identity, name: str, ids: Optional[list[int]] = None) -> list[dict]:
-    """The project's reactions as the list shows them (of *ids* when given)."""
-    rows = service.search(identity, "reactions", project=name, limit=None)["items"]
-    return [r for r in rows if ids is None or r["id"] in ids]
+def _rows(ids: list[int]) -> list[dict]:
+    """The reactions *ids* as the list shows them."""
+    with get_session() as session:
+        return service.reaction_rows(session, session.exec(
+            select(TsReaction).where(col(TsReaction.id).in_(ids)).order_by(col(TsReaction.id))).all())
 
 
 @router.post("/api/projects/{name}/ts")
@@ -206,18 +199,13 @@ def api_ts_create(name: ProjectName, body: Union[ReactionsBody, ReactionSpec],
     except Refused as exc:
         exc.extra["policy"] = POLICY
         raise
-    return {"created": _rows(identity, name, ids), "policy": POLICY}
+    return {"created": _rows(ids), "policy": POLICY}
 
 
 @router.get("/api/projects/{name}/ts")
 def api_ts_list(name: ProjectName, identity: Identity = Depends(current_identity)):
     """The project's reactions with stage, status, flag, NEB level and the barrier summary."""
-    return _rows(identity, name)
-
-
-def _reaction(session: Session, name: str, reaction_id: int) -> Optional[TsReaction]:
-    reaction = session.get(TsReaction, reaction_id)
-    return reaction if reaction is not None and reaction.project_name == name else None
+    return service.search(identity, "reactions", project=name, limit=None)["items"]
 
 
 @router.get("/api/projects/{name}/ts/{reaction_id}")
@@ -230,7 +218,7 @@ def api_ts_detail(name: ProjectName, reaction_id: int, identity: Identity = Depe
 def api_ts_retry(name: ProjectName, reaction_id: int, identity: Identity = Depends(current_identity)):
     """Restart a failed reaction at the stage it failed (its tasks there and later are rebuilt)."""
     service.rerun(identity, project=name, reaction_id=reaction_id)
-    [row] = _rows(identity, name, [reaction_id])
+    [row] = _rows([reaction_id])
     return row
 
 
@@ -241,7 +229,8 @@ def api_ts_delete_preview(name: ProjectName, reaction_id: int, identity: Identit
 
 
 @router.post("/api/projects/{name}/ts/{reaction_id}/delete")
-def api_ts_delete(name: ProjectName, reaction_id: int, body: DeleteBody, identity: Identity = Depends(current_identity)):
+def api_ts_delete(name: ProjectName, reaction_id: int, body: DeleteBody,
+                  identity: Identity = Depends(current_identity)):
     """Delete the reaction with its host molecule; ``confirm`` must equal the reaction SMILES. Irreversible."""
     return service.cancel(identity, project=name, reaction_id=reaction_id, confirm=body.confirm, dry_run=False)
 
@@ -252,7 +241,7 @@ def _file_task(session: Session, reaction: TsReaction, kind: str, task_id: Optio
     tasks = {t.id: (t, i) for t, i in engine.host_tasks(session, state)} if state is not None else {}
     if task_id is not None:
         return tasks.get(task_id, (None,))[0]
-    payload = _payload(reaction)
+    payload = service.reaction_payload(reaction)
     if kind == "out":
         reported = next((c for c in payload.get("conformers", []) if c.get("reported")), None)
         wanted = reported["ts_opt_task_id"] if reported else None
@@ -269,28 +258,26 @@ def _file_task(session: Session, reaction: TsReaction, kind: str, task_id: Optio
 
 
 @router.get("/api/projects/{name}/ts/{reaction_id}/files/{kind}")
-def api_ts_file(name: ProjectName, reaction_id: int, kind: str, task_id: Optional[int] = Query(None)):
+def api_ts_file(name: ProjectName, reaction_id: int, kind: str, task_id: Optional[int] = Query(None),
+                identity: Identity = Depends(current_identity)):
     """``xyz`` (the reported TS), ``out``, ``mep``, ``irc`` or ``interp`` of the reaction (``task_id``: that host task's)."""
     if kind != "xyz" and kind not in _FILES:
         raise Refused(f"kind must be one of xyz, {', '.join(_FILES)}.")
     if kind == "xyz":
         with get_session() as session:
-            reaction = _reaction(session, name, reaction_id)
-            if reaction is None:
-                raise _not_found(reaction_id, name)
-            reported = next((c for c in _payload(reaction).get("conformers", []) if c.get("reported")), None)
+            reaction = service.reaction_of(session, identity, reaction_id, name)
+            conformers = service.reaction_payload(reaction).get("conformers", [])
+            reported = next((c for c in conformers if c.get("reported")), None)
         if not reported or not reported.get("xyz"):
             raise Refused("The reaction has no reported TS yet.", 404)
         return Response(reported["xyz"], media_type="text/plain", headers={
             "Content-Disposition": f'attachment; filename="ts{reaction_id}_conf{reported["conformer"]}.xyz"'})
-    return _while_reading(name, lambda: _job_file(name, reaction_id, kind, task_id))
+    return _while_reading(name, lambda: _job_file(identity, name, reaction_id, kind, task_id))
 
 
-def _job_file(name: str, reaction_id: int, kind: str, task_id: Optional[int]):
+def _job_file(identity: Identity, name: str, reaction_id: int, kind: str, task_id: Optional[int]):
     with get_session() as session:
-        reaction = _reaction(session, name, reaction_id)
-        if reaction is None:
-            raise _not_found(reaction_id, name)
+        reaction = service.reaction_of(session, identity, reaction_id, name)
         task = _file_task(session, reaction, kind, task_id)
         job = ts_results.export_job(session, task) if task is not None else None
     if task is None:
