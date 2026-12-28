@@ -9,7 +9,6 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from autodft.models import (
-    CalculationEntrypoint,
     ComputationHeader,
     ComputationJob,
     ComputationTask,
@@ -205,16 +204,3 @@ def sample_job(session: Session, sample_task: ComputationTask) -> ComputationJob
     session.refresh(job)
     return job
 
-
-@pytest.fixture()
-def sample_entrypoint(session: Session) -> CalculationEntrypoint:
-    """Insert and return a sample calculation entrypoint."""
-    entry = CalculationEntrypoint(
-        smiles="CCO",
-        request_metadata='{"project": "test"}',
-        priority=10,
-    )
-    session.add(entry)
-    session.commit()
-    session.refresh(entry)
-    return entry
