@@ -56,8 +56,8 @@ CHECK_TYPES = {
     "ts_irc": "ts_irc",
     "ts_goat": "confsearch",
 }
-# Outputs only ORCA 7.0.0's own xtb (no g-xTB) produces.
-ORCA7_ONLY = ("goat_gfn2_fallback", "ts_neb_fallback")
+# Outputs only ORCA 7.0.0's own xtb (no g-xTB) produces, and the pilot's flat GFN2 NEB (7.0.0 only).
+ORCA7_ONLY = ("goat_gfn2_fallback", "ts_neb_fallback", "ts_neb_flat")
 SUCCEEDS = ("opt_freq", "sp_reactivity", "vert_ox_stability", "uvvis", "uvvis_open_shell", "nmr", "nmr_efg",
             "nmr_dh", "soc", "s1_opt", "stability_h2", "densities", "goat_gxtb", "esd_fluor_fc", "esd_fluor_ht",
             "esd_phosp_fc", "esd_isc_fc", "esd_isc_ht", "esd_ic", "ts_endpoints", "ts_neb", "ts_neb_gfn2", "ts_opt",

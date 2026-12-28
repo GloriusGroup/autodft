@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Iterable, NamedTuple, Optional, Sequence
 
@@ -14,6 +15,8 @@ IRC_FILES = ("input_IRC_F.xyz", "input_IRC_B.xyz")
 MIN_CHARACTER = 0.4  # active-bond character a TS mode needs (design 1.9)
 NEB_CONVERGENCE = "NEB Convergence"
 NEB_INTERMEDIATE = "NEB Intermediate"
+NEB_FLAT = "NEB Flat Path"
+MIN_NEB_BARRIER = 1.0  # kcal/mol the climbing image needs above the higher path end
 TS_MODE = "TS Mode"
 TS_MODE_SOFT = "TS Mode Too Soft"
 IRC_ENDPOINTS = "IRC Endpoints"
@@ -22,6 +25,9 @@ _NEB_CONVERGED = "THE NEB OPTIMIZATION HAS CONVERGED"
 _TS_CONVERGED = "THE TS OPTIMIZATION HAS CONVERGED"
 # ORCA's NEB warning (6.1.1 and 7.0.0 binaries); no fixture prints it.
 _INTERMEDIATE = "Possible intermediate minimum found at image(s)"
+_NEB_TS_SUMMARY = "PATH SUMMARY FOR NEB-TS"
+# An image row: index (or TS), E(Eh), dE(kcal/mol), max(|Fp|), RMS(Fp), marker.
+_PATH_ROW = re.compile(r"^\s*(\d+|TS)\s+-?\d+\.\d+\s+(-?\d+\.\d+)\s+\S+\s+\S+\s*(<= CI)?")
 
 
 class NebSummary(NamedTuple):
@@ -44,6 +50,26 @@ def neb_summary(content: str) -> NebSummary:
 
 def intermediate_found(content: str) -> bool:
     return _INTERMEDIATE in content
+
+
+def neb_barrier(content: str) -> Optional[float]:
+    """The climbing image's dE above the higher path end in the NEB-TS path summary (kcal/mol); None without."""
+    at = content.rfind(_NEB_TS_SUMMARY)
+    if at < 0:
+        return None
+    images: list[float] = []
+    ci = None
+    for line in content[at:].splitlines()[1:]:
+        row = _PATH_ROW.match(line)
+        if row is None:
+            if images:
+                break
+            continue
+        if row.group(1) != "TS":
+            images.append(float(row.group(2)))
+        if row.group(3):
+            ci = float(row.group(2))
+    return ci - max(images[0], images[-1]) if ci is not None and images else None
 
 
 def read_interp(path: Path) -> Optional[Profile]:

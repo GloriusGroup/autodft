@@ -14,7 +14,9 @@ from autodft.qm.orca.retry import (
     FailureInfo, IncreaseMaxIter, NebLadder, OptTsLadder, PerturbImaginaryMode, RecoverSinglepointSCF,
     TightenConvergence, TightenTsOpt, apply_retry_strategies, build_strategies,
 )
-from autodft.qm.orca.ts_parser import IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT
+from autodft.qm.orca.ts_parser import (
+    IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_FLAT, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "orca7"
 NEB = (FIXTURES / "ts_neb" / "input.inp").read_text()
@@ -53,6 +55,9 @@ class TestNebLadder:
     def test_never_for_a_found_intermediate(self):
         assert not NebLadder().applies(_failure([NEB_INTERMEDIATE]), "ts_neb")
         assert not NebLadder().applies(_failure([NEB_CONVERGENCE, NEB_INTERMEDIATE]), "ts_neb")
+
+    def test_never_for_a_flat_path(self):
+        assert not NebLadder().applies(_failure([TS_MODE, NEB_FLAT]), "ts_neb")
 
     def test_attempt_2_more_images_with_reparametrisation(self):
         out, _ = NebLadder().modify(NEB, "", _failure([NEB_CONVERGENCE]))

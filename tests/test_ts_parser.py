@@ -15,7 +15,7 @@ import pytest
 from autodft.engine.state_machine import DETERMINISTIC_CHECKS
 from autodft.qm.orca import ts_parser
 from autodft.qm.orca.parser import (
-    GXTB_FALLBACK, IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT, OrcaParser,
+    GXTB_FALLBACK, IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_FLAT, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT, OrcaParser,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -148,7 +148,7 @@ def test_verdict_without_an_imaginary_mode_or_with_the_wrong_character():
 def test_neb_job(version, tmp_path):
     result = OrcaParser().check_output(copied(version, "ts_neb", tmp_path), "ts_neb")
     assert result.success, failed(result)
-    assert {NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT} <= set(result.checks)
+    assert {NEB_CONVERGENCE, NEB_INTERMEDIATE, NEB_FLAT, TS_MODE, TS_MODE_SOFT} <= set(result.checks)
     assert "Imaginary Frequencies" not in result.checks
 
 
@@ -180,6 +180,32 @@ def test_neb_intermediate_fails_deterministically(version, tmp_path):
                 "Possible intermediate minimum found at image(s):  5\nTHE NEB OPTIMIZATION HAS CONVERGED")
     assert failed(OrcaParser().check_output(work, "ts_neb")) == {NEB_INTERMEDIATE}
     assert NEB_INTERMEDIATE in DETERMINISTIC_CHECKS
+
+
+def test_neb_barrier_over_the_higher_path_end(version):
+    # ts_neb: CI 72.19 kcal/mol, ends 0.00 and -10.47.
+    assert ts_parser.neb_barrier(output(version, "ts_neb")) == pytest.approx(72.19)
+    assert ts_parser.neb_barrier(output(version, "ts_neb_gfn2")) == pytest.approx(68.02)
+    assert ts_parser.neb_barrier("") is None
+
+
+def test_neb_barrier_counts_from_a_higher_product_end(version):
+    text = output(version, "ts_neb").replace(" 13    -153.83050   -10.47", " 13    -153.58050    71.50")
+    assert ts_parser.neb_barrier(text) == pytest.approx(0.69)
+
+
+def test_the_pilot_flat_gfn2_neb_fails_deterministically(tmp_path):
+    # Pilot reaction 5 (CH3. + C2H4, GFN2): CI 0.02 kcal/mol above the reactant end, mode -67 cm-1.
+    work = copied("orca7", "ts_neb_flat", tmp_path)
+    assert ts_parser.neb_barrier((work / "output.out").read_text()) == pytest.approx(0.02)
+    assert failed(OrcaParser().check_output(work, "ts_neb")) == {NEB_FLAT}
+    assert NEB_FLAT in DETERMINISTIC_CHECKS
+
+
+def test_a_neb_without_its_ts_summary_is_not_flat(version, tmp_path):
+    work = copied(version, "ts_neb", tmp_path)
+    edit_output(work, "PATH SUMMARY FOR NEB-TS", "")
+    assert OrcaParser().check_output(work, "ts_neb").checks[NEB_FLAT]
 
 
 def test_ts_opt_jobs(version, tmp_path):

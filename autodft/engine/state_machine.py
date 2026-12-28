@@ -42,7 +42,7 @@ from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
 from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
-    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_INTERMEDIATE,
+    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_FLAT, NEB_INTERMEDIATE,
     TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
 )
 
@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 # SQLite file, which allows one writer.
 
 # Failed checks that recur identically on every attempt, whatever else failed.
-DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE})
+DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE, NEB_FLAT})
 # Failures that say nothing about the input: a rerun as it was is the retry.
 RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
 # Failures an unchanged rerun reproduces: a retry that changes nothing fails the task instead.
@@ -826,7 +826,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, wri
     reason = (last_failed.fail_reason or "") if last_failed is not None else ""
     checks = failed_checks(reason)
     # A functional without third derivatives, an S1 that collapses or dissociates, an xtb
-    # without g-xTB, a NEB intermediate, or a request SLURM can never run fails identically every time.
+    # without g-xTB, a NEB intermediate or flat path, or a request SLURM can never run fails identically every time.
     if checks == {"Excited Root"} or reason.startswith(UNSATISFIABLE) or checks & DETERMINISTIC_CHECKS:
         task.status = TaskStatus.failed
         task.updated_at = datetime.now(timezone.utc)

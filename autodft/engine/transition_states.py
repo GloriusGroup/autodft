@@ -831,7 +831,9 @@ def _stage_neb(ctx: _Ctx) -> None:
         _fail(reaction, "NEB found an intermediate: the step is not elementary")
         return
     if _inputs(last).get("level") == "gfn2":
-        _fail(reaction, f"NEB-TS failed: {_failure(ctx.session, last)}")
+        flat = ts_parser.NEB_FLAT in failed_checks(reason)
+        _fail(reaction, "NEB path is flat: no barrier at xTB" if flat
+              else f"NEB-TS failed: {_failure(ctx.session, last)}")
         return
     # P5: once at GFN2-xTB between the same ends.
     reaction.neb_level = "gfn2"
