@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -731,8 +732,9 @@ def test_an_unmappable_reaction_fails_with_the_reason(session, project):
 
 # -- gating ---------------------------------------------------------------------
 
-def test_archived_and_paused_projects_are_not_advanced(session, project):
+def test_archived_and_paused_projects_are_not_advanced(session, project, monkeypatch):
     reaction = _create(session, [project("hcn")], [project("hnc")])
+    monkeypatch.setattr(ts, "_begin_immediate", lambda *a: pytest.fail("locked with nothing runnable"))
     host = session.get(Molecule, reaction.host_molecule_id)
     host.archived = True
     session.add(host)
@@ -839,7 +841,7 @@ def test_a_reaction_whose_host_is_gone_fails(session, project):
     assert (reaction.status, reaction.error) == ("failed", "the host molecule or its state is gone")
 
 
-def test_a_raising_reaction_leaves_no_rows_and_the_others_advance(session, project, tmp_path, monkeypatch):
+def test_a_raising_reaction_leaves_no_rows_fails_and_the_others_advance(session, project, tmp_path, monkeypatch):
     stuck = _to_ts_opt(session, project, tmp_path)
     hcn, hnc = (session.get(MoleculeState, json.loads(ids)[0])
                 for ids in (stuck.reactant_state_ids, stuck.product_state_ids))
@@ -854,7 +856,7 @@ def test_a_raising_reaction_leaves_no_rows_and_the_others_advance(session, proje
     monkeypatch.setitem(ts._STAGE_FNS, "ts_opt", broken)
     _tick(session)
     assert session.exec(select(MoleculeGeometry).where(MoleculeGeometry.label == "half-written")).all() == []
-    assert (stuck.stage, stuck.status) == ("ts_opt", "running")
+    assert (stuck.stage, stuck.status, stuck.error) == ("ts_opt", "failed", "internal error: RuntimeError: boom")
     assert fresh.stage == "neb" and len(_tasks(session, fresh, "neb")) == 1
     assert session.exec(select(MoleculeGeometry).where(MoleculeGeometry.state_id == state.id)).all()
 
@@ -870,6 +872,40 @@ def test_mapping_runs_before_any_write(session, project, tmp_path, monkeypatch):
     monkeypatch.setattr(ts, "_advance", lambda *a: calls.append("advance") or real_advance(*a))
     _tick(session)
     assert calls == ["map", "advance", "advance"]
+
+
+def test_a_preparation_error_fails_the_reaction_without_mapping_under_the_lock(session, project, monkeypatch):
+    reaction = _create(session, [project("hcn")], [project("hnc")])
+    calls = []
+
+    def broken(*args):
+        calls.append(1)
+        raise RuntimeError("rdkit")
+
+    monkeypatch.setattr(ts, "_map", broken)
+    _tick(session)
+    assert (reaction.stage, reaction.status, reaction.error) == ("mapping", "failed",
+                                                                  "internal error: RuntimeError: rdkit")
+    assert calls == [1]
+    _tick(session)
+    assert calls == [1]
+
+
+def test_mappings_stop_for_the_tick_once_the_budget_is_spent(session, project, monkeypatch):
+    hcn, hnc = project("hcn"), project("hnc")
+    first, second = _create(session, [hcn], [hnc]), _create(session, [hnc], [hcn])
+    real_map = ts._map
+
+    def slow(*args):
+        time.sleep(0.06)
+        return real_map(*args)
+
+    monkeypatch.setattr(ts, "MAPPING_BUDGET_S", 0.05)
+    monkeypatch.setattr(ts, "_map", slow)
+    _tick(session)
+    assert (first.stage, second.stage) == ("neb", "mapping")
+    _tick(session)
+    assert second.stage == "neb"
 
 
 # -- real fixtures through the judge ---------------------------------------------

@@ -101,3 +101,23 @@ def test_endpoint_builds_run_before_the_write_lock_and_the_lock_is_short(session
     assert under_lock and not any(under_lock)
     assert collected and not any(collected)
     assert len(held) == 2 and max(held) < 0.5, held
+
+
+def test_a_reaction_deleted_between_the_passes_is_skipped(session, project, engine, monkeypatch):
+    hcn, hnc = project("hcn"), project("hnc")
+    gone, kept = _create(session, [hcn], [hnc]), _create(session, [hnc], [hcn])
+    gone_id, prepare = gone.id, ts._prepare
+
+    def prepare_then_api_deletes(session_, reaction):
+        out = prepare(session_, reaction)
+        if reaction.id == gone_id:
+            api = sqlite3.connect(engine.path, timeout=5)
+            api.execute("delete from ts_reactions where id = ?", (gone_id,))
+            api.commit()
+            api.close()
+        return out
+
+    monkeypatch.setattr(ts, "_prepare", prepare_then_api_deletes)
+    _tick(session)
+    assert kept.stage == "neb" and len(_tasks(session, kept, "neb")) == 1
+    assert session.get(ts.TsReaction, gone_id) is None

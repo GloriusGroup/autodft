@@ -199,6 +199,7 @@ def store_outputs(session: Session, task: ComputationTask, verdict) -> None:
 # -- creation ------------------------------------------------------------------
 
 MAPPINGS_PER_TICK = 5
+MAPPING_BUDGET_S = 10.0  # mapping time per tick; later mappings wait for the next tick
 N_CONFORMERS = 5  # TS conformers kept, conformer 0 included (D15)
 WINDOW = 3.0  # kcal/mol (D15)
 SKIP_RMSD = 0.25  # Å: a GOAT row this close to conformer 0 is not re-optimised (P7)
@@ -366,28 +367,57 @@ def advance_transition_states(session: Session, settings: Settings) -> None:
     mapping_now = [r for r in runnable if r.stage == "mapping" and hosts[r.id] is not None][:MAPPINGS_PER_TICK]
     runnable = [r for r in runnable if r.stage != "mapping" or hosts[r.id] is None or r in mapping_now]
     # Mapping, endpoint builds, gates and IRC verdicts take RDKit time: all run before the write lock.
-    prepared = {}
+    prepared, mapped_for = {}, 0.0
     for reaction in runnable:
+        if hosts[reaction.id] is None:
+            prepared[reaction.id] = {}
+            continue
+        if reaction.stage == "mapping" and mapped_for >= MAPPING_BUDGET_S:
+            continue  # the rest map next tick
+        started = time.perf_counter()
         try:
-            prepared[reaction.id] = _prepare(session, reaction) if hosts[reaction.id] is not None else {}
+            prepared[reaction.id] = _prepare(session, reaction)
         except SQLAlchemyError:
             raise
-        except Exception:  # noqa: BLE001 - the locked pass recomputes what is missing
+        except Exception as exc:  # noqa: BLE001 - recorded, so the locked pass fails it instead of recomputing
             logger.exception("TS preparation failed for reaction %d", reaction.id)
-            prepared[reaction.id] = {}
+            prepared[reaction.id] = {"error": _internal(exc)}
+        if reaction.stage == "mapping":
+            mapped_for += time.perf_counter() - started
+    if not prepared:
+        return
     _begin_immediate(session)
     locked = time.perf_counter()
-    for reaction in runnable:
+    # Rows read before the lock may be stale: an API delete or retry can land between the passes.
+    session.expire_all()
+    current = session.exec(select(TsReaction).where(col(TsReaction.id).in_(list(prepared)),
+                                                    col(TsReaction.status).in_(_LIVE))
+                           .order_by(col(TsReaction.id))).all()
+    host_ids = [r.host_molecule_id for r in current]
+    alive = {m.id: m for m in session.exec(select(Molecule).where(col(Molecule.id).in_(host_ids))).all()}
+    for reaction in current:
+        pre = prepared[reaction.id]
         try:
             with session.begin_nested():
-                _advance(session, reaction, hosts[reaction.id], prepared[reaction.id])
+                if "error" in pre:
+                    _fail(reaction, pre["error"])
+                    session.add(reaction)
+                else:
+                    _advance(session, reaction, alive.get(reaction.host_molecule_id), pre)
         except SQLAlchemyError:
             raise  # the session is unusable; the step rolls back
-        except Exception:  # noqa: BLE001 - one reaction must not stop the rest; its writes are rolled back
+        except Exception as exc:  # noqa: BLE001 - its writes are rolled back; failing it stops a retry loop
             logger.exception("TS step failed for reaction %d", reaction.id)
+            with session.begin_nested():
+                _fail(reaction, _internal(exc))
+                session.add(reaction)
     session.flush()
     logger.debug("Step 4d held the write lock for %.3f s (%d reactions)", time.perf_counter() - locked,
-                 len(runnable))
+                 len(current))
+
+
+def _internal(exc: Exception) -> str:
+    return f"internal error: {type(exc).__name__}: {exc}"
 
 
 def _begin_immediate(session: Session) -> None:
@@ -630,7 +660,9 @@ def _map(session: Session, reaction: TsReaction):
 
 def _stage_mapping(ctx: _Ctx) -> None:
     reaction = ctx.reaction
-    result = ctx.pre["map"] if "map" in ctx.pre else _map(ctx.session, reaction)
+    if "map" not in ctx.pre:
+        return  # mapped before the write lock only
+    result = ctx.pre["map"]
     if isinstance(result, str):
         _fail(reaction, result)
         return
