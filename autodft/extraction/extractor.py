@@ -46,6 +46,8 @@ class ConformerResult:
     state_id: Optional[int] = None
     # The ORCA release(s) of its optimisation and singlepoints, e.g. "7.0.0" ("6.1.1/7.0.0" if mixed).
     orca_version: Optional[str] = None
+    # The retry strategies behind its numbers, per task type, e.g. "singlepoint: RecoverSinglepointSCF".
+    retry_actions: Optional[str] = None
 
 
 # ======================================================================
@@ -165,8 +167,9 @@ class PipelineExtractor:
                 # A state that arrived since the states were read has no headers here.
                 state = states.get(r.state_id)
                 row.update(zip(_HEADER_FIELDS, stored.method_family(state) if state else (None, None, None)))
+            row["retry_actions"] = r.retry_actions
             rows.append(row)
-        fields = _SUMMARY_FIELDS + (["state_id", *_HEADER_FIELDS] if family else [])
+        fields = _SUMMARY_FIELDS + (["state_id", *_HEADER_FIELDS] if family else []) + ["retry_actions"]
         return fields, rows
 
     # ------------------------------------------------------------------
@@ -310,12 +313,14 @@ class PipelineExtractor:
         jobs: dict[int, Optional[str]] = {}
 
         releases: dict[int, Optional[str]] = {}
+        retried: dict[int, list[dict]] = {}
 
         def add(task: ComputationTask, folder: Optional[str]) -> None:
             """Record *task*'s job; plan its copies into *folder* unless None."""
             job = stored.latest_successful_job(session, task.id)
             jobs[task.id] = job.job_path if job else None
             releases[task.id] = stored.job_release(job) if job else None
+            retried[task.id] = stored.retry_actions(job)
             if folder is None or job is None or not job.job_path:
                 return
             copies.append(_TreeJob(task.id, task.task_type.value, _task_key(task), Path(job.job_path), folder,
@@ -335,7 +340,8 @@ class PipelineExtractor:
             conformers.append({
                 "conformer_index": index, "opt_task_id": opt.id, "reported": opt.id == reported,
                 "note": notes[opt.id], "folder": folder,
-                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id], "orca_version": releases[t.id]}
+                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id], "orca_version": releases[t.id],
+                                         "retry_actions": retried[t.id]}
                           for t in members},
             })
         entry = {
@@ -346,7 +352,7 @@ class PipelineExtractor:
             "reported_conformer": next((c["conformer_index"] for c in conformers if c["reported"]), None),
             "confsearch": None if confsearch is None else {
                 "task_id": confsearch.id, "job_path": jobs.get(confsearch.id),
-                "orca_version": releases.get(confsearch.id),
+                "orca_version": releases.get(confsearch.id), "retry_actions": retried.get(confsearch.id, []),
             },
             "conformers": conformers,
         }
@@ -468,8 +474,11 @@ def _conformer_energies(
             ComputationTask.status == TaskStatus.successful,
         )
     ).all()
-    dep_jobs = (stored.latest_successful_job(session, t.id) for t in dep_tasks)
-    releases = stored.known_releases(stored.job_release(j) for j in (job, *dep_jobs) if j is not None)
+    used = [(opt_task, job), *((t, stored.latest_successful_job(session, t.id))
+                               for t in sorted(dep_tasks, key=lambda t: t.id))]
+    releases = stored.known_releases(stored.job_release(j) for _, j in used if j is not None)
+    retried = "; ".join(f"{t.task_type.value}: {', '.join(dict.fromkeys(a['strategy'] for a in actions))}"
+                        for t, j in used if (actions := stored.retry_actions(j)))
     e_sp = _energy_of(session, dep_tasks, TaskType.singlepoint)
     e_combined = None
     if e_sp is not None and e_correction is not None:
@@ -490,6 +499,7 @@ def _conformer_energies(
         note=stored.record_exclusion(record, state),
         state_id=state.id,
         orca_version="/".join(releases) or None,
+        retry_actions=retried or None,
     )
 
 

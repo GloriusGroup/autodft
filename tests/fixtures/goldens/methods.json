@@ -170,7 +170,8 @@
        "S0"
       ],
       "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "confsearch",
@@ -180,7 +181,8 @@
        "red"
       ],
       "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile -1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "confsearch",
@@ -190,7 +192,8 @@
        "ox"
       ],
       "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "confsearch",
@@ -200,7 +203,8 @@
        "T1"
       ],
       "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 0 3 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "optimization",
@@ -210,7 +214,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "optimization",
@@ -220,7 +225,8 @@
        "red"
       ],
       "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "optimization",
@@ -230,7 +236,8 @@
        "ox"
       ],
       "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "optimization",
@@ -240,7 +247,8 @@
        "T1"
       ],
       "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint",
@@ -250,7 +258,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint",
@@ -260,7 +269,8 @@
        "red"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile -1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint",
@@ -270,7 +280,8 @@
        "ox"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint",
@@ -280,7 +291,8 @@
        "T1"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 3 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_ox",
@@ -290,7 +302,8 @@
        "red"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_ox",
@@ -300,7 +313,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_red",
@@ -310,7 +324,8 @@
        "ox"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_red",
@@ -320,7 +335,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile -1 2 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_spin_change",
@@ -330,7 +346,8 @@
        "T1"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_vert_spin_change",
@@ -340,7 +357,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 3 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      },
      {
       "task_type": "singlepoint_uvvis",
@@ -350,7 +368,8 @@
        "S0"
       ],
       "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n%tddft\n  nroots 20\n  tda false\nend\n\n*xyzfile 0 1 input.xyz\n\n",
-      "retried_jobs": 0
+      "retried_jobs": 0,
+      "retry_strategies": {}
      }
     ]
    }

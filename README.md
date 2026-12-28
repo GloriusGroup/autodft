@@ -1181,6 +1181,11 @@ the last attempt's final geometry is displaced
 `pipeline.optimization.displacement` Å (0.1) along its lowest imaginary mode.
 An output with several frequency blocks is judged on the last.
 
+Each retried job records which strategies changed its `input.inp` or
+`submit.cmd`, and the lines they changed, in `computation_jobs.retry_actions`;
+the molecule detail, the exports' `retry_actions` column and `molecule.json`
+and the Methods page (retries per strategy) show it.
+
 Recovering:
 
 ```bash

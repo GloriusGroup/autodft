@@ -176,7 +176,7 @@ def _render(session: Session, settings: Settings, task: ComputationTask, state: 
 
 
 def _inputs(session: Session, settings: Settings, states: list[MoleculeState], newest: dict,
-            retried: dict) -> list[dict]:
+            retried: dict, strategies: dict) -> list[dict]:
     """One input per (task type, job charge and multiplicity, ESD role) present among *states*."""
     picks: dict[tuple, dict] = {}
     for state in states:
@@ -203,6 +203,9 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
             "states": sorted(pick["states"]),
             "input": _render(session, settings, task, pick["state"]),
             "retried_jobs": sum(n for (state_id, t), n in retried.items() if t == task_type and state_id in ids),
+            # Retried jobs per strategy that changed their files; jobs from before the record are not counted.
+            "retry_strategies": dict(sorted(sum((n for (state_id, t), n in strategies.items()
+                                                 if t == task_type and state_id in ids), Counter()).items())),
         })
     return out
 
@@ -248,6 +251,13 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         .join(ComputationJob, ComputationJob.task_id == ComputationTask.id), project)
         .where(ComputationJob.attempt - func.coalesce(ComputationTask.retry_base, 0) > 1)
         .group_by(ComputationTask.state_id, ComputationTask.task_type))}
+    strategies: dict[tuple, Counter] = {}
+    for state_id, task_type, actions in session.exec(_project_rows(
+            select(ComputationTask.state_id, ComputationTask.task_type, ComputationJob.retry_actions)
+            .join(ComputationJob, ComputationJob.task_id == ComputationTask.id), project)
+            .where(ComputationJob.attempt - func.coalesce(ComputationTask.retry_base, 0) > 1,
+                   col(ComputationJob.retry_actions).is_not(None))):
+        strategies.setdefault((state_id, task_type), Counter()).update({a["strategy"] for a in json.loads(actions)})
     header_ids = {i for s in states for i in results.method_family(s) if i is not None}
     texts = {h.id: h.header_text for h in session.exec(
         select(ComputationHeader).where(col(ComputationHeader.id).in_(header_ids)))} if header_ids else {}
@@ -273,6 +283,6 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
             "imag_cutoff": {d: _cutoff(s, metas[s.id]) for d, s in first.items()},
             "categories": {**group["request"], "max_conformers": {
                 d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in conformers.items()}},
-            "inputs": _inputs(session, settings, members, newest, retried),
+            "inputs": _inputs(session, settings, members, newest, retried, strategies),
         })
     return {"groups": groups, "pipeline": _pipeline(session, settings, project)}

@@ -465,7 +465,12 @@ Paginated molecule list.
 ### `GET /api/molecules/{id}`
 
 Full molecule tree: states → tasks → jobs. An optimisation task judged
-since the broken-bond check existed adds `connectivity` (below).
+since the broken-bond check existed adds `connectivity` (below). Each job
+carries `retry_actions`, what the retry strategies changed in its files, in
+order: `[{"strategy": "RecoverSinglepointSCF", "changes": ["+ %scf", "+ MaxIter 500", ...]}]`
+(`changes` are its edited `input.inp` lines, `submit.cmd:` ones prefixed, a
+long insert as its first line and a count); `[]` for a first attempt, an
+unchanged rerun, and jobs built before the record existed.
 
 ### `GET /api/tasks` `?status=&type=&limit=`
 
@@ -888,7 +893,8 @@ flags and category options, and the imaginary-frequency tolerance:
        "imag_cutoff": {"S0": {"value": -50.0, "rule": "legacy: -50"}},
        "categories": {"request_sp_reactivity": true, "max_conformers": {"S0": 5}, ...},
        "inputs": [{"task_type": "singlepoint_vert_ox", "multiplicity": 2, "charge": 1, "states": ["S0"],
-                   "input": "!wB97X-D3 def2-TZVP\n...", "retried_jobs": 3}]}],
+                   "input": "!wB97X-D3 def2-TZVP\n...", "retried_jobs": 3,
+                   "retry_strategies": {"IncreaseResources": 1, "RecoverSinglepointSCF": 2}}]}],
      "pipeline": {"max_attempts": 3, "retry": {"IncreaseResources": "..."},
                   "stages": {"optimization": {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                               "default_mem_per_core": 1000}, ...},
@@ -914,7 +920,9 @@ flags and category options, and the imaginary-frequency tolerance:
   multiplicity (closed- vs open-shell verticals), job charge (ox vs red)
   and ESD role present in the group, rendered by the job-generation code
   without writing files. A retry may modify it; `retried_jobs` counts the
-  group's jobs of that type that ran as retries. An input that cannot be
+  group's jobs of that type that ran as retries, and `retry_strategies`
+  those jobs per strategy that changed their files (jobs built before the
+  record existed are not counted there). An input that cannot be
   built shows `Cannot render: <reason>`.
 * `pipeline` is the controller's current config, not what earlier jobs
   ran with. `orca_versions` lists, per task type, the ORCA releases its
@@ -1069,6 +1077,12 @@ conformer's optimisation and singlepoints (`6.1.1/7.0.0` when they differ),
 of each task's job, and the state-analysis and photophysics workbooks'
 Summary sheets an "ORCA releases" row, marked `MIXED` when the project's
 jobs ran on more than one.
+
+Retries: the CSVs' last column (a key of the JSON summary), `retry_actions`,
+names the retry strategies behind each conformer's numbers per task type
+(`singlepoint: IncreaseResources, RecoverSinglepointSCF; optimization: TightenConvergence`),
+empty when none changed its jobs; `molecule.json` gives each task's
+`retry_actions` in full (as `GET /api/molecules/{id}`).
 
 ### `POST /api/projects/{name}/archive`
 

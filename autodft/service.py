@@ -322,7 +322,8 @@ def task_view(session, task: ComputationTask, molecule_id: int, connectivity: Op
         output_geometry_id=task.output_geometry_id, created_at=task.created_at, connectivity=connectivity,
         jobs=[{"id": j.id, "attempt": j.attempt, "slurm_jobid": j.slurm_jobid, "slurm_status": j.slurm_status,
                "success": j.success, "failed_checks": sorted(failed_checks(j.fail_reason)),
-               "fail_reason": j.fail_reason, "orca_version": j.orca_version, "path": j.job_path,
+               "fail_reason": j.fail_reason, "retry_actions": stored.retry_actions(j),
+               "orca_version": j.orca_version, "path": j.job_path,
                "started": j.time_start, "ended": j.time_end, "counts": j.attempt > (task.retry_base or 0)}
               for j in jobs])
 
@@ -565,7 +566,7 @@ def _results(name: str, molecule_id: Optional[int], task_id: Optional[int]) -> l
                 out.append(schemas.Result(
                     task_id=task.id, job_id=job.id, parser_version=row.parser_version, orca_version=job.orca_version,
                     energy_eh=record.pop("energy", None), g_minus_e_el_eh=record.pop("free_energy_correction", None),
-                    observables=record, exclusion=exclusion,
+                    observables=record, exclusion=exclusion, retry_actions=stored.retry_actions(job),
                 ).model_dump(mode="json"))
     return out
 

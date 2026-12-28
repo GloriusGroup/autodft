@@ -46,11 +46,16 @@ function methodsGroupCard(g, index) {
         return '<div><code>' + escHtml(k) + '</code> = ' + methodsValue(g.categories[k]) + '</div>';
     }).join('');
     var inputs = g.inputs.map(function (i) {
+        // Retried jobs per strategy that changed them.
+        var counts = i.retry_strategies || {};
+        var strategies = Object.keys(counts).map(function (n) { return escHtml(n) + ' ' + escHtml(counts[n]); });
         return '<details style="margin-top: 6px;"><summary class="mono" style="cursor: pointer;">' +
                escHtml(i.task_type) + ' · charge ' + escHtml(i.charge) +
                ' · multiplicity ' + escHtml(i.multiplicity) +
                (i.states ? ' · ' + escHtml(i.states.join(', ')) : '') + ' · ' +
-               escHtml(i.retried_jobs) + ' retried</summary>' + pre + escHtml(i.input) + '</pre></details>';
+               escHtml(i.retried_jobs) + ' retried' + (strategies.length ? ' (' + strategies.join(', ') + ')' : '') +
+               '</summary>' +
+               pre + escHtml(i.input) + '</pre></details>';
     }).join('');
     return '<div class="sa-card">' +
            '<div class="sa-card-head"><span class="sa-mol-id">Group ' + (index + 1) + '</span>' +

@@ -13,7 +13,7 @@ from autodft.api.routes.common import current_identity
 router = APIRouter()
 
 # The job fields the molecule detail lists.
-_JOB_KEYS = ("id", "attempt", "slurm_jobid", "slurm_status", "success", "fail_reason")
+_JOB_KEYS = ("id", "attempt", "slurm_jobid", "slurm_status", "success", "fail_reason", "retry_actions")
 
 
 @router.get("/api/overview")

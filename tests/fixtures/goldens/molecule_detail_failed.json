@@ -25,7 +25,8 @@
         "slurm_jobid": 5,
         "slurm_status": "COMPLETED",
         "success": false,
-        "fail_reason": "['Imaginary Frequencies']"
+        "fail_reason": "['Imaginary Frequencies']",
+        "retry_actions": []
        },
        {
         "id": 6,
@@ -33,7 +34,15 @@
         "slurm_jobid": 6,
         "slurm_status": "COMPLETED",
         "success": false,
-        "fail_reason": "['Imaginary Frequencies']"
+        "fail_reason": "['Imaginary Frequencies']",
+        "retry_actions": [
+         {
+          "strategy": "TightenConvergence",
+          "changes": [
+           "Convergence Normal → Convergence Tight"
+          ]
+         }
+        ]
        },
        {
         "id": 11,
@@ -41,7 +50,23 @@
         "slurm_jobid": 11,
         "slurm_status": "COMPLETED",
         "success": false,
-        "fail_reason": "['Imaginary Frequencies']"
+        "fail_reason": "['Imaginary Frequencies']",
+        "retry_actions": [
+         {
+          "strategy": "TightenConvergence",
+          "changes": [
+           "Convergence Normal → Convergence Tight"
+          ]
+         },
+         {
+          "strategy": "PerturbImaginaryMode",
+          "changes": [
+           "- *xyzfile 0 1 input.xyz",
+           "+ *xyz 0 1",
+           "+ … 14 more lines"
+          ]
+         }
+        ]
        }
       ]
      }

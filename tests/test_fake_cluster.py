@@ -1,10 +1,11 @@
 """Workflow-graph tests on a FakeCluster: real ticks and submit scripts, fixture outputs (refactor Tier 1 item 5).
 
-The retry_actions and service assertions are the later phases' contracts, kept here as strict xfails.
+The service assertions are a later phase's contract, kept here as a strict xfail.
 """
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 from pathlib import Path
@@ -138,7 +139,6 @@ def test_an_scf_failure_is_retried_with_scf_recovery(run):
     assert "# autodft: SCF recovery" not in _input(first)
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="Phase 3: computation_jobs.retry_actions")
 def test_an_scf_recovery_is_recorded_on_the_retry(run):
     first, second = _scf_recovery(run)
     assert not first.retry_actions
@@ -168,11 +168,59 @@ def test_an_imaginary_mode_tightens_then_perturbs(run):
     assert [t["type"] for t in _tasks()] == ["optimization"]
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="Phase 3: computation_jobs.retry_actions")
 def test_tightening_and_the_perturbation_are_recorded(run):
     first, second, third = _imaginary_mode(run)["jobs"]
     assert [a["strategy"] for a in json.loads(second.retry_actions)] == ["TightenConvergence"]
     assert [a["strategy"] for a in json.loads(third.retry_actions)] == ["TightenConvergence", "PerturbImaginaryMode"]
+
+
+def _job_files(root: Path) -> dict[str, str]:
+    """Every job's input.inp, input.xyz and submit.cmd under *root*, with *root* masked."""
+    return {str(path.relative_to(root)): path.read_text().replace(str(root), "<root>")
+            for name in ("input.inp", "input.xyz", "submit.cmd") for path in sorted(root.rglob(f"job_*/{name}"))}
+
+
+@pytest.mark.parametrize("scenario", ["scf", "imaginary"])
+def test_recording_leaves_the_retried_files_unchanged(tmp_path, monkeypatch, scenario):
+    from autodft.qm.orca import retry
+
+    monkeypatch.setattr(entrypoint_processor, "_generate_initial_xyz", lambda smiles: BUTANONE_XYZ)
+    files = []
+    for record in (True, False):
+        if not record:
+            plain = retry.apply_retry_strategies
+            monkeypatch.setattr(retry, "apply_retry_strategies",
+                                lambda *args, actions=None, **kwargs: plain(*args, **kwargs))
+        root = tmp_path / str(record)
+        with fake_cluster(root) as triple:
+            jobs = _scf_recovery(triple) if scenario == "scf" else _imaginary_mode(triple)["jobs"]
+            assert bool(json.loads(jobs[-1].retry_actions)) is record
+            files.append(_job_files(root))
+    assert files[0] == files[1] and any("job_" in name for name in files[0])
+
+
+def test_the_retries_reach_the_exports_results_and_methods(run, tmp_path):
+    from autodft import service
+    from autodft.analysis.methods import project_methods
+    from autodft.api.identity import local_admin
+    from autodft.extraction.extractor import PipelineExtractor
+
+    first, second = _scf_recovery(run)
+    _, _, settings = run
+    PipelineExtractor("admin/p").export_tree(tmp_path / "export")
+    [summary] = (tmp_path / "export").rglob("p.csv")
+    [row] = list(csv.DictReader(summary.open()))
+    assert row["retry_actions"] == "singlepoint: IncreaseResources, RecoverSinglepointSCF"
+    [manifest] = [json.loads(p.read_text()) for p in (tmp_path / "export").rglob("molecule.json")]
+    tasks = manifest["states"][0]["conformers"][0]["tasks"]
+    assert tasks["optimization"]["retry_actions"] == []
+    assert tasks["singlepoint"]["retry_actions"] == json.loads(second.retry_actions)
+    results = service.results(local_admin(), "admin/p", "conformers")["results"]
+    assert [r["retry_actions"] for r in results if r["job_id"] == second.id] == [json.loads(second.retry_actions)]
+    with get_session() as session:
+        inputs = project_methods(session, settings, "admin/p")["groups"][0]["inputs"]
+    assert {i["task_type"]: i["retry_strategies"] for i in inputs} == {
+        "optimization": {}, "singlepoint": {"IncreaseResources": 1, "RecoverSinglepointSCF": 1}}
 
 
 def test_an_unchanged_rerun_stops_the_task(run):

@@ -8,6 +8,7 @@ The top-level function :func:`apply_retry_strategies` wires the strategies
 together for a given task type and failure.
 """
 
+import difflib
 import logging
 import math
 import re
@@ -791,12 +792,36 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
     ]
 
 
+# A changed run of more lines than this is recorded by its first line and a count.
+_CHANGE_LINES = 6
+
+
+def _changed_lines(before: str, after: str) -> list[str]:
+    """The lines *after* changed against *before*: ``old → new``, ``+ new`` or ``- old``."""
+    old, new = before.splitlines(), after.splitlines()
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        removed, added = ([line.strip() for line in lines if line.strip() and not line.startswith("# autodft:")]
+                          for lines in (old[i1:i2], new[j1:j2]))
+        if len(removed) == len(added) <= _CHANGE_LINES:
+            out += [f"{a} → {b}" for a, b in zip(removed, added)]
+            continue
+        for sign, lines in (("-", removed), ("+", added)):
+            if len(lines) > _CHANGE_LINES:
+                lines = [lines[0], f"… {len(lines) - 1} more lines"]
+            out += [f"{sign} {line}" for line in lines]
+    return out
+
+
 def apply_retry_strategies(
     task_type: str,
     failure: FailureInfo,
     input_content: str,
     submit_content: str,
     strategies: Optional[list[RetryStrategy]] = None,
+    actions: Optional[list[dict]] = None,
 ) -> tuple[str, str]:
     """Apply all matching retry strategies to the input / submit content.
 
@@ -810,6 +835,7 @@ def apply_retry_strategies(
         input_content: Current text of ``input.inp``.
         submit_content: Current text of ``submit.cmd``.
         strategies: Custom strategy list; defaults to the built-in chain.
+        actions: Gets ``{"strategy", "changes"}`` appended for each strategy that changed a file.
 
     Returns:
         Tuple of ``(modified_input_content, modified_submit_content)``.
@@ -822,8 +848,13 @@ def apply_retry_strategies(
             logger.info(
                 "Applying retry strategy: %s", strategy.__class__.__name__
             )
-            input_content, submit_content = strategy.modify(
+            new_input, new_submit = strategy.modify(
                 input_content, submit_content, failure
             )
+            if actions is not None and (new_input, new_submit) != (input_content, submit_content):
+                changes = _changed_lines(input_content, new_input)
+                changes += [f"submit.cmd: {c}" for c in _changed_lines(submit_content, new_submit)]
+                actions.append({"strategy": type(strategy).__name__, "changes": changes})
+            input_content, submit_content = new_input, new_submit
 
     return input_content, submit_content

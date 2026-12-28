@@ -160,6 +160,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("molecule_geometries",      "relative_energy", "REAL"),
         ("job_results",              "updated_at",      "DATETIME"),
         ("computation_jobs",         "orca_version",    "TEXT"),
+        ("computation_jobs",         "retry_actions",   "TEXT"),
         ("molecules",                "kind",            "TEXT"),
     ]
     # The hot-path columns each tick filters by; scanned per task they would be quadratic.

@@ -27,6 +27,8 @@ class ComputationJob(SQLModel, table=True):
     time_end: Optional[datetime] = None
     # The ORCA release that wrote output.out ("Program Version"), e.g. "7.0.0".
     orca_version: Optional[str] = None
+    # JSON list of what the retry strategies changed in this attempt's files; NULL when never retried.
+    retry_actions: Optional[str] = None
 
     # relationships
     task: Optional["ComputationTask"] = Relationship(back_populates="jobs")

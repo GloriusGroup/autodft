@@ -257,6 +257,11 @@ def job_release(job: ComputationJob) -> Optional[str]:
     return OrcaParser.read_release(Path(job.job_path)) if job.job_path else None
 
 
+def retry_actions(job: Optional[ComputationJob]) -> list[dict]:
+    """What the retry strategies changed for *job*, in order; [] when never retried or not recorded."""
+    return json.loads(job.retry_actions) if job is not None and job.retry_actions else []
+
+
 def project_releases(session: Session, project: str) -> dict[str, list[Optional[str]]]:
     """The ORCA releases each task type's successful jobs in *project* ran on; None where unknown.
 
