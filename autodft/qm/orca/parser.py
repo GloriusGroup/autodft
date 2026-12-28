@@ -17,7 +17,9 @@ import numpy as np
 
 from autodft.qm.base import QMResult
 from autodft.qm.orca.blocks import has_keyword
+from autodft.qm.orca import ts_parser
 from autodft.qm.orca.spectra_parser import last_float
+from autodft.qm.orca.ts_parser import IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -52,6 +54,12 @@ ELECTRON_COUNT = "Electron Count"
 GXTB_FALLBACK = "g-xTB Unavailable (ran GFN2-xTB)"
 # What that fallback prints: xtb's refusal of the option, then the GFN2-xTB banner.
 _GXTB_FALLBACK_MARKERS = ("Unknown option '--gxtb'", "G F N 2 - x T B")
+# Check types whose xtb runs can fall back that way.
+_GXTB_TYPES = ("confsearch", "ts_endpoints", "ts_neb")
+# Check types judged by the TS mode gate instead of Imaginary Frequencies.
+_TS_MODE_TYPES = ("ts_neb", "ts_opt")
+# Optimisations whose task type does not say so.
+_TS_OPT_TYPES = ("ts_endpoints", "ts_opt")
 _GXTB_REQUESTED_RE = re.compile(r"--gxtb\b|^\s*![^#\n]*\bGXTB\b", re.IGNORECASE | re.MULTILINE)
 # "                         Program Version 7.0.0  -  RELEASE   -"
 _PROGRAM_VERSION_RE = re.compile(r"Program Version\s+(\d+(?:\.\d+)+)")
@@ -158,6 +166,8 @@ class _Output:
     content: str
     main_jobs: Optional[int]
     checks: dict[str, bool]
+    # The state's imaginary-mode tolerance; for TS types it replaces ts.json's.
+    imag_freq_tolerance: Optional[float] = None
 
 
 def _ensemble_checks(out: _Output) -> dict[str, bool]:
@@ -239,6 +249,31 @@ def _nbo_checks(out: _Output) -> dict[str, bool]:
     return {NBO_RESULTS: ok}
 
 
+def _neb_checks(out: _Output) -> dict[str, bool]:
+    # The endpoint pre-opts print OPTIMIZATION RUN DONE even when the TS search fails.
+    summary = ts_parser.neb_summary(out.content)
+    return {NEB_CONVERGENCE: summary.neb_converged and summary.ts_converged,
+            NEB_INTERMEDIATE: not summary.intermediate_found}
+
+
+def _ts_mode_checks(out: _Output) -> dict[str, bool]:
+    gate = ts_parser.read_ts_json(out.job_path)
+    if gate is None:
+        return {TS_MODE: False}
+    if out.imag_freq_tolerance is not None:
+        gate = {**gate, "tolerance": out.imag_freq_tolerance}
+    # A NEB-TS writes its TS to its own file; OptTS writes it over input.xyz.
+    xyz_name = ts_parser.NEB_TS_XYZ if (out.job_path / ts_parser.NEB_TS_XYZ).exists() else "input.xyz"
+    return ts_parser.ts_mode_verdict(
+        OrcaParser._extract_frequencies(out.content), OrcaParser.extract_imaginary_modes(out.content),
+        ts_parser.read_xyz(out.job_path / xyz_name), gate)
+
+
+def _irc_checks(out: _Output) -> dict[str, bool]:
+    # 7.0's LQA IRC prints no converged line: the end files are the verdict.
+    return {IRC_ENDPOINTS: None not in ts_parser.irc_ends(out.job_path)}
+
+
 _Check = Callable[[_Output], dict[str, bool]]
 # Checks on top of the common ones, by check type (see state_machine._check_type).
 _TYPE_CHECKS: dict[str, tuple[_Check, ...]] = {
@@ -249,6 +284,10 @@ _TYPE_CHECKS: dict[str, tuple[_Check, ...]] = {
     "singlepoint_nmr": (_shielding_checks,),
     "singlepoint_soc": (_soc_checks,),
     "optimization_excited": (_libxc_checks, _excited_opt_checks),
+    "ts_endpoints": (),
+    "ts_neb": (_neb_checks, _ts_mode_checks),
+    "ts_opt": (_ts_mode_checks,),
+    "ts_irc": (_irc_checks,),
 }
 _RATE_CHECKS: tuple[_Check, ...] = (_libxc_checks, _rate_checks)
 
@@ -286,7 +325,7 @@ class OrcaParser:
         if self._copy_back_failed(job_path, content):
             # ORCA's files stayed in node scratch; output.out is at best a partial sync.
             return QMResult(success=False, checks={COPY_BACK: False}, orca_version=version)
-        if task_type == "confsearch" and self._gxtb_fell_back(job_path, content):
+        if task_type in _GXTB_TYPES and self._gxtb_fell_back(job_path, content):
             # Its ensemble is GFN2-xTB's, whatever else passed; a rerun falls back again.
             return QMResult(success=False, checks={GXTB_FALLBACK: False}, orca_version=version)
         lowered = content.lower()
@@ -309,7 +348,9 @@ class OrcaParser:
             # ORCA prints its normal-termination banner even after a module gave up.
             "No Error Banner": self._check_no_error_banner(lowered),
         }
-        out = _Output(job_path, content, main_jobs, checks)
+        if task_type in _TS_MODE_TYPES:
+            del checks["Imaginary Frequencies"]
+        out = _Output(job_path, content, main_jobs, checks, imag_freq_tolerance)
         for check in _type_checks(task_type):
             checks.update(check(out))
 
@@ -584,7 +625,7 @@ class OrcaParser:
         content: str, task_type: str
     ) -> bool:
         """Return ``True`` if the optimisation converged, or *task_type* is no optimisation."""
-        if "optimization" not in task_type:
+        if "optimization" not in task_type and task_type not in _TS_OPT_TYPES:
             return True
         if _OPT_DONE in content:
             return True

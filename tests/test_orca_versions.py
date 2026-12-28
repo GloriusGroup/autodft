@@ -47,10 +47,21 @@ CHECK_TYPES = {
     "esd_isc_fc": "esd_isc",
     "esd_isc_ht": "esd_isc",
     "esd_ic": "esd_ic",
+    "ts_endpoints": "ts_endpoints",
+    "ts_neb": "ts_neb",
+    "ts_neb_gfn2": "ts_neb",
+    "ts_opt": "ts_opt",
+    "ts_opt_rotor": "ts_opt",
+    "ts_opt_verytight": "ts_opt",
+    "ts_irc": "ts_irc",
+    "ts_goat": "confsearch",
 }
+# Outputs only ORCA 7.0.0's own xtb (no g-xTB) produces.
+ORCA7_ONLY = ("goat_gfn2_fallback", "ts_neb_fallback")
 SUCCEEDS = ("opt_freq", "sp_reactivity", "vert_ox_stability", "uvvis", "uvvis_open_shell", "nmr", "nmr_efg",
             "nmr_dh", "soc", "s1_opt", "stability_h2", "densities", "goat_gxtb", "esd_fluor_fc", "esd_fluor_ht",
-            "esd_phosp_fc", "esd_isc_fc", "esd_isc_ht", "esd_ic")
+            "esd_phosp_fc", "esd_isc_fc", "esd_isc_ht", "esd_ic", "ts_endpoints", "ts_neb", "ts_neb_gfn2", "ts_opt",
+            "ts_opt_verytight", "ts_irc", "ts_goat")
 
 
 @pytest.fixture(params=sorted(RELEASES))
@@ -78,7 +89,7 @@ def judged(version: str, name: str, tmp_path: Path, cubes: bool = True):
 
 def test_each_fixture_has_both_versions():
     assert sorted(p.name for p in (FIXTURES / "orca6").iterdir()) == sorted(CHECK_TYPES)
-    assert sorted(p.name for p in (FIXTURES / "orca7").iterdir()) == sorted([*CHECK_TYPES, "goat_gfn2_fallback"])
+    assert sorted(p.name for p in (FIXTURES / "orca7").iterdir()) == sorted([*CHECK_TYPES, *ORCA7_ONLY])
 
 
 @pytest.mark.parametrize("name", sorted(CHECK_TYPES))

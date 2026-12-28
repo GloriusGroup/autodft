@@ -14,7 +14,7 @@ from autodft.qm.orca.ts_inputs import (
     goat_header, irc_header, neb_header, ts_json, ts_opt_header, xtb_header,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures" / "ts"
+FIXTURES = Path(__file__).parent / "fixtures"
 VERSIONS = ("orca6", "orca7")
 OPT = {"grid": "DEFGRID3", "scf_convergence": "Tight", "ri": "RIJCOSX", "aux_basis": "def2/J",
        "solvation": "CPCM", "solvent": "MeCN", "geom_convergence": "Normal", "nprocs": 12, "maxcore": 2000}
@@ -226,7 +226,7 @@ def test_gxtb_block_keeps_the_default_confsearch_header():
 
 
 def test_fixture_inputs_are_the_same_on_both_versions():
-    for case in sorted(p.name for p in (FIXTURES / "orca6").iterdir()):
+    for case in sorted(p.name for p in (FIXTURES / "orca6").glob("ts_*")):
         assert _input("orca6", case) == _input("orca7", case), case
 
 
