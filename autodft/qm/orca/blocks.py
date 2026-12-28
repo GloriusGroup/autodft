@@ -24,6 +24,7 @@ _KEEPDENS_RE = re.compile(r"\s*\bKeepDens\b", re.IGNORECASE)
 _JOB_TYPE_RE = re.compile(
     r"\s*(?<![\w-])(?:(?:Tight|VeryTight|Loose|Normal|Sloppy)?Opt|Freq|NumFreq|AnFreq)(?![\w-])", re.IGNORECASE,
 )
+_OPT_KEYWORD_RE = re.compile(r"\s*(?<![\w-])(?:Tight|VeryTight|Loose|Normal|Sloppy)?Opt(?![\w-])", re.IGNORECASE)
 # High-accuracy NMR (ORCA 6.1 NMR tutorial): NoFrozenCore, as core electrons shape shieldings.
 NMR_DH_ROUTE = "!revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF"
 _SOLVENT_TOKEN_RE = re.compile(r"(?:CPCMC?|SMD)(?:\(.*\))?", re.IGNORECASE)
@@ -118,6 +119,17 @@ def with_tight_opt(header: str) -> str:
 def singlepoint_of(header: str) -> str:
     """*header* without its optimisation and frequency keywords."""
     return _on_keyword_lines(header, lambda body: _JOB_TYPE_RE.sub("", body))
+
+
+def frequency_of(header: str) -> str:
+    """*header* without its optimisation keywords and ``%geom`` blocks: ORCA aborts an Opt of a single atom."""
+    return _on_keyword_lines(without_block(header, "geom"), lambda body: _OPT_KEYWORD_RE.sub("", body))
+
+
+def without_block(text: str, name: str) -> str:
+    """*text* without its ``%name`` blocks."""
+    dropped = {index for block in _block_lines(text, name) for index, _ in block}
+    return "".join(line for i, line in enumerate(text.splitlines(keepends=True)) if i not in dropped)
 
 
 def rate_header(header: str) -> str:

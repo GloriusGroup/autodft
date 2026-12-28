@@ -194,8 +194,12 @@ the dashboard for live form validation; equally useful from a script.
 ```
 
 `valid=false` populates `error` with the RDKit reason. Rejected cases
-include empty strings, anything RDKit refuses to parse, and single-atom
-species (GOAT needs ≥2 atoms).
+include empty strings, anything RDKit refuses to parse, a bare nucleus
+(`[H+]`) and a lone open-shell d- or f-block atom or ion (`[Fe+2]`: SMILES
+carries no spin for it). Other single atoms and monatomic ions (`[F-]`,
+`[Na+]`, `[Cl]`, `[Ar]`) come back with `single_atom: true` and a `warning`:
+they skip the conformer search, their optimisation runs as Freq alone (ORCA
+aborts an Opt of one atom), and ESD and IR are refused for them.
 
 ### `POST /api/validate-smiles-batch`
 

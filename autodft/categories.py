@@ -190,13 +190,17 @@ def rejection(
 ) -> Optional[str]:
     """Why the requested categories cannot run for this molecule, or None.
 
-    *check* carries the reference's ``multiplicity`` and ``max_atomic_number``.
-    With *advanced* the optimisations always run Freq.
+    *check* carries the reference's ``multiplicity`` and ``max_atomic_number``
+    (and ``single_atom``). With *advanced* the optimisations always run Freq.
     """
     if metadata.get(ESD_HT) and not metadata.get(ESD):
         return "request_esd_ht only applies together with request_esd."
 
     wanted = requested(metadata)
+    if check.get("single_atom"):
+        reason = _atom_rejection(metadata, wanted)
+        if reason:
+            return reason
     if not wanted:
         return None
 
@@ -226,6 +230,21 @@ def rejection(
                     f"NMR and ESD add their own blocks to it; pick a plain "
                     f"singlepoint header."
                 )
+    return None
+
+
+# A single atom has no vibrations: no IR spectrum, and no ESD rates (nor an S1 to optimise).
+_NEEDS_VIBRATIONS = (ESD, IR)
+
+
+def _atom_rejection(metadata: dict, wanted: set[str]) -> Optional[str]:
+    """Why a single atom cannot run *metadata*'s request, or None."""
+    if not metadata.get("request_optimization", True):
+        return ("A single atom has no conformer search; its optimisation stage (a frequency job) "
+                "is what gives it a geometry, so it cannot be turned off.")
+    refused = sorted(LABELS[key] for key in wanted if key in _NEEDS_VIBRATIONS)
+    if refused:
+        return f"{', '.join(refused)} needs molecular vibrations, which a single atom does not have."
     return None
 
 

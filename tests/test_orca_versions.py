@@ -55,6 +55,8 @@ CHECK_TYPES = {
     "ts_opt_verytight": "ts_opt",
     "ts_irc": "ts_irc",
     "ts_goat": "confsearch",
+    "atom_freq": "frequency_atom",
+    "atom_opt": "optimization",
     "closed_shell_spindens": "singlepoint_densities",
 }
 # Outputs only ORCA 7.0.0's own xtb (no g-xTB) produces.
@@ -62,7 +64,7 @@ ORCA7_ONLY = ("goat_gfn2_fallback", "ts_neb_fallback")
 SUCCEEDS = ("opt_freq", "sp_reactivity", "vert_ox_stability", "uvvis", "uvvis_open_shell", "nmr", "nmr_efg",
             "nmr_dh", "soc", "s1_opt", "stability_h2", "densities", "goat_gxtb", "esd_fluor_fc", "esd_fluor_ht",
             "esd_phosp_fc", "esd_isc_fc", "esd_isc_ht", "esd_ic", "ts_endpoints", "ts_neb", "ts_neb_gfn2", "ts_opt",
-            "ts_opt_verytight", "ts_irc", "ts_goat", "closed_shell_spindens")
+            "ts_opt_verytight", "ts_irc", "ts_goat", "atom_freq", "closed_shell_spindens")
 
 
 @pytest.fixture(params=sorted(RELEASES))
@@ -236,6 +238,28 @@ def test_closed_shell_spin_density_is_no_missing_cube(version, tmp_path):
     inp = work / "input.inp"
     inp.write_text(inp.read_text().replace("*xyzfile 0 1", "*xyzfile 0 3"))
     assert OrcaParser.missing_cubes(work) == ["input.spindens.cube"]
+
+
+# -- single atoms ---------------------------------------------------------------------
+
+def test_an_atom_cannot_be_optimised(version, tmp_path):
+    # ORCA stops right after reading the input; exit 0, no termination banner, no energy.
+    assert "WARNING: Geometry optimization for a single atom requested!" in output(version, "atom_opt")
+    result = judged(version, "atom_opt", tmp_path)
+    assert not result.checks["Termination"] and result.energy is None
+
+
+def test_an_atoms_frequency_job_gives_its_free_energy(version, tmp_path):
+    # A Cl doublet: translational entropy and R ln 2 of electronic entropy, no vibrations or rotations.
+    content = output(version, "atom_freq")
+    result = judged(version, "atom_freq", tmp_path)
+    assert result.success and "Optimization Convergence" in result.checks
+    assert result.energy == pytest.approx(-459.991146, abs=1e-5)
+    assert result.free_energy_correction == pytest.approx(-0.0156966, abs=1e-7)
+    assert result.electron_count == pytest.approx(17.0, abs=1e-6)
+    assert OrcaParser.extract_imaginary_frequencies(content) == []
+    assert "Electronic entropy                ...      0.00065446 Eh" in content
+    assert not OrcaParser._check_for_optimization_convergence(content, "optimization")
 
 
 # -- excited states, SOC, ESD ---------------------------------------------------------

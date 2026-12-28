@@ -1,0 +1,13 @@
+!wB97X-D3 def2-SVP
+! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq
+%maxcore 2000
+%pal nprocs 2 end
+%scf
+  Convergence Tight
+end
+%geom
+  Convergence Normal
+end
+
+*xyzfile -1 1 input.xyz
+

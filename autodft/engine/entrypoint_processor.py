@@ -20,6 +20,7 @@ from sqlmodel import Session, col, select
 from autodft import accounts, categories
 from autodft.config import Settings
 from autodft.engine import circuit_breaker, conformer_selection, nmr_references, s0_seed
+from autodft.engine.state_machine import SINGLE_ATOM
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.geometry import MoleculeGeometry
 from autodft.models.header import ComputationHeader, header_ids_for
@@ -210,13 +211,19 @@ def _checked_request(
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
 
     # Checked here as well as at the API: the CLI and direct inserts skip the API.
+    check = validate_smiles(smiles)
+    if not check["valid"]:
+        raise ValueError(f"{check['error']} Nothing was submitted for this molecule.")
     reason = categories.rejection(
-        {"multiplicity": multiplicity,
-         "max_atomic_number": validate_smiles(smiles).get("max_atomic_number")}, metadata,
+        {"multiplicity": multiplicity, "max_atomic_number": check["max_atomic_number"],
+         "single_atom": check["single_atom"]}, metadata,
         entrypoint.header_optimization, entrypoint.header_singlepoint, metadata.get("advanced"),
     )
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
+    if check["single_atom"]:
+        # No conformer search: the optimisation, run as a frequency job, starts from the atom itself.
+        metadata = {**metadata, "request_confsearch": False, SINGLE_ATOM: True}
     project = metadata.get("project_name", "default")
     wanted = categories.requested(metadata)
     requested_options = {**categories.options(metadata), categories.ESD_HT: bool(metadata.get(categories.ESD_HT))}
@@ -592,6 +599,7 @@ def invalid_smiles(error: str | None = None) -> dict:
         # uses this to lock the requested-state choices.
         "diradical": False,
         "max_atomic_number": None,
+        "single_atom": False,
         "error": error,
         # Non-fatal note about a structure that parses but is probably not
         # what the user meant (see the multiplicity check in validate_smiles).
@@ -607,12 +615,13 @@ def validate_smiles(smiles: str) -> dict:
         {"valid": bool, "canonical": str|None, "atoms": int|None,
          "heavy_atoms": int|None, "charge": int|None,
          "multiplicity": int|None, "radical_centers": int|None,
-         "diradical": bool, "max_atomic_number": int|None, "error": str|None}
+         "diradical": bool, "max_atomic_number": int|None, "single_atom": bool,
+         "error": str|None}
 
     The check is intentionally strict: empty input, anything RDKit
-    refuses to parse, and any structure that wouldn't produce a usable
-    GOAT input (e.g. single heavy atom — GOAT cannot run on a monomer)
-    are rejected with a human-readable error string.
+    refuses to parse, and a single atom whose electrons and spin cannot
+    be trusted (see ``_atom_error``) are rejected with a human-readable
+    error string.
     """
     base = invalid_smiles()
 
@@ -644,15 +653,13 @@ def validate_smiles(smiles: str) -> dict:
     centers = count_radical_centers(mol)
     multiplicity = centers + 1
 
-    if heavy < 1:
+    if heavy < 1 and n_atoms != 1:
         base["error"] = "Molecule has no atoms."
         return base
-    if heavy == 1 and n_atoms == 1:
-        # Single atom with no implicit hydrogens. GOAT can't operate on
-        # this; ORCA will refuse with "Geometry optimization for a single
-        # atom requested!" later. Reject up front.
-        base["error"] = "Single-atom structures aren't supported (GOAT needs ≥2 atoms)."
-        return base
+    if n_atoms == 1:
+        base["error"] = _atom_error(mol_h.GetAtomWithIdx(0).GetAtomicNum(), charge, multiplicity)
+        if base["error"]:
+            return base
 
     base["valid"] = True
     base["canonical"] = Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
@@ -663,13 +670,19 @@ def validate_smiles(smiles: str) -> dict:
     base["radical_centers"] = centers
     base["diradical"] = centers == 2
     base["max_atomic_number"] = max(a.GetAtomicNum() for a in mol_h.GetAtoms())
+    base["single_atom"] = n_atoms == 1
 
     # Supported reference states are closed-shell singlets, radicals
     # (doublets) and diradical triplets, neutral or charged. Three or more
     # radical centres is almost always a drawing artefact rather than an
     # intended high-spin species. Warn rather than reject — the SMILES is
     # chemically parseable, and the caller may genuinely want a quartet.
-    if centers > 2:
+    if n_atoms == 1:
+        base["warning"] = (
+            "Single atom — no conformer search; its optimisation runs as a frequency job "
+            "(ORCA refuses to optimise one atom). ESD and IR are not available."
+        )
+    elif centers > 2:
         base["warning"] = (
             f"Multiplicity {multiplicity} — this structure carries {centers} "
             f"radical centres. Supported reference states are singlets, "
@@ -682,6 +695,26 @@ def validate_smiles(smiles: str) -> dict:
             "red are not available for a diradical reference."
         )
     return base
+
+
+# Lone d- and f-block atoms taken only with a closed-shell configuration: d0 (noble-gas core), d10s2, and d10 cations.
+_D_F_BLOCK = frozenset([*range(21, 31), *range(39, 49), *range(57, 81), *range(89, 113)])
+_CLOSED_D_F = frozenset({18, 36, 54, 86, 30, 48, 80})
+_CLOSED_D10_CATION = frozenset({28, 46, 78})
+
+
+def _atom_error(z: int, charge: int, multiplicity: int) -> Optional[str]:
+    """Why a lone atom of element *z* cannot run with this charge and multiplicity, or None."""
+    electrons = z - charge
+    if electrons < 1:
+        return "A bare nucleus has no electrons to calculate."
+    if (electrons - multiplicity + 1) % 2:
+        return f"{electrons} electrons cannot have multiplicity {multiplicity}."
+    if z in _D_F_BLOCK and not (electrons in _CLOSED_D_F or (charge > 0 and electrons in _CLOSED_D10_CATION)):
+        # SMILES carries no spin for a metal: Fe2+ would run as a singlet, not its quintet ground state.
+        return ("The spin of a lone open-shell d- or f-block atom or ion cannot be read from SMILES; "
+                "only closed-shell ones (d0, d10) are taken.")
+    return None
 
 
 def canonicalize_smiles(smiles: str) -> str:
@@ -866,6 +899,8 @@ def _new_state_metadata(description: str, metadata: dict, extra_metadata: Option
     state_meta.update(categories.every_state_snapshot(metadata))
     if "advanced" in metadata:
         state_meta["advanced"] = metadata["advanced"]
+    if metadata.get(SINGLE_ATOM):
+        state_meta[SINGLE_ATOM] = True
     if versions.METADATA_KEY in metadata:
         state_meta[versions.METADATA_KEY] = metadata[versions.METADATA_KEY]
     if extra_metadata:
@@ -930,9 +965,7 @@ _MIN_VALID_ATOM_DISTANCE = 0.5
 def _min_pairwise_distance(xyz: str) -> float:
     """Return the smallest pairwise distance (Å) in an XYZ string.
 
-    Returns ``float('inf')`` for 0- or 1-atom inputs so single-atom
-    geometries don't trip the degeneracy check (they fail earlier in
-    ``validate_smiles`` anyway).
+    Returns ``float('inf')`` for 0- or 1-atom inputs, which have no pair.
     """
     import math
 
@@ -982,13 +1015,16 @@ def _openbabel_xyz(smiles: str) -> str:
 
 
 def _generate_initial_xyz(smiles: str) -> str:
-    """Generate a 3D XYZ string from SMILES: RDKit first, then OpenBabel.
+    """Generate a 3D XYZ string from SMILES: a single atom at the origin, else RDKit, then OpenBabel.
 
     An embedding with two atoms closer than ``_MIN_VALID_ATOM_DISTANCE`` Å is
     discarded: RDKit's ETKDG silently stacks substituents on hypervalent
     centres (e.g. SF5). Raises ``RuntimeError`` when both fail -- the pipeline
     must NEVER silently submit a placeholder geometry.
     """
+    mol = mol_from_smiles(smiles)
+    if mol is not None and mol.GetNumAtoms() == 1 and mol.GetAtomWithIdx(0).GetTotalNumHs() == 0:
+        return f"1\nSingle atom\n{mol.GetAtomWithIdx(0).GetSymbol()} 0.000000 0.000000 0.000000"
     embedders = (("RDKit", _rdkit_xyz), ("OpenBabel", _openbabel_xyz))
     errors: list[str] = []
     for index, (name, embed) in enumerate(embedders):

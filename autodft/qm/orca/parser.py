@@ -85,6 +85,8 @@ DENSITY_CUBES = "Density Cubes"
 NBO_RESULTS = "NBO Results"
 # The response block a Reactivity singlepoint must print, by the name its failure reports.
 REACTIVITY_POLARIZABILITY = ("Reactivity: Polarizability missing", "Isotropic polarizability")
+# A single atom's optimisation task, run as Freq alone: judged without Optimization Convergence.
+ATOM_FREQUENCY = "frequency_atom"
 _PLOTS_RE = re.compile(r"^\s*%plots\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _CUBE_FILE_RE = re.compile(r'(\w+)\s*\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
 # "*xyzfile 0 1 input.xyz" / "* xyz 0 1": the job's charge and multiplicity.
