@@ -105,13 +105,27 @@ def test_the_project_detail_and_lists_count_every_row(db):
     assert service._project("admin/p")["submission_progress"] == {"total": 5, "started": 2}
 
 
-@pytest.mark.parametrize("option", ["conformer_diversity_window", "imag_freq_tolerance", "esd_temperature_k"])
+@pytest.mark.parametrize("option", ["conformer_diversity_window", "esd_temperature_k", "esd_tn_window_ev"])
 def test_a_non_finite_option_is_refused(option):
-    with pytest.raises(ValueError, match="finite"):
-        SubmitRequest(smiles="C", **{option: float("inf")})
+    body = SubmitRequest(smiles="C", request_esd=True, **{option: float("inf")})
+    with pytest.raises(SubmissionRefused, match="finite"):
+        new_entrypoint(body, "C", "admin/p", "admin", (None, None, None))
 
 
 def test_a_non_finite_number_never_reaches_the_queue():
     advanced = {"optimization": {"x": float("nan")}}  # free-form, so past the model's check
     with pytest.raises(SubmissionRefused, match="finite"):
         new_entrypoint(SubmitRequest(smiles="C"), "C", "admin/p", "admin", (None, None, None), advanced)
+
+
+def test_the_api_refuses_infinity_on_every_submit_route(tmp_path):
+    from tests.conftest import api_client
+
+    body = '{"smiles": "CCO", "project": "p", "conformer_diversity_window": 1e999}'
+    batch = '{"smiles_list": ["CCO"], "project": "p", "conformer_diversity_window": 1e999}'
+    with api_client(tmp_path) as (client, auth, _):
+        for route, payload in (("/api/submit", body), ("/api/submit-batch", batch)):
+            res = client.post(route, content=payload, headers={**auth, "Content-Type": "application/json"})
+            assert res.status_code == 400 and "finite" in res.json()["detail"], route
+        with get_session() as session:
+            assert session.exec(select(CalculationEntrypoint)).all() == []

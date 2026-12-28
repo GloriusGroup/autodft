@@ -40,8 +40,8 @@ class SubmissionRefused(Refused):
 
 
 class SubmitRequest(BaseModel):
-    # A misspelt option is refused (422), not silently dropped; so is a non-finite number.
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    # A misspelt option is refused (422), not silently dropped.
+    model_config = ConfigDict(extra="forbid")
 
     smiles: str = Field(max_length=MAX_SMILES_LEN)
     project: str = "default"
