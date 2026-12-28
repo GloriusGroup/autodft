@@ -49,11 +49,14 @@ def test_the_view_models_validate_on_a_finished_run(finished):
     tasks = [schemas.Task.model_validate_json(json.dumps(t)) for t in found["tasks"]]
     results = [schemas.Result.model_validate_json(json.dumps(r))
                for r in service.results(ADMIN, "admin/p", "conformers")["results"]]
+    finished_op = service.export(ADMIN, "admin/p", "json", wait=True)
     with get_session() as session:
         session.add(ProjectJob(qualified_name="admin/p", kind=ProjectJobKind.export_csv, params_json='{"a": 1}'))
         session.commit()
-        operation = _round_trip(schemas.Operation.model_validate(
-            project_jobs.serialize(session.exec(select(ProjectJob)).one())))
+        serialized = project_jobs.serialize(session.exec(select(ProjectJob)).one())
+        operation = _round_trip(schemas.Operation.model_validate(serialized))
+    assert set(schemas.Operation.model_fields) == set(serialized) == set(finished_op)
+    assert schemas.Operation.model_validate(finished_op).id is None
 
     assert (molecule.project, molecule.kind) == ("admin/p", "species")
     assert [(s.label, s.charge, s.multiplicity) for s in molecule.states] == [("S0", 0, 1), ("T1", 0, 3)]
@@ -71,8 +74,8 @@ def test_the_view_models_validate_on_a_finished_run(finished):
     opts = [r for r in results if "imaginary" in r.observables]
     assert len(opts) == 2 and all(r.exclusion is None for r in opts)
 
-    assert (operation.project, operation.kind, operation.status) == ("admin/p", ProjectJobKind.export_csv,
-                                                                   ProjectJobStatus.running)
+    assert (operation.qualified_name, operation.kind, operation.status) == (
+        "admin/p", ProjectJobKind.export_csv, ProjectJobStatus.running)
     assert operation.params == {"a": 1}
 
 

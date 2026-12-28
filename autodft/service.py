@@ -1117,7 +1117,7 @@ def export(caller: Identity, project: str,
     finished and unrecorded (id None); only then may *output* name the csv/json file or the files root, and an
     archive is refused while a controller runs or anything of the project is in flight. An in-process run records
     no Operation, so another process on the database does not see the project busy: an MCP archive should run in
-    the background.
+    the background. *wait* and *output* (a server path) are admin's.
     """
     kind = ProjectJobKind.archive if archive else _EXPORT_KINDS.get(format)
     if kind is None:
@@ -1125,6 +1125,8 @@ def export(caller: Identity, project: str,
     if output is not None and not (wait and kind in (ProjectJobKind.export_csv, ProjectJobKind.export_json,
                                                      ProjectJobKind.export_files)):
         raise Refused("output names the file of a csv or json export, or the root of a files export, with wait.")
+    if wait or output is not None:
+        require_admin(caller)
     name = project_name(caller, project)
     if archive:
         if confirm != name:

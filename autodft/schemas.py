@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from autodft.api.submission import SubmitBatchRequest
 from autodft.models import ProjectJobKind, ProjectJobStatus, TaskStatus, TaskType
@@ -102,10 +102,11 @@ class Result(BaseModel):
 
 
 class Operation(BaseModel):
-    """A background project operation, as ``project_jobs.serialize`` gives it."""
+    """A project operation, as ``project_jobs.serialize`` and ``service.export(wait=True)`` give it (id None)."""
 
     id: Optional[int]
-    project: str = Field(validation_alias=AliasChoices("project", "qualified_name"))
+    qualified_name: str
+    owner_id: Optional[int]
     kind: ProjectJobKind
     status: ProjectJobStatus
     params: dict

@@ -759,8 +759,8 @@ The top level is the seven verbs of `autodft.service` (see [Python](#python));
 | Command | Flags |
 | --- | --- |
 | `submit` | above; `--reactions`, `--reactants`, `--products`, `--mult`, `--mapped-smiles` for TS, `--dry-run` |
-| `status` | none (overview), `--project` (progress), `--molecule <id>`, `--reaction <id>`, `--view summary\|molecules\|extend` |
-| `search <kind>` | kind `projects`, `molecules`, `tasks`, `jobs`, `queue`, `failed_submissions`, `operations`, `reactions` or `headers`; `--project`, `--status`, `--type`, `--task-id`, `--limit` (20), `--offset` |
+| `status` | none (overview), `--project` (progress), `--molecule <id>`, `--reaction <id>`, `--operation <id>`, `--view summary\|molecules\|extend` |
+| `search <kind>` | kind `projects`, `molecules`, `tasks`, `jobs`, `queue`, `failed_submissions`, `operations`, `reactions` or `headers`; `--project`, `--status`, `--type`, `--task` (jobs), `--limit` (20), `--offset` |
 | `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` |
 | `export` | `--project`, `--format csv\|json\|files\|xlsx\|photophysics\|reactivity`, `--output`/`-o` (csv, json: the file; files: the root), `--all-conformers`, `--keep-gbw` (files) |
 | `rerun` | `--task <id>` [`--force`], `--project`, `--reaction <id>` or `--all`; `--dry-run` |
@@ -779,7 +779,7 @@ the reaction SMILES, as on the dashboard).
 
 `--json` prints exactly what the verb returns, as one JSON object; a refusal
 prints `{"detail", "code", "status"}` and exits 1. Without `--json`, `results`,
-`status --reaction` and `status --view` print the same object indented.
+`status --reaction`, `status --operation` and `status --view` print the same object indented.
 
 ### REST API
 
@@ -1005,16 +1005,17 @@ service.cancel(local_admin(), molecule_id=7)                              # a pr
 
 | Verb | Does |
 | --- | --- |
-| `submit(caller, spec, dry_run=False)` | molecules (`smiles`/`smiles_list`), an Extend (`extend`) or TS reactions (`reactions`) |
+| `submit(caller, spec, dry_run=False, atomic=False)` | molecules (`smiles`/`smiles_list`), an Extend (`extend`) or TS reactions (`reactions`); `atomic` refuses the whole batch when any line is refused |
 | `status(caller, project=, molecule_id=, reaction_id=, operation_id=, view=)` | overview, project detail (`view` `molecules`, `extend`), molecule, reaction, background export |
 | `search(caller, kind, ...)` | projects, molecules, tasks, jobs, queue, failed_submissions, operations, reactions, headers |
 | `results(caller, project, view, ...)` | conformers, energies, densities, state_analysis, photophysics, methods, file |
-| `export(caller, project, format, archive=, confirm=, wait=, output=)` | a background export or Export and Delete; `wait` runs it here |
+| `export(caller, project, format, archive=, confirm=, wait=, output=)` | a background export or Export and Delete; `wait` runs it here, and it and `output` are admin's |
 | `rerun(caller, task_id=, project=, reaction_id=, force=, dry_run=)` | reset a task, requeue failed tasks, retry a reaction |
 | `cancel(caller, molecule_id=, project=, reaction_id=, confirm=, dry_run=True)` | wipe a molecule or project, delete a reaction |
 
 Each returns JSON-serialisable data and raises `autodft.refusals.Refused`
-(`detail`, `code`, `status`) for a request it declines.
+(`detail`, `code`, `status`) for a request it declines. `results(view="file")` may
+also raise `densities.CubeError` (a 500 over REST) when `orca_plot` cannot build a cube.
 
 ---
 

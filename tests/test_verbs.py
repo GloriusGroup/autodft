@@ -63,7 +63,7 @@ def _count(model) -> int:
      lambda: service.search(ADMIN, "molecules", project="admin/p", limit=20)),
     (["search", "tasks", "--status", "successful"],
      lambda: service.search(ADMIN, "tasks", status="successful", limit=20)),
-    (["search", "jobs", "--task-id", "1"], lambda: service.search(ADMIN, "jobs", task_id=1, limit=20)),
+    (["search", "jobs", "--task", "1"], lambda: service.search(ADMIN, "jobs", task_id=1, limit=20)),
     (["search", "queue"], lambda: service.search(ADMIN, "queue", limit=20)),
     (["search", "reactions", "--project", "admin/p"],
      lambda: service.search(ADMIN, "reactions", project="admin/p", limit=20)),
@@ -299,3 +299,32 @@ def test_submit_names_the_entry_of_one_molecule_and_counts_a_batch(config, tmp_p
                            terminal_width=400)
     assert result.exit_code == 0 and "7 molecule(s): CC, CCC" in result.output and ", …" in result.output
     assert "CCCCCCCC," not in result.output
+
+
+def test_status_operation_prints_the_operation(config):
+    with get_session() as session:
+        job = ProjectJob(qualified_name="admin/p", kind=ProjectJobKind.export_csv, status=ProjectJobStatus.running)
+        session.add(job)
+        session.commit()
+        job_id = job.id
+    args = ["status", "--operation", str(job_id), "--config", str(config)]
+    result = runner.invoke(app, [*args, "--json"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == json.dumps(service.status(ADMIN, operation_id=job_id))
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0 and '"export_csv"' in result.output, result.output
+
+
+@pytest.mark.parametrize("options", [{"wait": True}, {"output": "/tmp/x.csv"}])
+def test_an_in_process_export_or_an_output_path_is_admins(config, options):
+    from autodft import accounts
+    from autodft.api.identity import Identity
+
+    with get_session() as session:
+        user, _ = accounts.create_user(session, "bob")
+        accounts.get_or_create_project(session, user, "b")
+        session.commit()
+        bob = Identity(username="bob", is_admin=False, user_id=user.id)
+    with pytest.raises(Refused) as refused:
+        service.export(bob, "bob/b", "csv", **({"wait": True} | options))
+    assert (refused.value.status, refused.value.code) == (403, "forbidden")

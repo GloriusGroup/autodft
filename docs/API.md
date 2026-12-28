@@ -493,7 +493,7 @@ The body is the newest `limit` matching jobs; the `X-Total-Count`
 header says how many match in all.
 
 The CLI reads the same tables: `autodft search tasks --status --type`,
-`autodft search jobs --status --task-id`, and the global `autodft -v` /
+`autodft search jobs --status --task`, and the global `autodft -v` /
 `--verbose` for debug logging.
 
 ---

@@ -108,19 +108,20 @@ def status(
     project: Optional[str] = project_option(),
     molecule: Optional[int] = typer.Option(None, "--molecule", help="A molecule with its states and tasks"),
     reaction: Optional[int] = typer.Option(None, "--reaction", help="A TS reaction (of --project if given)"),
+    operation: Optional[int] = typer.Option(None, "--operation", help="A background export or archive"),
     view: str = typer.Option("summary", "--view", help="With --project: summary, molecules or extend"),
     config: Optional[str] = config_option(),
     as_json: JsonFlag = False,
 ) -> None:
-    """The pipeline overview, or a project's progress, a molecule or a reaction (service.status)."""
+    """The pipeline overview, or a project's progress, a molecule, a reaction or an operation (service.status)."""
     cli_database(config)
     if reaction is None:
         require_known_project(project)
     found = call(service.status, local_admin(), project=project, molecule_id=molecule, reaction_id=reaction,
-                 view=view, as_json=as_json)
+                 operation_id=operation, view=view, as_json=as_json)
     if as_json:
         return
-    if reaction is not None or view != "summary":
+    if reaction is not None or operation is not None or view != "summary":
         _json(found)
     elif molecule is not None:
         _molecule(found)
@@ -181,7 +182,7 @@ def search(
     project: Optional[str] = project_option(),
     status: Optional[str] = typer.Option(None, "--status", help="Task status, SLURM status of jobs, or all (headers)"),
     type: Optional[str] = typer.Option(None, "--type", help="Task type, or header kind"),
-    task_id: Optional[int] = typer.Option(None, "--task-id", help="Jobs of this task"),
+    task: Optional[int] = typer.Option(None, "--task", help="Jobs of this task"),
     limit: int = typer.Option(20, "--limit", help="Maximum number of rows to show"),
     offset: int = typer.Option(0, "--offset", help="Rows to skip"),
     config: Optional[str] = config_option(),
@@ -192,7 +193,7 @@ def search(
     require_known_project(project)
     if kind == "jobs" and status:
         status = status.upper()
-    found = call(service.search, local_admin(), kind, project=project, status=status, type=type, task_id=task_id,
+    found = call(service.search, local_admin(), kind, project=project, status=status, type=type, task_id=task,
                  limit=limit, offset=offset, as_json=as_json)
     if as_json:
         return
