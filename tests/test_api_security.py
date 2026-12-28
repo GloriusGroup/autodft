@@ -119,14 +119,6 @@ class TestSubmitRequestBounds:
         assert request.project == "additives_heteroarenes_new"
 
 
-class _Request:
-    """Minimal stand-in for starlette's Request."""
-
-    def __init__(self, headers=None, cookies=None):
-        self.headers = headers or {}
-        self.cookies = cookies or {}
-
-
 class TestAuthDoesNotCrashOnHostileInput:
     """hmac.compare_digest refuses non-ASCII str operands. The cookie is
     attacker-controlled, so a single high byte turned every request into a

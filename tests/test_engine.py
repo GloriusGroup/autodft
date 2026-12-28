@@ -565,34 +565,6 @@ def task_with_job(session, sample_task):
 
 
 class TestProcessFinishedJobs:
-    @pytest.mark.parametrize(
-        "status", ["CANCELLED", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "COMPLETED"],
-    )
-    def test_every_non_running_status_is_judged(self, session, task_with_job, tmp_path, status):
-        """These used to match neither the polling filter nor the terminal
-        query, so the job kept success=NULL and its task never moved."""
-        _, job = task_with_job
-        job.slurm_status = status
-        job.job_path = str(tmp_path)
-        session.add(job)
-        session.commit()
-
-        process_finished_jobs(session, _StubEngine(QMResult(success=True, checks={})))
-        session.refresh(job)
-        assert job.success is not None
-
-    @pytest.mark.parametrize("status", ["RUNNING", "PENDING"])
-    def test_in_flight_jobs_are_left_alone(self, session, task_with_job, tmp_path, status):
-        _, job = task_with_job
-        job.slurm_status = status
-        job.job_path = str(tmp_path)
-        session.add(job)
-        session.commit()
-
-        process_finished_jobs(session, _StubEngine(QMResult(success=True, checks={})))
-        session.refresh(job)
-        assert job.success is None
-
     def test_a_raising_parser_fails_only_that_job(self, session, task_with_job, tmp_path):
         """An exception here used to unwind the whole pipeline tick."""
         _, job = task_with_job
@@ -1185,9 +1157,9 @@ class TestSlurmStateClassification:
     is still going."""
 
     @pytest.mark.parametrize(
-        "status", ["COMPLETING", "SUSPENDED", "CONFIGURING", "REQUEUED", "RESIZING"],
+        "status", ["RUNNING", "PENDING", "COMPLETING", "SUSPENDED", "CONFIGURING", "REQUEUED", "RESIZING"],
     )
-    def test_transient_states_are_not_parsed(self, session, task_with_job, tmp_path, status):
+    def test_in_flight_and_transient_states_are_not_parsed(self, session, task_with_job, tmp_path, status):
         """A job in COMPLETING (epilog, node drain) parsed mid-write would be
         marked failed with ['Termination'] -- the exact reason that escalates
         its retry to 32 ranks for four days."""
@@ -1207,6 +1179,8 @@ class TestSlurmStateClassification:
          "NODE_FAIL", "PREEMPTED", "BOOT_FAIL", "DEADLINE"],
     )
     def test_terminal_states_are_judged(self, session, task_with_job, tmp_path, status):
+        """CANCELLED, OUT_OF_MEMORY, NODE_FAIL and PREEMPTED used to match neither the
+        polling filter nor the terminal query, so the job kept success=NULL."""
         _, job = task_with_job
         job.slurm_status = status
         job.job_path = str(tmp_path)
