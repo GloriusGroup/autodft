@@ -42,8 +42,8 @@ from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
 from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
-    ATOM_FREQUENCY, COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_INTERMEDIATE,
-    OrcaParser, failed_checks, format_checks,
+    ATOM_FREQUENCY, COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_FLAT,
+    NEB_INTERMEDIATE, TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,9 +53,11 @@ logger = logging.getLogger(__name__)
 # SQLite file, which allows one writer.
 
 # Failed checks that recur identically on every attempt, whatever else failed.
-DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE})
+DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE, NEB_FLAT})
 # Failures that say nothing about the input: a rerun as it was is the retry.
 RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
+# Failures an unchanged rerun reproduces: a retry that changes nothing fails the task instead.
+NO_UNCHANGED_RERUN = frozenset({TS_MODE_SOFT})
 
 # Consecutive raising job builds after which the task fails.
 MAX_BUILD_FAILURES = 10
@@ -837,7 +839,7 @@ def _retry_task(session: Session, task: ComputationTask, settings: Settings, wri
     reason = (last_failed.fail_reason or "") if last_failed is not None else ""
     checks = failed_checks(reason)
     # A functional without third derivatives, an S1 that collapses or dissociates, an xtb
-    # without g-xTB, a NEB intermediate, or a request SLURM can never run fails identically every time.
+    # without g-xTB, a NEB intermediate or flat path, or a request SLURM can never run fails identically every time.
     if checks == {"Excited Root"} or reason.startswith(UNSATISFIABLE) or checks & DETERMINISTIC_CHECKS:
         task.status = TaskStatus.failed
         task.updated_at = datetime.now(timezone.utc)
@@ -1815,7 +1817,14 @@ def _apply_retry_modifications(
 
     # No strategy for this failure: one unchanged rerun, then the task fails.
     xyz = (job_path / "input.xyz").read_text(encoding="utf-8") if (job_path / "input.xyz").exists() else ""
-    if _repeats_unchanged(prior_failures, _rerun_key(input_content, submit_content, xyz)):
+    key = _rerun_key(input_content, submit_content, xyz)
+    checks = failed_checks(latest.fail_reason)
+    if checks and checks <= NO_UNCHANGED_RERUN:
+        # OptTS overwrites input.xyz; its retries start from the task's geometry again.
+        ran = _read_job_files(latest.job_path, "input.inp", "submit.cmd")
+        if ran is not None and _rerun_key(*ran, xyz) == key:
+            raise TaskCannotRun(f"{latest.fail_reason} and the retry would rerun it unchanged")
+    if _repeats_unchanged(prior_failures, key):
         raise TaskCannotRun(f"{latest.fail_reason} again after an unchanged rerun")
 
     input_file.write_text(input_content, encoding="utf-8")

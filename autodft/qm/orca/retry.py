@@ -24,7 +24,9 @@ from autodft.qm.orca.parser import (
     ELECTRON_COUNT, MP2_RESPONSE_MEMORY, NBO_RESULTS, OrcaParser, failed_checks, mp2_response_memory_short,
 )
 from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
-from autodft.qm.orca.ts_parser import NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT, read_ts_json
+from autodft.qm.orca.ts_parser import (
+    NEB_CONVERGENCE, NEB_FLAT, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT, read_ts_json,
+)
 
 __all__ = [
     "FailureInfo",
@@ -448,9 +450,10 @@ class NebLadder(RetryStrategy):
     REPARAM = 3
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """A ts_neb whose NEB or TS mode failed; a found intermediate is deterministic."""
+        """A ts_neb whose NEB or TS mode failed; a found intermediate or a flat path is deterministic."""
         checks = failure.checks
-        return task_type == "ts_neb" and bool({NEB_CONVERGENCE, TS_MODE} & checks) and NEB_INTERMEDIATE not in checks
+        return (task_type == "ts_neb" and bool({NEB_CONVERGENCE, TS_MODE} & checks)
+                and not {NEB_INTERMEDIATE, NEB_FLAT} & checks)
 
     def describe(self) -> str:
         return (f"NEB-TS not converged or no TS mode: %neb NImages {self.NIMAGES} (never fewer) and Reparam "

@@ -581,6 +581,29 @@ def test_a_gfn2_reaction_has_no_second_neb(session, project, tmp_path, monkeypat
     assert reaction.status == "failed" and len(_tasks(session, reaction)) == 1
 
 
+def test_a_flat_gxtb_neb_runs_once_at_gfn2_then_fails_as_flat(session, project, tmp_path):
+    reaction = _to_neb(session, project)
+    [neb] = _tasks(session, reaction, "neb")
+    _fail_task(session, neb, tmp_path, format_checks([ts_parser.NEB_FLAT]))
+    _tick(session)
+    first, gfn2 = _tasks(session, reaction, "neb")
+    assert reaction.neb_level == "gfn2" and _inputs(gfn2) == {**_inputs(first), "level": "gfn2"}
+    _fail_task(session, gfn2, tmp_path, format_checks([ts_parser.TS_MODE, ts_parser.NEB_FLAT]))
+    _tick(session)
+    assert (reaction.status, reaction.error) == ("failed", "NEB path is flat: no barrier at xTB")
+
+
+def test_the_pilot_flat_gfn2_neb_fails_the_reaction_without_a_retry(session, project, tmp_path, monkeypatch):
+    monkeypatch.setattr("autodft.ts.species.gxtb_covers", lambda elements: False)
+    reaction = _to_neb(session, project)
+    [neb] = _tasks(session, reaction, "neb")
+    job = _judge_failed(session, neb, FIXTURES / "orca7" / "ts_neb_flat", tmp_path)
+    assert job.fail_reason == format_checks([ts_parser.NEB_FLAT]) and neb.status == TaskStatus.failed
+    _tick(session)
+    assert (reaction.status, reaction.error) == ("failed", "NEB path is flat: no barrier at xTB")
+    assert len(_tasks(session, reaction)) == 1
+
+
 # -- OptTS failures -------------------------------------------------------------
 
 def test_a_failed_optts_restarts_once_from_the_climbing_image(session, project, tmp_path):

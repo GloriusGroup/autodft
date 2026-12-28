@@ -1,0 +1,12 @@
+! XTB2 NEB-TS Freq
+%pal nprocs 8 end
+%maxcore 1000
+%neb
+  Product "product.xyz"
+  NImages 12
+  PreOpt true
+  Interpolation IDPP
+end
+
+*xyzfile 0 2 input.xyz
+

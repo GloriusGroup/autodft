@@ -19,7 +19,9 @@ from autodft.qm.base import QMResult
 from autodft.qm.orca import ts_parser
 from autodft.qm.orca.blocks import has_keyword
 from autodft.qm.orca.spectra_parser import last_float
-from autodft.qm.orca.ts_parser import IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT
+from autodft.qm.orca.ts_parser import (
+    IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_FLAT, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT,
+)
 
 __all__ = ["OrcaParser", "failed_checks", "format_checks"]
 
@@ -256,8 +258,10 @@ def _nbo_checks(out: _Output) -> dict[str, bool]:
 def _neb_checks(out: _Output) -> dict[str, bool]:
     # The endpoint pre-opts print OPTIMIZATION RUN DONE even when the TS search fails.
     summary = ts_parser.neb_summary(out.content)
+    barrier = ts_parser.neb_barrier(out.content)
     return {NEB_CONVERGENCE: summary.neb_converged and summary.ts_converged,
-            NEB_INTERMEDIATE: not summary.intermediate_found}
+            NEB_INTERMEDIATE: not summary.intermediate_found,
+            NEB_FLAT: barrier is None or barrier >= ts_parser.MIN_NEB_BARRIER}
 
 
 def _ts_mode_checks(out: _Output, xyz_name: str) -> dict[str, bool]:
