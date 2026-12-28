@@ -81,6 +81,12 @@ time_limit = "4-00:00:00"
 default_nprocs = 16
 default_mem_per_core = 1000
 
+# Transition-state endpoint optimisations and NEB-TS (g-xTB, or GFN2-xTB).
+[pipeline.ts_xtb]
+time_limit = "1-00:00:00"
+default_nprocs = 8
+default_mem_per_core = 1000
+
 [pipeline.retry]
 increased_time_limit = "4-00:00:00"
 increased_nprocs = 24

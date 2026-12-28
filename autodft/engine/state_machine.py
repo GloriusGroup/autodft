@@ -184,6 +184,8 @@ class _Verdict(NamedTuple):
     xyz: Optional[str] = None
     xyz_error: Optional[Exception] = None
     record: Optional[dict] = None
+    # A ts_* job's output files (name -> text, None when missing); see transition_states.OUTPUT_FILES.
+    ts_files: Optional[dict] = None
 
 
 def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, max_attempts: int) -> None:
@@ -227,6 +229,13 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
             if verdict.xyz_error is not None:
                 raise verdict.xyz_error
             _create_optimization_geometry(session, task, verdict.xyz, result.energy)
+
+        elif task.task_type.value.startswith("ts_"):
+            from autodft.engine import transition_states
+
+            if verdict.xyz_error is not None:
+                raise verdict.xyz_error
+            transition_states.store_outputs(session, task, verdict)
     except Exception as exc:  # noqa: BLE001 - deliberately broad
         logger.exception("Failed to extract geometries for job %d", job.id)
         job.success = False
@@ -286,10 +295,15 @@ def _judge(
             "accepting the job", job.id, job_path, ", ".join(OrcaParser.missing_cubes(job_path)),
         )
 
-    xyz = xyz_error = None
+    xyz = xyz_error = ts_files = None
     if task.task_type == TaskType.optimization:
         try:
             xyz = _read_optimised_xyz(job_path)
+        except Exception as exc:  # noqa: BLE001 - fails the job as a geometry extraction
+            xyz_error = exc
+    elif task.task_type.value.startswith("ts_"):
+        try:
+            ts_files = _read_ts_files(task, job_path)
         except Exception as exc:  # noqa: BLE001 - fails the job as a geometry extraction
             xyz_error = exc
     record = None
@@ -298,7 +312,7 @@ def _judge(
             record = results.parse(session, task, job_path)
         except Exception:  # noqa: BLE001 - readers re-parse a job without a record
             logger.exception("Could not store the parsed results of job %d", job.id)
-    return _Verdict(True, None, result, xyz, xyz_error, record)
+    return _Verdict(True, None, result, xyz, xyz_error, record, ts_files)
 
 
 def _claim_finished(session: Session, job_id: int) -> bool:
@@ -319,6 +333,17 @@ def _read_optimised_xyz(job_path: Path) -> Optional[str]:
         logger.error("Optimised XYZ not found at %s", xyz_file)
         return None
     return xyz_file.read_text(encoding="utf-8")
+
+
+def _read_ts_files(task: ComputationTask, job_path: Path) -> dict:
+    """The output file a ts_* job's geometry comes from (name -> text, None when missing)."""
+    from autodft.engine.transition_states import OUTPUT_FILES
+
+    name = OUTPUT_FILES.get(task.task_type)
+    if name is None:
+        return {}
+    path = job_path / name
+    return {name: path.read_text(encoding="utf-8") if path.exists() else None}
 
 
 def _create_conformer_geometries(
@@ -1407,6 +1432,8 @@ class _RenderedJob(NamedTuple):
     # A rate job's inputs_json record and Hessians (file name -> source); None otherwise.
     rate_record: Optional[dict] = None
     hessians: Optional[dict[str, Path]] = None
+    # A ts_* job's files written next to input.inp (name -> text).
+    extra_files: Optional[dict[str, str]] = None
 
 
 def render_job_input(
@@ -1445,11 +1472,15 @@ def _render_job(
         from autodft.qm.orca.blocks import is_tight_optimization
 
         stage = stage_for(task.task_type.value)
-        floor = "Tight" if is_tight_optimization(task.task_type.value, metadata) else None
-        header_text = render_settings(header_text, metadata["advanced"][stage], stage, geom_floor=floor)
+        # The xTB stages (ts_endpoints, ts_neb) have no Advanced settings.
+        if stage is not None:
+            floor = "Tight" if is_tight_optimization(task.task_type.value, metadata) else None
+            header_text = render_settings(header_text, metadata["advanced"][stage], stage, geom_floor=floor)
 
     record: Optional[dict] = None
     hessians: Optional[dict[str, Path]] = None
+    extra_files: Optional[dict[str, str]] = None
+    extra_inputs: Optional[list[str]] = None
     if task.task_type.value.startswith("esd_"):
         # Rate jobs are built from other tasks' results and Hessians.
         from autodft.engine.photophysics import rate_job_input
@@ -1460,6 +1491,17 @@ def _render_job(
         except (OSError, KeyError, ValueError) as exc:  # EsdInputError is a ValueError
             detail = str(exc) if isinstance(exc, EsdInputError) else f"{type(exc).__name__}: {exc}"
             raise TaskCannotRun(f"ESD inputs: {detail}") from exc
+        extra_inputs = list(hessians)
+    elif task.task_type.value.startswith("ts_"):
+        # Transition-state jobs: the stage's input from the reaction (engine/transition_states).
+        from autodft.engine import transition_states
+
+        try:
+            ts = transition_states.job_input(session, settings, task, state, header_text)
+        except (KeyError, ValueError) as exc:  # TsInputError and HeaderConflict are ValueErrors
+            raise TaskCannotRun(f"TS inputs: {exc}") from exc
+        header_text, extra_files, hessians = ts.header_text, ts.extra_files, ts.hessians or None
+        extra_inputs = ts.staged or None
     else:
         # Category tasks add their own blocks; every other type runs the
         # header verbatim.
@@ -1516,18 +1558,19 @@ def _render_job(
         tmp_dir=orca.tmp_dir,
         keep_wavefunction=_is_reactivity(state, task) or orca.keep_wavefunction,
         keep_densities=orca.keep_densities,
-        # Every optimisation, so ESD can be added later (Extend).
-        keep_hessian=task.task_type == TaskType.optimization,
+        # Every optimisation, so ESD can be added later (Extend); the TS Hessians.
+        keep_hessian=task.task_type in (TaskType.optimization, TaskType.ts_neb, TaskType.ts_opt),
         keep_cubes=_keeps_cubes(state, task),
         runs_nbo=_runs_nbo(state, task),
         # Its log names how much memory per rank an MP2 response lacked.
         keep_mp2resp=task.task_type == TaskType.singlepoint_nmr,
         keep_esd_files=task.task_type.value.startswith("esd_"),
-        extra_inputs=list(hessians) if hessians is not None else None,
+        keep_neb_files=task.task_type == TaskType.ts_neb,
+        extra_inputs=extra_inputs,
         stall_minutes=orca.stall_minutes,
         sync_minutes=orca.sync_output_minutes,
     )
-    return _RenderedJob(input_text, submit_text, charge, multiplicity, mem_per_core, record, hessians)
+    return _RenderedJob(input_text, submit_text, charge, multiplicity, mem_per_core, record, hessians, extra_files)
 
 
 def _generate_job_files(
@@ -1565,14 +1608,18 @@ def _generate_job_files(
             copy_rate_hessians(rendered.hessians, job_path)
         except OSError as exc:
             # Possibly the file system's: this attempt fails, the next may stage them.
-            return _fail_job(session, job, f"ESD inputs: {type(exc).__name__}: {exc}")
-        task.inputs_json = json.dumps(rendered.rate_record)
-        session.add(task)
+            what = "TS" if task.task_type.value.startswith("ts_") else "ESD"
+            return _fail_job(session, job, f"{what} inputs: {type(exc).__name__}: {exc}")
+        if rendered.rate_record is not None:
+            task.inputs_json = json.dumps(rendered.rate_record)
+            session.add(task)
 
     job_path.mkdir(parents=True, exist_ok=True)
     (job_path / "input.inp").write_text(rendered.input_text, encoding="utf-8")
     (job_path / "input.xyz").write_text(xyz_data, encoding="utf-8")
     (job_path / "submit.cmd").write_text(rendered.submit_text, encoding="utf-8")
+    for name, text in (rendered.extra_files or {}).items():
+        (job_path / name).write_text(text, encoding="utf-8")
 
     if attempt > 1 and previous_failed_job is not None:
         _apply_retry_modifications(
@@ -1764,10 +1811,16 @@ def esd_role(state: MoleculeState) -> Optional[str]:
     return state_metadata(state).get("esd_role")
 
 
+_TS_CHECK_TYPES = {TaskType.ts_confsearch: "confsearch", TaskType.ts_singlepoint: "singlepoint"}
+
+
 def _check_type(session: Session, task: ComputationTask) -> str:
     """The task type whose output checks apply; an ESD S1 optimisation gets the
     excited-state ones, a densities singlepoint the cube check, and a Reactivity
-    singlepoint or vertical the Reactivity block checks plus the cube check."""
+    singlepoint or vertical the Reactivity block checks plus the cube check.
+    A TS conformer search and singlepoint are checked as their plain types."""
+    if task.task_type in _TS_CHECK_TYPES:
+        return _TS_CHECK_TYPES[task.task_type]
     if task.task_type == TaskType.optimization:
         state = session.get(MoleculeState, task.state_id)
         if state is not None and esd_role(state) == "S1":
@@ -1784,8 +1837,8 @@ def _check_type(session: Session, task: ComputationTask) -> str:
 
 
 def _imag_freq_tolerance(session: Session, task: ComputationTask) -> Optional[float]:
-    """The imaginary-mode cutoff of an optimisation's state; None for other tasks."""
-    if task.task_type != TaskType.optimization:
+    """The imaginary-mode cutoff of an optimisation's or OptTS's state; None for other tasks."""
+    if task.task_type not in (TaskType.optimization, TaskType.ts_opt):
         return None
     state = session.get(MoleculeState, task.state_id)
     return results.imaginary_cutoff(state) if state is not None else None
@@ -1835,7 +1888,11 @@ def _get_stage_config(
         if state is None or esd_inputs.is_fc(task_type.value, state_metadata(state), computed):
             return settings.pipeline.esd
         return settings.pipeline.esd_tddft
-    elif task_type == TaskType.confsearch:
+    elif task_type in (TaskType.ts_endpoints, TaskType.ts_neb):
+        return settings.pipeline.ts_xtb
+    elif task_type in (TaskType.ts_opt, TaskType.ts_irc):
+        return settings.pipeline.optimization
+    elif task_type in (TaskType.confsearch, TaskType.ts_confsearch):
         return settings.pipeline.confsearch
     elif task_type == TaskType.optimization:
         if state is not None and esd_role(state) == "S1":

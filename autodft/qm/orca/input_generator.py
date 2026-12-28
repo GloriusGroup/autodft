@@ -71,6 +71,7 @@ def render_submit_script(
     runs_nbo: bool = False,
     keep_mp2resp: bool = False,
     keep_esd_files: bool = False,
+    keep_neb_files: bool = False,
     extra_inputs: Optional[list[str]] = None,
     stall_minutes: int = 0,
     sync_minutes: int = 0,
@@ -103,6 +104,7 @@ def render_submit_script(
         keep_mp2resp: Copy an NMR job's MP2 response logs back from scratch when True.
         keep_esd_files: Copy ESD's derivative Hessians, spectra and correlation
                         functions back from scratch when True.
+        keep_neb_files: Copy an NEB's path files (``*.interp``, ``*.allxyz``) back from scratch when True.
         extra_inputs: Files in *job_path* to stage into scratch next to
                       ``input.inp``.
         stall_minutes: Stall watchdog threshold; 0 runs ORCA in the foreground.
@@ -132,6 +134,7 @@ def render_submit_script(
         runs_nbo=runs_nbo,
         keep_mp2resp=keep_mp2resp,
         keep_esd_files=keep_esd_files,
+        keep_neb_files=keep_neb_files,
         extra_inputs=extra_inputs or [],
         stall_minutes=stall_minutes,
         sync_minutes=sync_minutes,
