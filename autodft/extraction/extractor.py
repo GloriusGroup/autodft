@@ -664,29 +664,27 @@ def write_transition_states(project_name: str, root: Path, stem: str) -> tuple[l
     folder kept, as is the folder of one whose raw data is gone.
     """
     from autodft.analysis import transition_states as ts_results
-    from autodft.engine import transition_states as ts_engine
 
     payloads, copies, hosts = [], [], []
     with get_session() as session:
         for reaction, host in ts_results.project_reactions(session, project_name):
+            cached = json.loads(reaction.results_json) if reaction.results_json else None
             if host is None or host.archived:
-                cached = json.loads(reaction.results_json) if reaction.results_json else None
                 if cached:
                     payloads.append(cached)
                 continue
-            payloads.append(ts_results.reaction_payload(session, reaction))
             hosts.append(host.id)
             folder = root / "transition_states" / str(reaction.id)
-            jobs = []
-            state = ts_engine.host_state(session, reaction)
-            for task, inputs in ts_engine.host_tasks(session, state) if state is not None else []:
-                job = ts_results.export_job(session, task)
-                if job is not None and job.job_path:
-                    jobs.append((f"{inputs.get('stage') or task.task_type.value}_{task.id}", Path(job.job_path)))
-            if jobs and folder.is_dir() and not any(path.is_dir() for _, path in jobs):
-                logger.warning("Kept the export folder of reaction %d: its raw data is gone", reaction.id)
+            if ts_results.raw_data_gone(session, reaction):
+                # Its cached payload and export folder are the only copy.
+                if cached:
+                    payloads.append(cached)
+                if folder.is_dir():
+                    logger.warning("Kept the export folder of reaction %d: its raw data is gone", reaction.id)
                 continue
-            copies.append((folder, jobs))
+            payloads.append(ts_results.reaction_payload(session, reaction))
+            copies.append((folder, [(f"{inputs.get('stage') or task.task_type.value}_{task.id}", Path(job.job_path))
+                                    for task, inputs, job in ts_results.settled_jobs(session, reaction)]))
     if not payloads and not copies:
         return [], hosts
     files = []

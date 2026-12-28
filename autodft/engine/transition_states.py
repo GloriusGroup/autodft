@@ -24,6 +24,7 @@ import numpy as np
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, select
 
+from autodft.analysis.units import HARTREE_TO_KCAL
 from autodft.config import Settings
 from autodft.engine.state_machine import paused_project_names
 from autodft.extraction import results
@@ -203,7 +204,7 @@ WINDOW = 3.0  # kcal/mol (D15)
 SKIP_RMSD = 0.25  # Å: a GOAT row this close to conformer 0 is not re-optimised (P7)
 DEDUP_RMSD = 0.1  # Å and
 DEDUP_KCAL = 0.1  # kcal/mol: an OptTS result this close to a kept one is a duplicate (design 1.8)
-HARTREE_KCAL = 627.509474
+HARTREE_KCAL = HARTREE_TO_KCAL
 NEB_CI_XYZ = "input_NEB-CI_converged.xyz"
 _LIVE = ("created", "running")
 _SETTLED = (TaskStatus.successful, TaskStatus.failed)
@@ -387,15 +388,15 @@ def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], p
 
 
 def _refresh(session: Session, reaction: TsReaction, pre: dict) -> None:
-    """results_json: pass 1's payload (else the cached one) finished with the row as it now is."""
+    """results_json: pass 1's payload (else the cached one) finished with the row as it now is; no reads."""
     from autodft.analysis import transition_states as analysis
 
     base = pre.get("payload")
     if base is None and reaction.results_json:
         base = json.loads(reaction.results_json) or None
-    if base is None and reaction.status == "successful":
-        base = analysis.collect(session, reaction)
     if base is None:
+        if reaction.status == "successful":
+            logger.warning("Reaction %d is done without collected results", reaction.id)
         return
     text = json.dumps(analysis.finish(base, reaction))
     if text != reaction.results_json:
@@ -997,8 +998,8 @@ def _stage_irc_lowest(ctx: _Ctx) -> None:
 
 
 def _stage_done(ctx: _Ctx) -> None:
+    # _advance finishes results_json after the stage loop.
     ctx.reaction.status = "successful"
-    _refresh(ctx.session, ctx.reaction, ctx.pre)
     _touch(ctx.reaction)
     logger.info("Reaction %d done", ctx.reaction.id)
 

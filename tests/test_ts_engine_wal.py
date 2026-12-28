@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlmodel import SQLModel
 
+from autodft.analysis import transition_states as tsr
 from autodft.engine import transition_states as ts
 from autodft.ts import endpoints
 from tests.test_ts_engine import _create, _fail_task, _sn2, _tasks, _tick, project  # noqa: F401
@@ -75,14 +76,19 @@ def test_the_step_waits_for_another_writer(session, project, engine, monkeypatch
 
 def test_endpoint_builds_run_before_the_write_lock_and_the_lock_is_short(session, project, engine, monkeypatch,
                                                                         caplog, tmp_path):
-    build = endpoints.build
-    under_lock = []
+    build, collect = endpoints.build, tsr.collect
+    under_lock, collected = [], []
 
     def watched(*args, **kwargs):
         under_lock.append(session.connection().connection.dbapi_connection.in_transaction)
         return build(*args, **kwargs)
 
+    def watched_collect(*args, **kwargs):
+        collected.append(session.connection().connection.dbapi_connection.in_transaction)
+        return collect(*args, **kwargs)
+
     monkeypatch.setattr(endpoints, "build", watched)
+    monkeypatch.setattr(tsr, "collect", watched_collect)
     reaction = _sn2(session, project)
     held = []
     with caplog.at_level(logging.DEBUG, logger=ts.__name__):
@@ -93,4 +99,5 @@ def test_endpoint_builds_run_before_the_write_lock_and_the_lock_is_short(session
         held = [float(r.getMessage().split()[7]) for r in caplog.records if "held the write lock" in r.getMessage()]
     assert len(_tasks(session, reaction, "endpoints")) == 2
     assert under_lock and not any(under_lock)
+    assert collected and not any(collected)
     assert len(held) == 2 and max(held) < 0.5, held

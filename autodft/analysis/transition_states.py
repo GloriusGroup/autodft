@@ -17,6 +17,8 @@ import numpy as np
 from openpyxl import Workbook
 from sqlmodel import Session, col, select
 
+from autodft.analysis.photophysics_export import _sheet
+from autodft.analysis.units import HARTREE_TO_KCAL, R_KCAL
 from autodft.engine import photophysics
 from autodft.engine import transition_states as engine
 from autodft.extraction import results
@@ -30,9 +32,8 @@ from autodft.qm.orca.advanced import effective_header
 from autodft.qm.orca.blocks import _SOLVATION_RE
 from autodft.ts import mapping
 
-HARTREE_KCAL = engine.HARTREE_KCAL
+HARTREE_KCAL = HARTREE_TO_KCAL
 TEMPERATURE = 298.15  # K
-R_KCAL = 1.987204259e-3  # kcal/(mol K)
 # 1 atm -> 1 M: RT ln(24.46) per species (D17); 24.46 L/mol is an ideal gas at 1 atm and 298.15 K.
 STANDARD_STATE_KCAL = R_KCAL * TEMPERATURE * math.log(24.46)
 NEB_INTERP = "input.final.interp"
@@ -62,7 +63,7 @@ def _diff(top: Optional[float], bottom: Optional[float]) -> Optional[float]:
 
 def _entry(de: Optional[float], dg: Optional[float], extra: int, solvated: bool) -> dict:
     """One direction: ΔE, raw ΔG and ΔG with *extra* species' standard-state term (solvated only)."""
-    correction = -extra * STANDARD_STATE_KCAL if solvated else 0.0
+    correction = -extra * STANDARD_STATE_KCAL if solvated and extra else 0.0
     kcal = (lambda v: v * HARTREE_KCAL if v is not None else None)
     return {
         "dE_eh": de, "dE_kcal": kcal(de),
@@ -322,14 +323,31 @@ def project_reactions(session: Session, project: str) -> list[tuple[TsReaction, 
 
 def freeze(session: Session, project: str) -> int:
     """Store a fresh payload in every unarchived reaction of *project* (before Export and Delete); flushes."""
-    n = 0
-    for reaction, host in project_reactions(session, project):
-        if host is not None and not host.archived:
-            reaction.results_json = json.dumps(reaction_payload(session, reaction))
-            session.add(reaction)
-            n += 1
+    # All collected before the first write, so the write lock is not held across the reads.
+    fresh = [(reaction, reaction_payload(session, reaction)) for reaction, host in project_reactions(session, project)
+             if host is not None and not host.archived and not raw_data_gone(session, reaction)]
+    for reaction, payload in fresh:
+        reaction.results_json = json.dumps(payload)
+        session.add(reaction)
     session.flush()
-    return n
+    return len(fresh)
+
+
+def settled_jobs(session: Session, reaction: TsReaction) -> list:
+    """(task, inputs, job with a job_path) of the host's settled tasks; empty without a host state."""
+    state = engine.host_state(session, reaction)
+    out = []
+    for task, inputs in engine.host_tasks(session, state) if state is not None else []:
+        job = export_job(session, task)
+        if job is not None and job.job_path:
+            out.append((task, inputs, job))
+    return out
+
+
+def raw_data_gone(session: Session, reaction: TsReaction) -> bool:
+    """Whether the reaction has job folders and none of them is left (a cut-short archive)."""
+    jobs = settled_jobs(session, reaction)
+    return bool(jobs) and not any(Path(job.job_path).is_dir() for _, _, job in jobs)
 
 
 # -- workbook ------------------------------------------------------------------
@@ -377,8 +395,6 @@ def _rows(p: dict):
 
 def build_xlsx(payloads: list) -> bytes:
     """One row per reaction, its species and its TS conformers."""
-    from autodft.analysis.photophysics_export import HEADER_FILL, HEADER_FONT
-
     rows: dict[str, list] = {title: [] for title, _ in SHEETS}
     for p in payloads:
         for title, found in _rows(p):
@@ -386,13 +402,7 @@ def build_xlsx(payloads: list) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)
     for title, header in SHEETS:
-        ws = wb.create_sheet(title)
-        ws.append(header)
-        for cell in ws[1]:
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-        for row in rows[title]:
-            ws.append(list(row))
+        _sheet(wb, title, header, rows[title])
     buffer = BytesIO()
     wb.save(buffer)
     return buffer.getvalue()

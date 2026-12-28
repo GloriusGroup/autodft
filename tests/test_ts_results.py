@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from io import BytesIO
 
 import pytest
@@ -59,6 +60,11 @@ def test_gas_phase_gets_no_correction():
     out = tsr.barriers(E(_kcal(20), _kcal(21)), [E(0.0, 0.0), E(0.0, 0.0)], [E(0.0, 0.0)], solvated=False)
     assert out["forward"]["dG_kcal"] == out["forward"]["dG_raw_kcal"] == pytest.approx(21)
     assert out["forward"]["correction_kcal"] == 0 and out["standard_state_kcal"] == 0
+
+
+def test_a_one_species_side_has_a_plain_zero_correction():
+    out = tsr.barriers(E(1.0, 1.0), [E(0.0, 0.0)], [E(0.0, 0.0)], solvated=True)
+    assert all(math.copysign(1, out[d]["correction_kcal"]) == 1 for d in ("forward", "reverse", "reaction"))
 
 
 def test_two_to_two_and_one_to_two():
@@ -213,6 +219,21 @@ def test_a_deduplicated_conformer_is_listed_as_such(session, project, tmp_path):
     c0, c1 = _payload_of(reaction)["conformers"]
     assert (c0["duplicate"], c1["duplicate"]) == (False, True)
     assert 0 < c1["rmsd"] < 0.1
+
+
+def test_a_failing_collect_never_keeps_a_reaction_from_done(session, project, tmp_path, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("results bug")
+
+    monkeypatch.setattr(tsr, "collect", broken)
+    reaction = _to_confsearch(session, project, tmp_path)
+    [goat] = _tasks(session, reaction, "confsearch")
+    _fail_task(session, goat, tmp_path, "['Conformer Ensemble']")
+    _tick(session)
+    [sp] = _tasks(session, reaction, "singlepoint")
+    _finish(session, sp, tmp_path, record={"energy": -0.9})
+    _tick(session)
+    assert (reaction.stage, reaction.status, reaction.results_json) == ("done", "successful", None)
 
 
 def test_a_flagged_reaction_has_no_barrier_but_its_conformers(session, project, tmp_path):
@@ -390,6 +411,52 @@ def test_a_resumed_archive_keeps_an_archived_hosts_folder_and_row(db):
     assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")) == before
     data = json.loads((_root(db) / "p_transition_states.json").read_text())
     assert data["reactions"][0]["reaction"] == "cached"
+
+
+def test_an_archive_killed_after_the_hosts_resumes_to_archived(db, monkeypatch):
+    reaction = _reaction(db)
+    real, calls = PipelineExtractor._mark_archived, []
+
+    def dies_second(ids):
+        calls.append(ids)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        real(ids)
+
+    monkeypatch.setattr(PipelineExtractor, "_mark_archived", staticmethod(dies_second))
+    with pytest.raises(KeyboardInterrupt):
+        PipelineExtractor(PROJECT).archive_project(db.export_data_path, db.comp_data_path)
+    with get_session() as session:
+        flags = {m.id: m.archived for m in session.exec(select(Molecule)).all()}
+    assert calls[0] == [reaction.host_molecule_id] and flags.pop(reaction.host_molecule_id)
+    assert not any(flags.values())
+    monkeypatch.setattr(PipelineExtractor, "_mark_archived", staticmethod(real))
+    PipelineExtractor(PROJECT).archive_project(db.export_data_path, db.comp_data_path)
+    with get_session() as session:
+        assert project_is_archived(session, PROJECT) is True
+    assert (_root(db) / "transition_states" / str(reaction.id)).is_dir()
+
+
+def test_raw_data_gone_keeps_the_cached_payload_and_folder(db):
+    import shutil
+
+    reaction = _reaction(db)
+    PipelineExtractor(PROJECT).export_tree(db.export_data_path)
+    with get_session() as session:
+        row = session.get(TsReaction, reaction.id)
+        row.results_json = json.dumps({**tsr.reaction_payload(session, row), "reaction": "cached"})
+        session.add(row)
+        session.commit()
+        host_id = row.host_molecule_id
+    folder = _root(db) / "transition_states" / str(reaction.id)
+    before = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*"))
+    shutil.rmtree(db.comp_data_path / f"mol_{host_id}")
+    PipelineExtractor(PROJECT).archive_project(db.export_data_path, db.comp_data_path)
+    assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")) == before
+    assert json.loads((_root(db) / "p_transition_states.json").read_text())["reactions"][0]["reaction"] == "cached"
+    with get_session() as session:
+        assert json.loads(session.get(TsReaction, reaction.id).results_json)["reaction"] == "cached"
+        assert session.get(Molecule, host_id).archived
 
 
 def test_the_api_reads_archived_as_project_is_archived(env):
