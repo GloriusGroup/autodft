@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from pathlib import Path
 from typing import Optional, Union
 
 from fastapi import APIRouter, Depends, Query
@@ -21,10 +20,10 @@ from autodft import service
 from autodft.analysis import transition_states as ts_results
 from autodft.api.identity import Identity
 from autodft.api.routes.common import ProjectName, current_identity
-from autodft.api.routes.projects import _ReadResponse, _while_reading
+from autodft.api.routes.projects import _file, _while_reading
 from autodft.db import get_session
 from autodft.engine import transition_states as engine
-from autodft.models import ComputationHeader, TaskStatus, TaskType
+from autodft.models import ComputationHeader
 from autodft.models.ts_reaction import TsReaction
 from autodft.refusals import Refused
 from autodft.schemas import ReactionSpec, Submission
@@ -37,8 +36,6 @@ WARN_OPEN_SHELL = "open-shell singlet side: barriers from restricted references 
 WARN_TRUNCATED = "the mapping scored only the first atom matches: equivalent H may be assigned arbitrarily"
 WARN_NO_GXTB = "g-xTB lacks an element: the NEB runs at GFN2-xTB"
 # kind -> file of the job folder; "xyz" is the reported TS from the cached results.
-_FILES = {"out": "output.out", "mep": "input_MEP_trj.xyz", "irc": "input_IRC_Full_trj.xyz",
-          "interp": ts_results.NEB_INTERP}
 
 
 class ReactionsBody(BaseModel):
@@ -235,34 +232,12 @@ def api_ts_delete(name: ProjectName, reaction_id: int, body: DeleteBody,
     return service.cancel(identity, project=name, reaction_id=reaction_id, confirm=body.confirm, dry_run=False)
 
 
-def _file_task(session: Session, reaction: TsReaction, kind: str, task_id: Optional[int]):
-    """The host task whose job folder serves *kind*: *task_id*, else the one the results report."""
-    state = engine.host_state(session, reaction)
-    tasks = {t.id: (t, i) for t, i in engine.host_tasks(session, state)} if state is not None else {}
-    if task_id is not None:
-        return tasks.get(task_id, (None,))[0]
-    payload = service.reaction_payload(reaction)
-    if kind == "out":
-        reported = next((c for c in payload.get("conformers", []) if c.get("reported")), None)
-        wanted = reported["ts_opt_task_id"] if reported else None
-        types = (TaskType.ts_opt,)
-    elif kind == "irc":
-        wanted, types = (payload.get("irc") or {}).get("task_id"), (TaskType.ts_irc,)
-    else:
-        wanted, types = (payload.get("neb") or {}).get("task_id"), (TaskType.ts_neb,)
-    if wanted in tasks:
-        return tasks[wanted][0]
-    settled = [t for t, _ in tasks.values() if t.task_type in types
-               and t.status in (TaskStatus.successful, TaskStatus.failed)]
-    return max(settled, key=lambda t: (t.status == TaskStatus.successful, t.id), default=None)
-
-
 @router.get("/api/projects/{name}/ts/{reaction_id}/files/{kind}")
 def api_ts_file(name: ProjectName, reaction_id: int, kind: str, task_id: Optional[int] = Query(None),
                 identity: Identity = Depends(current_identity)):
     """``xyz`` (the reported TS), ``out``, ``mep``, ``irc`` or ``interp`` of the reaction (``task_id``: that host task's)."""
-    if kind != "xyz" and kind not in _FILES:
-        raise Refused(f"kind must be one of xyz, {', '.join(_FILES)}.")
+    if kind != "xyz" and kind not in service.REACTION_FILES:
+        raise Refused(f"kind must be one of xyz, {', '.join(service.REACTION_FILES)}.")
     if kind == "xyz":
         with get_session() as session:
             reaction = service.reaction_of(session, identity, reaction_id, name)
@@ -272,18 +247,4 @@ def api_ts_file(name: ProjectName, reaction_id: int, kind: str, task_id: Optiona
             raise Refused("The reaction has no reported TS yet.", 404)
         return Response(reported["xyz"], media_type="text/plain", headers={
             "Content-Disposition": f'attachment; filename="ts{reaction_id}_conf{reported["conformer"]}.xyz"'})
-    return _while_reading(name, lambda: _job_file(identity, name, reaction_id, kind, task_id))
-
-
-def _job_file(identity: Identity, name: str, reaction_id: int, kind: str, task_id: Optional[int]):
-    with get_session() as session:
-        reaction = service.reaction_of(session, identity, reaction_id, name)
-        task = _file_task(session, reaction, kind, task_id)
-        job = ts_results.export_job(session, task) if task is not None else None
-    if task is None:
-        raise Refused(f"The reaction has no task with an {kind} file.", 404)
-    job_dir = Path(job.job_path) if job is not None and job.job_path else None
-    path = job_dir / _FILES[kind] if job_dir is not None else None
-    if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
-        raise Refused(f"The {kind} file is no longer on disk.", 404)
-    return _ReadResponse(path, media_type="text/plain", filename=f"ts{reaction_id}_task{task.id}_{_FILES[kind]}")
+    return _while_reading(name, lambda: _file(identity, name, reaction_id=reaction_id, task_id=task_id, file=kind))

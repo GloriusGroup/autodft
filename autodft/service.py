@@ -19,6 +19,7 @@ from sqlmodel import col, func, select
 
 from autodft import accounts, categories, paths, schemas
 from autodft.analysis import densities, spectroscopy
+from autodft.analysis import transition_states as ts_results
 from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
 from autodft.api import admin_ops, project_jobs, ts_ops
@@ -36,6 +37,7 @@ from autodft.controller_lock import lock_path
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, entrypoint_processor, submission_hold
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN
+from autodft.engine import transition_states as ts_engine
 from autodft.engine.transition_states import reaction_options
 from autodft.extraction import results as stored
 from autodft.extraction.extractor import TREE_STEMS
@@ -62,6 +64,9 @@ PROGRESS = ("esd_seed", "esd_done", "esd_skipped", "s0_seed", "s0_verticals")
 _OPEN = (TaskStatus.created, TaskStatus.pending)
 # What a task offers as a file: its output, an optimisation also its final geometry.
 _TASK_FILES = {"out": "output.out", "xyz": "input.xyz"}
+# What a reaction offers as a file, from a host task's job folder.
+REACTION_FILES = {"out": "output.out", "mep": "input_MEP_trj.xyz", "irc": "input_IRC_Full_trj.xyz",
+                   "interp": ts_results.NEB_INTERP}
 
 
 def project_name(caller: Identity, name: str) -> str:
@@ -728,20 +733,24 @@ _SEARCHES = {"projects": _projects, "molecules": _molecules, "tasks": _tasks, "j
 # The arguments each view takes.
 _RESULT_ARGS = {"conformers": {"molecule_id", "task_id"}, "energies": set(), "densities": set(),
                 "state_analysis": set(), "photophysics": {"molecule_id"}, "methods": set(),
-                "file": {"task_id", "file"}}
+                "file": {"task_id", "file", "reaction_id", "operation_id"}}
 ResultView = Literal["conformers", "energies", "densities", "state_analysis", "photophysics", "methods", "file"]
+FileKind = Literal["out", "xyz", "eldens", "spindens", "mep", "irc", "interp"]
 
 
 def results(caller: Identity, project: str, view: ResultView, *, molecule_id: Optional[int] = None,
-            task_id: Optional[int] = None,
-            file: Optional[Literal["out", "xyz", "eldens", "spindens"]] = None) -> dict:
+            task_id: Optional[int] = None, file: Optional[FileKind] = None, reaction_id: Optional[int] = None,
+            operation_id: Optional[int] = None) -> dict:
     """conformers: the Result of every successful task (of *molecule_id*/*task_id* if given); energies, densities,
     state_analysis, photophysics (of *molecule_id* if given), methods: the dashboard's payloads;
-    file: ``{"path", "filename", "bytes"}`` of task *task_id*'s *file*, building a density cube first if needed;
-    ``path`` is absolute on the server (an MCP tool should send the content, not the path)."""
+    file: ``{"path", "filename", "bytes"}`` of task *task_id*'s *file* (out, xyz, eldens, spindens; a density cube
+    is built first if needed), of reaction *reaction_id*'s *file* (out, mep, irc, interp; of host task *task_id* if
+    given, else the one its results report) or of export *operation_id*'s file; ``path`` is absolute on the server
+    (an MCP tool should send the content, not the path)."""
     if view not in _RESULT_ARGS:
         raise Refused(f"view must be one of: {', '.join(_RESULT_ARGS)}.")
-    extra = ({k for k, v in (("molecule_id", molecule_id), ("task_id", task_id), ("file", file)) if v is not None}
+    extra = ({k for k, v in (("molecule_id", molecule_id), ("task_id", task_id), ("file", file),
+                             ("reaction_id", reaction_id), ("operation_id", operation_id)) if v is not None}
              - _RESULT_ARGS[view])
     if extra:
         raise Refused(f"view {view!r} takes no {', '.join(sorted(extra))}.")
@@ -760,11 +769,16 @@ def results(caller: Identity, project: str, view: ResultView, *, molecule_id: Op
     if view == "methods":
         with get_session() as session:
             return project_methods(session, settings, name)
-    if view == "file" and task_id is not None and file in densities.KINDS:
+    if operation_id is not None and task_id is None and reaction_id is None and file is None:
+        return _operation_file(caller, name, operation_id)
+    if reaction_id is not None and operation_id is None and file in REACTION_FILES:
+        return _reaction_file(caller, name, reaction_id, file, task_id)
+    if reaction_id is None and operation_id is None and task_id is not None and file in densities.KINDS:
         return _cube(name, task_id, file)
-    if view == "file" and task_id is not None and file in _TASK_FILES:
+    if reaction_id is None and operation_id is None and task_id is not None and file in _TASK_FILES:
         return _task_file(name, task_id, file)
-    raise Refused(f"No results view {view!r} with file={file!r} and task_id={task_id!r}.")
+    raise Refused(f"No results view {view!r} with file={file!r}, task_id={task_id!r}, reaction_id={reaction_id!r} "
+                  f"and operation_id={operation_id!r}.")
 
 
 def _project_tasks(session, name: str, task_types, *extra):
@@ -928,6 +942,61 @@ def _task_file(name: str, task_id: int, kind: str) -> dict:
         raise Refused(f"The {kind} file is no longer on disk.", 404)
     return _found(path, f"mol{state.molecule_id}_{label}_conf{numbers.get(opt_id, 0)}_"
                         f"{TREE_STEMS[task.task_type.value]}.{kind}")
+
+
+def _reaction_task(session, reaction: TsReaction, kind: str, task_id: Optional[int]):
+    """The host task whose job folder serves *kind*: *task_id*, else the one the results report."""
+    state = ts_engine.host_state(session, reaction)
+    tasks = {t.id: (t, i) for t, i in ts_engine.host_tasks(session, state)} if state is not None else {}
+    if task_id is not None:
+        return tasks.get(task_id, (None,))[0]
+    payload = reaction_payload(reaction)
+    if kind == "out":
+        reported = next((c for c in payload.get("conformers", []) if c.get("reported")), None)
+        wanted = reported["ts_opt_task_id"] if reported else None
+        types = (TaskType.ts_opt,)
+    elif kind == "irc":
+        wanted, types = (payload.get("irc") or {}).get("task_id"), (TaskType.ts_irc,)
+    else:
+        wanted, types = (payload.get("neb") or {}).get("task_id"), (TaskType.ts_neb,)
+    if wanted in tasks:
+        return tasks[wanted][0]
+    settled = [t for t, _ in tasks.values() if t.task_type in types
+               and t.status in (TaskStatus.successful, TaskStatus.failed)]
+    return max(settled, key=lambda t: (t.status == TaskStatus.successful, t.id), default=None)
+
+
+def _reaction_file(caller: Identity, name: str, reaction_id: int, kind: str, task_id: Optional[int]) -> dict:
+    with get_session() as session:
+        reaction = reaction_of(session, caller, reaction_id, name)
+        task = _reaction_task(session, reaction, kind, task_id)
+        job = ts_results.export_job(session, task) if task is not None else None
+    if task is None:
+        raise Refused(f"The reaction has no task with an {kind} file.", 404)
+    job_dir = Path(job.job_path) if job is not None and job.job_path else None
+    path = job_dir / REACTION_FILES[kind] if job_dir is not None else None
+    if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
+        raise Refused(f"The {kind} file is no longer on disk.", 404)
+    return _found(path, f"ts{reaction_id}_task{task.id}_{REACTION_FILES[kind]}")
+
+
+def _operation_file(caller: Identity, name: str, operation_id: int) -> dict:
+    """The one file a successful csv, json, xlsx, photophysics or reactivity export of *name* produced."""
+    job = _operation(caller, operation_id)
+    if job["qualified_name"] != name:
+        raise Refused(f"Job {operation_id} not found", 404)
+    result = job["result"] or {}
+    if job["status"] != "successful":
+        raise Refused(f"Job {operation_id} is {job['status']}, not successful.", 409)
+    if not result.get("downloadable") or not result.get("path"):
+        raise Refused("This job did not produce a single downloadable file.")
+    path = Path(result["path"])
+    if not path.resolve().is_relative_to(get_active_settings().export_data_path.resolve()):
+        logger.error("Job %d names a file outside the export root: %s", operation_id, path)
+        raise Refused("The produced file is not in the export folder.", 404)
+    if not path.is_file():
+        raise Refused("The produced file is no longer on disk.", 404)
+    return _found(path, path.name)
 
 
 # ======================================================================
