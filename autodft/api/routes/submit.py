@@ -195,7 +195,8 @@ def _extend_scope(session, name: str) -> dict:
         "states": {d: share(counts.get(d, 0)) for d in ("T1", "ox", "red")},
         "max_conformers": conformers,
         "settings": {
-            "request_singlepoint_vertical_excitations": first.get("request_singlepoint_vertical_excitations", True),
+            "request_singlepoint_vertical_excitations": categories.request_flag(
+                first, "request_singlepoint_vertical_excitations"),
             "request_confsearch": bool(headers and headers["confsearch"]),
         },
         "submit_only": list(categories.SUBMIT_ONLY),

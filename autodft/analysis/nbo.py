@@ -35,7 +35,7 @@ def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
     out_states = []
     for state in states:
         metadata = state_metadata(state)
-        if not metadata.get(categories.NBO) or not metadata.get("request_singlepoint", True):
+        if not metadata.get(categories.NBO) or not categories.request_flag(metadata, "request_singlepoint"):
             continue
         out_states.append(_state_nbo(session, state, detail))
     return {"states": out_states}

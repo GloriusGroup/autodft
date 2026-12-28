@@ -569,7 +569,7 @@ def _followups_were_expected(
     creating nothing is the correct outcome rather than a dead end.
     """
     if task.task_type == TaskType.confsearch:
-        if not metadata.get("request_optimization", True):
+        if not categories.request_flag(metadata, "request_optimization"):
             return False
         # Asking for zero conformers legitimately produces zero followups.
         for key, value in metadata.items():
@@ -577,7 +577,8 @@ def _followups_were_expected(
                 return False
         return True
     if task.task_type == TaskType.optimization:
-        return bool(metadata.get("request_singlepoint", True) or category_followups(description, metadata))
+        return bool(categories.request_flag(metadata, "request_singlepoint")
+                    or category_followups(description, metadata))
     return False
 
 
@@ -590,7 +591,7 @@ def _followup_confsearch(
     """After a successful confsearch: create optimization tasks for each
     conformer geometry (up to ``max_conformers``)."""
 
-    if not metadata.get("request_optimization", True):
+    if not categories.request_flag(metadata, "request_optimization"):
         logger.info("Skipping optimization follow-up for task %d (not requested)", task.id)
         return
 
@@ -660,7 +661,7 @@ def _followup_optimization(
         logger.error("No singlepoint header for state %d", state.id)
         return
 
-    if not metadata.get("request_singlepoint", True):
+    if not categories.request_flag(metadata, "request_singlepoint"):
         logger.info("Skipping singlepoint follow-up for task %d", task.id)
         return
 
@@ -671,7 +672,7 @@ def _followup_optimization(
     )
 
     # Vertical excitation variants
-    if not metadata.get("request_singlepoint_vertical_excitations", True):
+    if not categories.request_flag(metadata, "request_singlepoint_vertical_excitations"):
         return
     # verticals_lowest_s0: S0's go on its lowest conformer alone, once S0 is finished (engine.s0_seed).
     if state.description == "S0" and metadata.get("verticals_lowest_s0"):

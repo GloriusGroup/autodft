@@ -792,7 +792,7 @@ def canonicalize_smiles(smiles: str) -> str:
 
 def _legacy_header_error(metadata: dict, header: Optional[str]) -> Optional[str]:
     """Why a legacy entrypoint (no ``advanced``) cannot run *header* as its optimization header, or None."""
-    if "advanced" in metadata or not (header or metadata.get("request_optimization", True)):
+    if "advanced" in metadata or not (header or categories.request_flag(metadata, "request_optimization")):
         return None
     if header is None:
         return "Optimization is requested but no optimization header is given."
@@ -969,7 +969,7 @@ def _create_first_task(
     """The state's conformer search, or without one its optimisation from the initial geometry."""
     from autodft.engine.state_machine import task_dir
 
-    if metadata.get("request_confsearch", True) and state.confsearch_header_id is not None:
+    if categories.request_flag(metadata, "request_confsearch") and state.confsearch_header_id is not None:
         task_type, header_id = TaskType.confsearch, state.confsearch_header_id
     elif state.optimization_header_id is not None:
         task_type, header_id = TaskType.optimization, state.optimization_header_id
