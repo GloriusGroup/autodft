@@ -214,8 +214,11 @@ class PipelineWorker:
                            lambda: submit_pending_jobs(session, self.scheduler, self.settings, blocked))
 
         logger.debug("--- Pipeline tick complete ---")
-        logger.info("Tick %.2f s: %s", time.perf_counter() - start,
-                    ", ".join(f"{step} {seconds:.2f}" for step, seconds in self._timings.items()))
+        elapsed = time.perf_counter() - start
+        # INFO only for a tick that takes a tenth of the loop interval or more.
+        level = logging.INFO if elapsed >= 0.1 * self.settings.pipeline.loop_interval_seconds else logging.DEBUG
+        logger.log(level, "Tick %.2f s: %s", elapsed,
+                   ", ".join(f"{step} {seconds:.2f}" for step, seconds in self._timings.items()))
 
     @staticmethod
     def _unsubmitted_job_count(session, blocked_owners: Collection[str] = ()) -> int:
