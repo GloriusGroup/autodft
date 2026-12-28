@@ -129,6 +129,8 @@ sync_output_minutes = 0
 enabled = true
 host = "0.0.0.0"
 port = 8080
+# The MCP endpoint at /mcp (an API key per request); needs the mcp extra.
+mcp = false
 
 [security]
 # There is no shared password: access is a username plus a personal API

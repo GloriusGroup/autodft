@@ -133,6 +133,8 @@ class ApiConfig:
     enabled: bool = True
     host: str = "0.0.0.0"
     port: int = 8080
+    # The MCP endpoint at /mcp on the same server; needs the mcp extra.
+    mcp: bool = False
 
 
 @dataclass
