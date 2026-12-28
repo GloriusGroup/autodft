@@ -425,7 +425,8 @@ def resolve(
     if output is None:
         return record if record is not None and all(key in record for key in require) else None
     input_text = _read(path / "input.inp") if task_type == "singlepoint_nmr" else None
-    return extract(task_type, output, input_text, ir="ir_modes" in require)
+    return extract(task_type, output, input_text, ir="ir_modes" in require,
+                   job_path=path if task_type.startswith("ts_") else None)
 
 
 def for_task(session: Session, task: ComputationTask, require: Iterable[str] = ()) -> Optional[dict]:

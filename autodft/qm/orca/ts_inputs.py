@@ -18,6 +18,7 @@ TS_ACTIVE_ATOMS_FACTOR = 1.5
 TS_MAXITER = 150
 IRC_MAXITER = 60
 IRC_HESSIAN = "ts.hess"  # the stage-4 Hessian, copied in under this name
+NEB_PRODUCT = "product.xyz"  # the NEB's product end, copied in under this name
 GOAT_MAXEN = "3.0"  # kcal/mol (D15)
 # Opt-level keywords as %geom Convergence values; VeryTight stays a keyword (ORCA 6.1 refuses it in %geom).
 _GEOM_LEVELS = {"sloppy": "Loose", "loose": "Loose", "normal": "Normal", "tight": "Tight"}
@@ -51,7 +52,7 @@ def xtb_header(level: str, constraints: Iterable[Sequence], nprocs: int, maxcore
 def neb_header(level: str, nimages: int = NEB_NIMAGES, nprocs: int = NEB_NPROCS, maxcore: int = NEB_MAXCORE) -> str:
     """NEB-TS + Freq (stage 3) at *level* towards ``product.xyz``."""
     return (_xtb_route(level, "NEB-TS Freq") + _resources(nprocs, maxcore)
-            + f'%neb\n  Product "product.xyz"\n  NImages {nimages}\n  PreOpt true\n  Interpolation IDPP\nend\n')
+            + f'%neb\n  Product "{NEB_PRODUCT}"\n  NImages {nimages}\n  PreOpt true\n  Interpolation IDPP\nend\n')
 
 
 def _to_optts(body: str, levels: list) -> str:

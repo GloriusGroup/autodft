@@ -63,13 +63,19 @@ def _reaction(session: Session, state: MoleculeState) -> TsReaction:
 
 
 def _inputs(task: ComputationTask) -> dict:
-    return json.loads(task.inputs_json) if task.inputs_json else {}
+    inputs = json.loads(task.inputs_json) if task.inputs_json else {}
+    if not isinstance(inputs, dict):
+        raise TsInputError(f"task {task.id} inputs_json is not an object")
+    return inputs
 
 
 def _bonds(reaction: TsReaction) -> dict:
     if not reaction.active_bonds_json:
         raise TsInputError(f"reaction {reaction.id} has no active bonds yet")
-    return json.loads(reaction.active_bonds_json)
+    bonds = json.loads(reaction.active_bonds_json)
+    if not isinstance(bonds, dict):
+        raise TsInputError(f"reaction {reaction.id} active bonds are not an object")
+    return bonds
 
 
 def _active(bonds: dict) -> list:
@@ -117,12 +123,14 @@ def job_input(session: Session, settings: Settings, task: ComputationTask, state
     if kind == TaskType.ts_endpoints:
         if "constraints" not in inputs:
             raise TsInputError(f"task {task.id} has no endpoint constraints")
+        if inputs.get("role") not in ("rc", "pc"):
+            raise TsInputError(f"task {task.id} has endpoint role {inputs.get('role')!r}, not rc or pc")
         header_text = ts_inputs.xtb_header(inputs.get("level", reaction.neb_level), inputs["constraints"],
                                            xtb.default_nprocs, xtb.default_mem_per_core)
     elif kind == TaskType.ts_neb:
         header_text = ts_inputs.neb_header(inputs.get("level", reaction.neb_level), ts_inputs.NEB_NIMAGES,
                                            xtb.default_nprocs, xtb.default_mem_per_core)
-        extra["product.xyz"] = _geometry(session, inputs.get("product_geometry_id"), "product end").xyz_data
+        extra[ts_inputs.NEB_PRODUCT] = _geometry(session, inputs.get("product_geometry_id"), "product end").xyz_data
     elif kind == TaskType.ts_opt:
         header_text = ts_inputs.ts_opt_header(header_text, (i for bond in _active(bonds) for i in bond))
     elif kind == TaskType.ts_irc:
@@ -157,16 +165,17 @@ def store_outputs(session: Session, task: ComputationTask, verdict) -> None:
     result, files = verdict.result, verdict.ts_files or {}
     kind = task.task_type
     if kind == TaskType.ts_endpoints:
-        label = "ts_reactant" if _inputs(task).get("role") == "rc" else "ts_product"
+        role = _inputs(task).get("role")
+        if role not in ("rc", "pc"):
+            raise TsInputError(f"endpoint role {role!r} is not rc or pc")
+        label = "ts_product" if role == "pc" else "ts_reactant"
         _store(session, task, files.get(OUTPUT_FILES[kind]), result.energy, label)
     elif kind == TaskType.ts_neb:
         _store(session, task, files.get(OUTPUT_FILES[kind]), result.energy, "ts_guess")
     elif kind == TaskType.ts_opt:
         _store(session, task, files.get(OUTPUT_FILES[kind]), result.energy, "ts_opt")
-    elif kind == TaskType.ts_confsearch:
-        energies = result.conformer_energies or []
-        for i, xyz in enumerate(result.conformers or []):
-            session.add(MoleculeGeometry(
-                state_id=task.state_id, xyz_data=xyz, origin_task_id=task.id, label=f"ts_conf_{i}",
-                relative_energy=energies[i] if i < len(energies) else float(i),
-            ))
+    elif kind == TaskType.ts_confsearch and result.conformers:
+        from autodft.engine.state_machine import _create_conformer_geometries
+
+        _create_conformer_geometries(session, task, result.conformers, result.conformer_energies,
+                                     result.conformer_degeneracies, label_prefix="ts_conf")

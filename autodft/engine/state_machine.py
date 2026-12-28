@@ -352,8 +352,9 @@ def _create_conformer_geometries(
     conformers: list[str],
     conformer_energies: Optional[list[float]] = None,
     conformer_degeneracies: Optional[list[Optional[int]]] = None,
+    label_prefix: str = "conformer",
 ) -> None:
-    """Store each conformer XYZ as a :class:`MoleculeGeometry`.
+    """Store each conformer XYZ as a :class:`MoleculeGeometry` labelled ``{label_prefix}_{i}``.
 
     Its GOAT energy (kcal/mol above the minimum) goes to ``relative_energy``,
     never to the absolute-Eh ``energy``; without one, its rank in the
@@ -369,7 +370,7 @@ def _create_conformer_geometries(
             xyz_data=xyz_data,
             relative_energy=geom_energy,
             origin_task_id=task.id,
-            label=f"conformer_{i}",
+            label=f"{label_prefix}_{i}",
             degeneracy=conformer_degeneracies[i]
             if conformer_degeneracies is not None and i < len(conformer_degeneracies) else None,
         )
@@ -1498,7 +1499,7 @@ def _render_job(
 
         try:
             ts = transition_states.job_input(session, settings, task, state, header_text)
-        except (KeyError, ValueError) as exc:  # TsInputError and HeaderConflict are ValueErrors
+        except (KeyError, IndexError, TypeError, ValueError) as exc:  # TsInputError, HeaderConflict: ValueErrors
             raise TaskCannotRun(f"TS inputs: {exc}") from exc
         header_text, extra_files, hessians = ts.header_text, ts.extra_files, ts.hessians or None
         extra_inputs = ts.staged or None

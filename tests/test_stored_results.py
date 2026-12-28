@@ -1234,7 +1234,11 @@ def test_extract_output_is_pinned():
         "esd_isc_t1s0": results.extract("esd_isc_t1s0", (FIXTURES_ESD / "t1s0.out").read_text()),
         "esd_phosp": results.extract("esd_phosp", (FIXTURES_ESD / "phosp.out").read_text()),
     }
-    assert set(cases) == {t for t in results.STORED_TYPES if not t.startswith("ts_")}
+    ts_opt, ts_irc = FIXTURES_ORCA.parent / "orca6" / "ts_opt", FIXTURES_ORCA.parent / "orca6" / "ts_irc"
+    cases["ts_opt"] = results.extract("ts_opt", (ts_opt / "output.out").read_text(), job_path=ts_opt)
+    cases["ts_irc"] = results.extract("ts_irc", (ts_irc / "output.out").read_text(), job_path=ts_irc)
+    cases["ts_singlepoint"] = results.extract("ts_singlepoint", (ts_opt / "output.out").read_text())
+    assert set(cases) == results.STORED_TYPES
     cases["singlepoint (reactivity)"] = _reactivity_digest(results.extract(
         "singlepoint", (FIXTURES_ORCA / "reactivity_relaxed_closed.out").read_text(),
     ))

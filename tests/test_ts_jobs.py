@@ -472,6 +472,8 @@ def test_a_ts_conformer_search_stores_its_conformers(session, tmp_path):
     assert job.success is True, job.fail_reason
     stored = _geoms(session, task)
     assert [g.label for g in stored] == ["ts_conf_0"] and stored[0].relative_energy == 0.0
+    expected = OrcaParser().check_output(ORCA6 / "ts_goat", "confsearch").conformer_degeneracies
+    assert stored[0].degeneracy == (expected[0] if expected else None)
     assert session.get(ComputationTask, task.id).output_geometry_id is None
 
 
@@ -512,3 +514,44 @@ def test_parse_runs_no_connectivity_check_for_ts_jobs(session, tmp_path, monkeyp
 
     monkeypatch.setattr(results, "_connectivity", _fail)
     assert "ts_character" in results.parse(session, task, ORCA6 / "ts_opt")
+
+
+def test_a_ts_record_reparsed_without_its_row_keeps_the_file_data(session, tmp_path):
+    state, ids, geom = _host(session)
+    task = _ts_task(session, state, ids, "ts_irc", tmp_path, None, geom.id)
+    job = _judged(session, task, "ts_irc", tmp_path)
+    session.delete(session.exec(select(JobResult).where(JobResult.job_id == job.id)).one())
+    session.commit()
+    ends = results.for_job(session, job, "ts_irc")["irc_end_xyz"]
+    assert ends == [(ORCA6 / "ts_irc" / name).read_text() for name in ("input_IRC_F.xyz", "input_IRC_B.xyz")]
+
+
+@pytest.mark.parametrize("inputs, message", [
+    ({"constraints": CONSTRAINTS}, "endpoint role None, not rc or pc"),
+    ({"role": "reactant", "constraints": CONSTRAINTS}, "endpoint role 'reactant', not rc or pc"),
+    ([1, 2], "inputs_json is not an object"),
+])
+def test_endpoint_inputs_are_validated(session, tmp_path, inputs, message):
+    state, ids, _ = _host(session)
+    task = _ts_task(session, state, ids, "ts_endpoints", tmp_path, inputs)
+    with pytest.raises(TaskCannotRun, match=message):
+        render_job_input(session, _settings(), task, state)
+
+
+def test_an_endpoint_job_without_a_valid_role_stores_nothing(session, tmp_path):
+    state, ids, _ = _host(session)
+    task = _ts_task(session, state, ids, "ts_endpoints", tmp_path, {"role": "rx", "constraints": CONSTRAINTS})
+    job = _judged(session, task, "ts_endpoints", tmp_path)
+    assert job.success is False and "endpoint role 'rx' is not rc or pc" in job.fail_reason
+    assert _geoms(session, task) == []
+
+
+def test_an_active_bond_past_the_atom_count_cannot_run(session, tmp_path):
+    state, ids, geom = _host(session)
+    reaction = session.get(TsReaction, json.loads(state.metadata_json)["ts_reaction_id"])
+    reaction.active_bonds_json = json.dumps({**BONDS, "formed": [[1, 9]]})
+    session.add(reaction)
+    session.commit()
+    task = _ts_task(session, state, ids, "ts_confsearch", tmp_path, None, geom.id)
+    with pytest.raises(TaskCannotRun, match="TS inputs: index 9 is out of bounds"):
+        render_job_input(session, _settings(), task, state)
