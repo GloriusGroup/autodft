@@ -419,6 +419,24 @@ def test_a_molecule_wipe_lists_and_removes_the_reactions_built_on_it(env):
                       headers=keys["nho"]).json()["transition_states"][0]["id"] == other["id"]
 
 
+def test_the_molecule_wipe_preview_counts_the_cascaded_hosts(env):
+    client, keys, settings, ids = env
+    [row] = _create(client, keys, ids).json()["created"]
+    _tick(settings)
+    with get_session() as session:
+        hcn = session.get(MoleculeState, ids["hcn"]).molecule_id
+    host_dir = settings.comp_data_path / f"mol_{row['host_molecule_id']}"
+    host_dir.mkdir(parents=True)
+    (host_dir / "f").write_text("x" * 100)
+    preview = client.get(f"/api/molecules/{hcn}/wipe-preview", headers=keys["nho"]).json()
+    assert preview["files"]["bytes"] == 100
+    response = client.post(f"/api/molecules/{hcn}/wipe", json={"confirm": "C#N"}, headers=keys["nho"])
+    assert response.status_code == 200, response.text
+    done = response.json()
+    assert preview["rows"] == {k: v for k, v in done["rows"].items() if k != "molecules"}
+    assert preview["rows"]["tasks"] == 3 and done["bytes_freed"] == 100
+
+
 def test_a_project_wipe_removes_reactions_and_hosts(env):
     client, keys, settings, ids = env
     _create(client, keys, ids)

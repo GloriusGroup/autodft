@@ -1133,11 +1133,16 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
     mol = session.get(Molecule, molecule_id)
     if mol is None:
         return None
-    state_ids, task_ids, geometry_ids, job_ids = _descendants(session, [molecule_id])
-    comp_dir = comp_root / f"mol_{molecule_id}"
-    size, _, complete = _scan(comp_dir, monotonic() + PREVIEW_MEASURE_SECONDS)
-    # D22: the reactions built on this species go with it (keys only when there are any).
+    # D22: the reactions built on this species go with it, hosts included (keys only when there are any).
     using = _reactions_using(session, molecule_id)
+    hosts = [r.host_molecule_id for r in using]
+    state_ids, task_ids, geometry_ids, job_ids = _descendants(session, [molecule_id, *hosts])
+    comp_dir = comp_root / f"mol_{molecule_id}"
+    deadline = monotonic() + PREVIEW_MEASURE_SECONDS
+    size, _, complete = _scan(comp_dir, deadline)
+    for host_id in hosts:
+        host_size, _, host_complete = _scan(comp_root / f"mol_{host_id}", deadline)
+        size, complete = size + host_size, complete and host_complete
     reactions = len(_hosted_reactions(session, [molecule_id])) + len(using)
     preview = {
         "molecule_id": molecule_id,
