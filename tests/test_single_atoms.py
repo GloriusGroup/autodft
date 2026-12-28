@@ -395,3 +395,35 @@ def test_the_api_refuses_red_for_a_full_shell():
     headers = ("!GOAT XTB\n", DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT)
     assert "full valence shell" in reject_reason(SubmitRequest(smiles="[F-]", request_red=True), "[F-]", headers, {})[0]
     assert reject_reason(SubmitRequest(smiles="[Na+]", request_red=True), "[Na+]", headers, {})[0] is None
+
+
+# -- block parsing of user headers (frequency_of, with_stability, retries) -------------------
+
+def test_stability_goes_inside_an_scf_block_ending_on_a_key_line():
+    from autodft.qm.orca.blocks import with_stability
+
+    header = "!B3LYP\n%scf\n  MaxIter 150 end\n%pal nprocs 8 end\n"
+    assert with_stability(header) == "!B3LYP\n%scf\n  MaxIter 150 STABPerform true end\n%pal nprocs 8 end\n"
+
+
+@pytest.mark.parametrize("line", ["Constraints {B 0 1 C} end end", "TS_Mode {B 0 1} end end"])
+def test_a_second_trailing_end_closes_the_block(line):
+    header = f"!B3LYP Opt\n%geom\n  MaxIter 50\n  {line}\n%scf maxiter 300 end\n%pal nprocs 8 end\n"
+    assert frequency_of(header) == "!B3LYP\n%scf maxiter 300 end\n%pal nprocs 8 end\n"
+
+
+def test_a_percent_line_starts_the_next_block():
+    from autodft.qm.orca.blocks import block_values, without_block
+
+    header = "!B3LYP Opt\n%geom\n  Calc_Hess true\n%scf\n  MaxIter 200\nend\n"
+    assert without_block(header, "geom") == "!B3LYP Opt\n%scf\n  MaxIter 200\nend\n"
+    assert block_values(header, "scf", "MaxIter") == ["200"] and block_values(header, "geom", "MaxIter") == []
+
+
+def test_per_element_basis_lines_keep_their_block_open():
+    from autodft.qm.orca.blocks import _block_lines, block_values
+
+    header = '!B3LYP\n%basis\n  NewGTO Cl "def2-QZVPP" end\n  NewECP Pd "def2-ECP" end\nend\n%method\n' \
+             "  NewNCore Fe 10 end\n  SpecialGridAtoms 26\nend\n"
+    assert [[i for i, _ in b] for b in _block_lines(header, "basis")] == [[1, 2, 3, 4]]
+    assert block_values(header, "method", "SpecialGridAtoms") == ["26"]
