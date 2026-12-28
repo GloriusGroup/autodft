@@ -48,9 +48,9 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
     A spec holds ``reactants``, ``products`` (state ids) and optionally ``multiplicity``, ``mapped_smiles``.
     The first refusal rolls back all and raises, naming the reaction's 1-based position when there are several.
     """
+    report = species.species_report(session, project)  # outside both locks; create_reaction re-checks
     with project_jobs.creation_lock():
         refuse_write(session, project)
-        report = species.species_report(session, project)  # read before the write lock
         begin_write(session)
         ids = []
         for n, spec in enumerate(specs, 1):

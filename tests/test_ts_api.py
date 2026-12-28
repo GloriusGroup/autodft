@@ -8,7 +8,7 @@ import pytest
 from sqlmodel import select
 
 from autodft import accounts
-from autodft.api import admin_ops
+from autodft.api import admin_ops, project_jobs
 from autodft.api.routes import admin as admin_routes
 from autodft.config import Settings
 from autodft.db import get_session
@@ -246,6 +246,19 @@ def test_a_species_wiped_after_the_report_is_refused_409(env):
         with pytest.raises(ts.ReactionRefused, match="no longer exists") as info:
             ts.create_reaction(session, Settings(), PROJECT, [ids["hcn"]], [ids["hnc"]], report=report)
     assert info.value.status == 409
+
+
+def test_the_species_scan_runs_outside_the_creation_lock(env, monkeypatch):
+    client, keys, _, ids = env
+    held, scan = [], species.species_report
+
+    def report(session, project):
+        held.append(project_jobs._CREATE_LOCK.locked())
+        return scan(session, project)
+
+    monkeypatch.setattr(species, "species_report", report)
+    assert _create(client, keys, ids).status_code == 200
+    assert held == [False]
 
 
 def test_a_list_is_created_all_or_nothing(env):
