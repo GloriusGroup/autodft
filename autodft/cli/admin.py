@@ -21,6 +21,7 @@ from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
+from autodft.models.ts_reaction import TsReaction
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -424,5 +425,16 @@ def progress(
     succ_mol = rate["successful_molecules"]
     spct = f"{succ_mol/total_mol*100:.1f}%" if total_mol > 0 else "N/A"
     table.add_row("Molecules fully successful", f"{succ_mol}/{total_mol} ({spct})")
+
+    with get_session() as session:
+        rows = session.exec(select(TsReaction.status, Molecule.archived)
+                            .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
+                            .where(TsReaction.project_name == project)).all()
+    if rows:  # only for projects with transition-state reactions; a live one with an archived host is archived
+        statuses = ["archived" if archived and s in ("created", "running") else s for s, archived in rows]
+        running = sum(s in ("created", "running") for s in statuses)
+        table.add_row("Transition-state reactions",
+                      f"{running} running, {statuses.count('successful')} successful, "
+                      f"{statuses.count('failed')} failed of {len(statuses)}")
 
     console.print(table)

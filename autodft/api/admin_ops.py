@@ -894,6 +894,24 @@ def _hosted_reaction_counts(session: Session, molecule_ids: list[int]) -> dict:
     return {"ts_reactions": n} if n else {}
 
 
+def _reactions_using(session: Session, molecule_id: int) -> list[TsReaction]:
+    """The TS reactions with a reactant or product state of *molecule_id* (D22), by id."""
+    mol = session.get(Molecule, molecule_id)
+    if mol is None:
+        return []
+    states = set(session.exec(select(MoleculeState.id).where(MoleculeState.molecule_id == molecule_id)).all())
+    rows = session.exec(select(TsReaction).where(TsReaction.project_name == mol.project_name)
+                        .order_by(col(TsReaction.id))).all()
+    return [r for r in rows
+            if states & set(json.loads(r.reactant_state_ids) + json.loads(r.product_state_ids))]
+
+
+def _reaction_summary(session: Session, reaction: TsReaction) -> dict:
+    host = session.get(Molecule, reaction.host_molecule_id)
+    return {"id": reaction.id, "reaction": host.smiles if host is not None else None,
+            "host_molecule_id": reaction.host_molecule_id, "stage": reaction.stage, "status": reaction.status}
+
+
 def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str, int]:
     """Delete molecules and everything hanging off them. Returns row counts."""
     state_ids, task_ids, geometry_ids, job_ids = _descendants(session, molecule_ids)
@@ -1118,7 +1136,10 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
     state_ids, task_ids, geometry_ids, job_ids = _descendants(session, [molecule_id])
     comp_dir = comp_root / f"mol_{molecule_id}"
     size, _, complete = _scan(comp_dir, monotonic() + PREVIEW_MEASURE_SECONDS)
-    return {
+    # D22: the reactions built on this species go with it (keys only when there are any).
+    using = _reactions_using(session, molecule_id)
+    reactions = len(_hosted_reactions(session, [molecule_id])) + len(using)
+    preview = {
         "molecule_id": molecule_id,
         "smiles": mol.smiles,
         "project": mol.project_name,
@@ -1128,7 +1149,7 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
             "geometries": len(geometry_ids),
             "jobs": len(job_ids),
             "job_results": _job_result_count(session, job_ids),
-            **_hosted_reaction_counts(session, [molecule_id]),
+            **({"ts_reactions": reactions} if reactions else {}),
         },
         "files": {
             "comp_data_dir": str(comp_dir),
@@ -1141,6 +1162,9 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
         # they're asked to type back.
         "confirmation_required": mol.smiles,
     }
+    if using:
+        preview["transition_states"] = [_reaction_summary(session, r) for r in using]
+    return preview
 
 
 def wipe_molecule(
@@ -1169,22 +1193,27 @@ def wipe_molecule(
             "NMR reference molecules are managed by the pipeline and cannot be wiped."
         )
 
-    _, task_ids, _, job_ids = _descendants(session, [molecule_id])
+    # D22: the reactions built on this species and their host molecules go with it.
+    using = [(r.id, r.host_molecule_id) for r in _reactions_using(session, molecule_id)]
+    hosts = [host_id for _, host_id in using]
+    _, task_ids, _, job_ids = _descendants(session, [molecule_id, *hosts])
     _refuse_mid_sbatch(session, task_ids)
     live = _live_slurm_ids(session, job_ids)
 
-    counts = _delete_molecule_rows(session, [molecule_id])
+    counts = _delete_molecule_rows(session, [molecule_id, *hosts])
     session.commit()
 
     cancelled, scancel_warning = _cancel_scheduled_jobs(live, scheduler)
 
     removed, freed = _remove_tree(comp_root / f"mol_{molecule_id}")
+    for host_id in hosts:
+        freed += _remove_tree(comp_root / f"mol_{host_id}")[1]
     _reset_disk_usage()  # the cached total no longer describes the tree
     logger.warning(
         "WIPED molecule %d (%s) from project %r, %d job(s) cancelled",
         molecule_id, smiles, project, cancelled,
     )
-    return {
+    result = {
         "molecule_id": molecule_id,
         "smiles": smiles,
         "project": project,
@@ -1196,6 +1225,9 @@ def wipe_molecule(
         "bytes_freed": freed,
         "freed_human": human_bytes(freed),
     }
+    if using:
+        result["transition_states"] = [reaction_id for reaction_id, _ in using]
+    return result
 
 
 # ----------------------------------------------------------------------

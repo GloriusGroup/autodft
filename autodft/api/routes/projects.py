@@ -29,6 +29,7 @@ from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor
 from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
 from autodft.models.state import state_metadata
+from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
@@ -161,7 +162,8 @@ def api_project_detail(name: ProjectName):
     # Project-wide archive / protection flags.
     with get_session() as session:
         archived_project = total_mols > 0 and bool(project_is_archived(session, name))
-    return {
+        reactions = _ts_progress(session, name)
+    out = {
         "name": name,
         "status": status,
         "archived": archived_project,
@@ -173,6 +175,42 @@ def api_project_detail(name: ProjectName):
         "submission_progress": progress,
         "success_rate": success,
         "molecules": mol_rows,
+    }
+    if reactions is None:
+        return out
+    # Reactions fold into the status: a live one keeps the project running, a failed one marks failures.
+    out["transition_states"] = reactions
+    out["in_flight_tasks"] += reactions["in_flight_tasks"]
+    if reactions["in_flight"]:
+        out["status"] = "running"
+    elif reactions["failed"] and status == "complete":
+        out["status"] = "complete_with_failures"
+    return out
+
+
+def _ts_progress(session, name: str) -> Optional[dict]:
+    """Counts of the project's TS reactions, or None without any; a live reaction with an archived host is archived."""
+    rows = session.exec(
+        select(TsReaction.status, Molecule.archived, Molecule.id)
+        .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
+        .where(TsReaction.project_name == name)
+    ).all()
+    if not rows:
+        return None
+    live = [host_id for status, archived, host_id in rows if status in ("created", "running") and not archived]
+    open_tasks = session.exec(
+        select(func.count()).select_from(ComputationTask)
+        .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
+        .where(col(MoleculeState.molecule_id).in_(live),
+               col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
+    ).one() if live else 0
+    return {
+        "total": len(rows),
+        "in_flight": len(live),
+        "in_flight_tasks": open_tasks,
+        "successful": sum(1 for status, _, _ in rows if status == "successful"),
+        "failed": sum(1 for status, _, _ in rows if status == "failed"),
+        "archived": sum(1 for status, archived, _ in rows if status in ("created", "running") and archived),
     }
 
 

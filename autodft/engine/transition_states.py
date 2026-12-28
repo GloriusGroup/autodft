@@ -234,10 +234,28 @@ def _picked(entries: dict, skipped: dict, session: Session, project: str, ids: S
     return out
 
 
-def create_reaction(session: Session, settings: Settings, project: str, reactant_state_ids: Sequence[int],
-                    product_state_ids: Sequence[int], multiplicity: Optional[int] = None,
-                    mapped_smiles: Optional[str] = None) -> TsReaction:
-    """A new reaction at stage ``mapping`` with its host molecule and state; :class:`ReactionRefused` otherwise."""
+class Checked(NamedTuple):
+    """A reaction that passed :func:`check_reaction`: species entries, version, atoms, charge, spins."""
+
+    reactants: list
+    products: list
+    molecules: list
+    orca_version: str
+    formula: Counter
+    charge: int
+    react_ms: list
+    prod_ms: list
+    allowed: list
+    multiplicity: int
+
+
+def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[int],
+                   product_state_ids: Sequence[int], multiplicity: Optional[int] = None,
+                   report: Optional[tuple] = None) -> Checked:
+    """The creation gates (reads only); :class:`ReactionRefused` on the first that fails.
+
+    *report* is ``species.species_report(session, project)`` when the caller already has it.
+    """
     reactant_state_ids, product_state_ids = list(reactant_state_ids), list(product_state_ids)
     try:
         endpoints.kind(len(reactant_state_ids), len(product_state_ids))
@@ -245,7 +263,7 @@ def create_reaction(session: Session, settings: Settings, project: str, reactant
         raise ReactionRefused(str(exc)) from exc
     if sorted(reactant_state_ids) == sorted(product_state_ids):
         raise ReactionRefused("the products are the reactants")
-    found, skipped = species.species_report(session, project)
+    found, skipped = report if report is not None else species.species_report(session, project)
     entries = {e["state_id"]: e for e in found}
     reactants = _picked(entries, skipped, session, project, reactant_state_ids, "reactant")
     products = _picked(entries, skipped, session, project, product_state_ids, "product")
@@ -275,38 +293,46 @@ def create_reaction(session: Session, settings: Settings, project: str, reactant
         multiplicity = allowed[0]
     elif multiplicity not in allowed:
         raise ReactionRefused(f"multiplicity {multiplicity} is not one of the allowed {allowed}")
+    return Checked(reactants, products, molecules, used[0], formula, charge, react_ms, prod_ms, allowed,
+                   multiplicity)
 
-    first = session.get(MoleculeState, reactants[0]["state_id"])
-    host = Molecule(smiles=">>".join(".".join(e["smiles"] for e in side) for side in (reactants, products)),
-                    project_name=project, priority=max(m.priority for m in molecules), kind="ts")
+
+def create_reaction(session: Session, settings: Settings, project: str, reactant_state_ids: Sequence[int],
+                    product_state_ids: Sequence[int], multiplicity: Optional[int] = None,
+                    mapped_smiles: Optional[str] = None, report: Optional[tuple] = None) -> TsReaction:
+    """A new reaction at stage ``mapping`` with its host molecule and state; :class:`ReactionRefused` otherwise."""
+    c = check_reaction(session, project, reactant_state_ids, product_state_ids, multiplicity, report)
+    first = session.get(MoleculeState, c.reactants[0]["state_id"])
+    host = Molecule(smiles=">>".join(".".join(e["smiles"] for e in side) for side in (c.reactants, c.products)),
+                    project_name=project, priority=max(m.priority for m in c.molecules), kind="ts")
     session.add(host)
     session.flush()
     # P4: GFN2-xTB from the start when g-xTB lacks an element.
-    neb_level = "gxtb" if species.gxtb_covers(formula) else "gfn2"
-    options = {"species_geometry_ids": {"reactants": [e["geometry_id"] for e in reactants],
-                                        "products": [e["geometry_id"] for e in products]},
+    neb_level = "gxtb" if species.gxtb_covers(c.formula) else "gfn2"
+    options = {"species_geometry_ids": {"reactants": [e["geometry_id"] for e in c.reactants],
+                                        "products": [e["geometry_id"] for e in c.products]},
                "neb_level": neb_level}
     if mapped_smiles:
         options["mapped_smiles"] = mapped_smiles
     reaction = TsReaction(
-        project_name=project, host_molecule_id=host.id, reactant_state_ids=json.dumps(reactant_state_ids),
-        product_state_ids=json.dumps(product_state_ids), charge=charge, multiplicity=multiplicity,
-        spin_sets_json=json.dumps({"reactants": _ms(react_ms), "products": _ms(prod_ms), "allowed": allowed}),
-        orca_version=used[0], neb_level=neb_level,
+        project_name=project, host_molecule_id=host.id, reactant_state_ids=json.dumps(list(reactant_state_ids)),
+        product_state_ids=json.dumps(list(product_state_ids)), charge=c.charge, multiplicity=c.multiplicity,
+        spin_sets_json=json.dumps({"reactants": _ms(c.react_ms), "products": _ms(c.prod_ms), "allowed": c.allowed}),
+        orca_version=c.orca_version, neb_level=neb_level,
         options_json=json.dumps(options),
     )
     session.add(reaction)
     session.flush()
     source = state_metadata(first)
     metadata = {key: source[key] for key in _COPIED_METADATA if key in source}
-    metadata.update(orca_version=used[0], ts_reaction_id=reaction.id)
+    metadata.update(orca_version=c.orca_version, ts_reaction_id=reaction.id)
     session.add(MoleculeState(
-        molecule_id=host.id, description="TS", multiplicity=multiplicity, charge=charge,
+        molecule_id=host.id, description="TS", multiplicity=c.multiplicity, charge=c.charge,
         metadata_json=json.dumps(metadata), confsearch_header_id=first.confsearch_header_id,
         optimization_header_id=first.optimization_header_id, singlepoint_header_id=first.singlepoint_header_id,
     ))
     session.flush()
-    logger.info("Reaction %d created in %s: %s (M=%d)", reaction.id, project, host.smiles, multiplicity)
+    logger.info("Reaction %d created in %s: %s (M=%d)", reaction.id, project, host.smiles, c.multiplicity)
     return reaction
 
 

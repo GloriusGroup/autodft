@@ -1,4 +1,4 @@
-"""Retrying and deleting transition-state reactions (the stage machine lives in engine/transition_states)."""
+"""Creating, retrying and deleting transition-state reactions (the stage machine lives in engine/transition_states)."""
 
 from __future__ import annotations
 
@@ -7,13 +7,19 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, col, select
 
+from autodft.api import project_jobs
 from autodft.api.admin_ops import (
     _delete_molecule_rows, _delete_task_rows, _descendants, _live_slurm_ids, _refuse_mid_sbatch, begin_write,
     in_flight_jobs,
 )
-from autodft.engine.transition_states import ReactionRefused, host_state, host_tasks, reaction_options
+from autodft.config import Settings
+from autodft.engine.transition_states import (
+    ReactionRefused, create_reaction, host_state, host_tasks, reaction_options,
+)
 from autodft.models import ComputationJob, MoleculeGeometry
+from autodft.models.molecule import project_is_archived
 from autodft.models.ts_reaction import STAGES, TsReaction
+from autodft.ts import species
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +30,41 @@ def _refuse_unscancellable(session: Session, task_ids: list) -> None:
         _refuse_mid_sbatch(session, task_ids)
     except ValueError as exc:
         raise ReactionRefused(str(exc), 409) from exc
+
+
+def refuse_write(session: Session, project: str) -> None:
+    """409 while *project* is wiped, has a background job or is archived (call under ``creation_lock``)."""
+    try:
+        project_jobs.refuse_while_busy(session, project)
+    except project_jobs.JobInProgress as exc:
+        raise ReactionRefused(str(exc), 409) from exc
+    if project_is_archived(session, project):
+        raise ReactionRefused(f"project {project} is archived", 409)
+
+
+def create_reactions(session: Session, settings: Settings, project: str, specs: list[dict]) -> list[int]:
+    """Create every reaction of *specs* or none (D20); commits and returns their ids.
+
+    A spec holds ``reactants``, ``products`` (state ids) and optionally ``multiplicity``, ``mapped_smiles``.
+    The first refusal rolls back all and raises, naming the reaction's 1-based position when there are several.
+    """
+    with project_jobs.creation_lock():
+        refuse_write(session, project)
+        report = species.species_report(session, project)  # read before the write lock
+        begin_write(session)
+        ids = []
+        for n, spec in enumerate(specs, 1):
+            try:
+                reaction = create_reaction(session, settings, project, spec["reactants"], spec["products"],
+                                           spec.get("multiplicity"), spec.get("mapped_smiles"), report=report)
+            except ReactionRefused as exc:
+                session.rollback()
+                if len(specs) > 1:
+                    raise ReactionRefused(f"reaction {n}: {exc.reason}; none was created", exc.status) from exc
+                raise
+            ids.append(reaction.id)
+        session.commit()
+    return ids
 
 
 def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:

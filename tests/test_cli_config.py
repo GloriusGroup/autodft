@@ -50,9 +50,11 @@ ARGS = {
     ("admin", "progress"): ["--project", PROJECT],
     ("submit", "submit"): ["--smiles", "CCO", "--project", PROJECT],
     ("submit", "submit-batch"): ["--file", "smiles.csv", "--project", PROJECT],
+    ("ts", "create"): ["--project", PROJECT, "--reactants", "1", "--products", "2"],
+    ("ts", "list"): ["--project", PROJECT],
 }
 # Read-only: these alone fall back to REPO_CONFIG.
-DEFAULTED = {command for command in ARGS if command[0] == "status"} | {("admin", "progress")}
+DEFAULTED = {command for command in ARGS if command[0] == "status"} | {("admin", "progress"), ("ts", "list")}
 REQUIRED = set(ARGS) - DEFAULTED
 
 
