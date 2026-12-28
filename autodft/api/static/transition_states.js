@@ -2,8 +2,9 @@
 
 // species: /ts/species; candidates: /ts/candidates of the picked reactants; open: {id: detail} of the open cards.
 // viewers: {element id: {viewer, label}} of the mode views; preview: the preview's viewer.
+// modeTokens: {card id: n}, the latest Mode click of each card; an older one drops its result.
 var tsState = { project: null, species: null, reactions: null, candidates: null, open: {}, unit: 'kcal',
-                viewers: {}, preview: null, deleting: null };
+                viewers: {}, preview: null, deleting: null, modeTokens: {} };
 
 var TS_OPEN_SHELL = 'Open-shell singlet side: barriers from restricted references are unreliable ' +
                     '(broken-symmetry UKS is out of scope).';
@@ -798,13 +799,15 @@ async function tsShowMode(id, n) {
         return;
     }
     var project = tsState.project;
+    var token = tsState.modeTokens[id] = (tsState.modeTokens[id] || 0) + 1;
     status.className = 'sa-card-note';
     status.textContent = 'Reading the imaginary mode of conformer ' + n + '…';
     try {
         var lib = load3Dmol();
         var found = await tsModeOf(id, c);
         var $3D = await lib;
-        if (tsState.project !== project || !tsState.open[id]) return;
+        if (tsState.modeTokens[id] !== token || currentRoute() !== 'projects.transition-states' ||
+            tsState.project !== project || !tsState.open[id]) return;
         status = document.getElementById('tsModeStatus' + id);
         var el = document.getElementById(vid);
         if (!status || !el) return;

@@ -2785,6 +2785,47 @@ def test_every_3d_viewer_is_stopped_and_released_when_it_goes():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_only_the_latest_mode_click_on_the_page_makes_a_viewer():
+    script = r"""
+        var created = 0, route = 'projects.transition-states', pending = [];
+        var els = {tsModeStatus1: {}, tsModeViewer1: {style: {}}};
+        var document = {getElementById: function (k) { return els[k]; }};
+        var tsState = {project: 'p', open: {1: true}, viewers: {}, modeTokens: {}};
+        function tsConformer() { return {xyz: 'x'}; }
+        function webglAvailable() { return true; }
+        function currentRoute() { return route; }
+        function load3Dmol() { return Promise.resolve({createViewer: function () {
+            created++;
+            return {stopAnimate: function () {}, removeAllModels: function () {}, addModelsAsFrames: function () {},
+                    setStyle: function () {}, zoomTo: function () {}, animate: function () {}, render: function () {}};
+        }}); }
+        function tsModeOf() { return new Promise(function (r) { pending.push(r); }); }
+        function tsAtoms() { return [1]; }
+        function tsImag(f) { return f; }
+        function tsModeFrames() { return ''; }
+        function errHtml(p, e) { throw e; }
+        """ + _functions("tsShowMode") + r"""
+        var found = {freq: -500, mode: [[0, 0, 1]]};
+        (async function () {
+            var a = tsShowMode(1, 0), b = tsShowMode(1, 1);
+            await null;
+            pending[1](found); await b;  // the second click answers first
+            pending[0](found); await a;
+            var afterRace = created, shown = els.tsModeStatus1.textContent;
+            var c = tsShowMode(1, 0);
+            await null;
+            route = 'projects.summary';  // left the page while reading: its viewers were released
+            tsState.viewers = {};
+            pending[2](found); await c;
+            process.stdout.write(JSON.stringify([afterRace, created, shown]));
+        })();
+    """
+    after_race, created, status = _node(script)
+    assert (after_race, created) == (1, 1)
+    assert status.startswith("Conformer 1 ")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_reload_restores_the_product_by_its_species_not_its_place():
     script = _functions("tsCandidateKeys") + r"""
         var c = {singles: [{products: [{state_id: 31}]}, {products: [{state_id: 33}]}],
