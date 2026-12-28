@@ -1,0 +1,19 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "tripped": false,
+  "owners": [
+   {
+    "owner": "nho",
+    "tripped": false,
+    "state": null,
+    "recent_failure_ratio": 0.0435,
+    "recent_failed": 1,
+    "recent_judged": 23
+   }
+  ],
+  "threshold": 0.9,
+  "window": 100
+ }
+}

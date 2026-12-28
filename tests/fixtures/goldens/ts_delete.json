@@ -1,0 +1,22 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "reaction_id": 2,
+  "deleted": true,
+  "rows": {
+   "molecules": 1,
+   "states": 1,
+   "tasks": 0,
+   "geometries": 2,
+   "jobs": 0,
+   "job_results": 0,
+   "ts_reactions": 1
+  },
+  "comp_data_removed": false,
+  "jobs_cancelled": 0,
+  "scancel_warning": null,
+  "bytes_freed": "<bytes_freed>",
+  "freed_human": "<freed_human>"
+ }
+}

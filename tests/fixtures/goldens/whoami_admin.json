@@ -1,0 +1,9 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "username": "admin",
+  "is_admin": true,
+  "projects": []
+ }
+}

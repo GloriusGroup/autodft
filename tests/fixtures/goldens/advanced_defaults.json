@@ -1,0 +1,80 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "advanced": {
+   "confsearch": {
+    "nprocs": 32,
+    "maxcore": 500
+   },
+   "optimization": {
+    "grid": "DEFGRID3",
+    "scf_convergence": "Tight",
+    "geom_convergence": "Normal",
+    "ri": "RIJCOSX",
+    "aux_basis": "def2/J",
+    "solvation": "CPCM",
+    "solvent": "MeCN",
+    "nprocs": 12,
+    "maxcore": 2000
+   },
+   "singlepoint": {
+    "grid": "DEFGRID3",
+    "scf_convergence": "Tight",
+    "ri": "RIJCOSX",
+    "aux_basis": "def2/J",
+    "solvation": "CPCM",
+    "solvent": "MeCN",
+    "nprocs": 8,
+    "maxcore": 1500
+   }
+  },
+  "choices": {
+   "grid": [
+    "DEFGRID1",
+    "DEFGRID2",
+    "DEFGRID3",
+    "omit"
+   ],
+   "scf_convergence": [
+    "Normal",
+    "Strong",
+    "Tight",
+    "VeryTight",
+    "Extreme",
+    "omit"
+   ],
+   "geom_convergence": [
+    "Loose",
+    "Normal",
+    "Tight",
+    "VeryTight",
+    "omit"
+   ],
+   "ri": [
+    "RIJCOSX",
+    "RI-J",
+    "RIJK",
+    "NoRI",
+    "omit"
+   ],
+   "aux_basis": [
+    "def2/J",
+    "def2/JK",
+    "AutoAux",
+    "omit"
+   ],
+   "solvation": [
+    "CPCM",
+    "SMD",
+    "omit"
+   ]
+  },
+  "imag_freq_tolerance": 0.0,
+  "orca_versions": [
+   "6.1",
+   "7.0"
+  ],
+  "orca_version": "7.0"
+ }
+}

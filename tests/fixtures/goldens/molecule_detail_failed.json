@@ -1,0 +1,52 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "id": 2,
+  "smiles": "CCC(C)=O",
+  "project_name": "nho/fail",
+  "created_at": "<datetime>",
+  "states": [
+   {
+    "id": 5,
+    "description": "S0",
+    "multiplicity": 1,
+    "charge": 0,
+    "tasks": [
+     {
+      "id": 5,
+      "task_type": "optimization",
+      "status": "failed",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 5,
+        "attempt": 1,
+        "slurm_jobid": 5,
+        "slurm_status": "COMPLETED",
+        "success": false,
+        "fail_reason": "['Imaginary Frequencies']"
+       },
+       {
+        "id": 6,
+        "attempt": 2,
+        "slurm_jobid": 6,
+        "slurm_status": "COMPLETED",
+        "success": false,
+        "fail_reason": "['Imaginary Frequencies']"
+       },
+       {
+        "id": 11,
+        "attempt": 3,
+        "slurm_jobid": 11,
+        "slurm_status": "COMPLETED",
+        "success": false,
+        "fail_reason": "['Imaginary Frequencies']"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

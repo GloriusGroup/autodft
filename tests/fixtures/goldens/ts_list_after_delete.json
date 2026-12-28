@@ -1,0 +1,50 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 1,
+   "reaction": "C#N>>[C-]#[NH+]",
+   "host_molecule_id": 5,
+   "kind": "1to1",
+   "reactant_state_ids": [
+    6
+   ],
+   "product_state_ids": [
+    7
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "orca_version": "7.0",
+   "neb_level": "gxtb",
+   "stage": "done",
+   "status": "successful",
+   "archived": false,
+   "flag": null,
+   "error": null,
+   "tasks": {
+    "total": 7,
+    "successful": 7,
+    "failed": 0,
+    "open": 0
+   },
+   "summary": {
+    "dG_fwd_kcal": -58113.82168292098,
+    "dE_fwd_kcal": -58044.626345,
+    "dG_rev_kcal": -58113.82168292098,
+    "dE_rev_kcal": -58044.626345,
+    "dG_r_kcal": 0.0,
+    "dE_r_kcal": 0.0,
+    "imaginary_cm": -1116.5,
+    "irc": "ok",
+    "conformers": 2,
+    "reported_conformer": 0,
+    "neb_barrier_kcal": null,
+    "no_barrier": null,
+    "warnings": []
+   },
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  }
+ ]
+}

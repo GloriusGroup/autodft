@@ -1,0 +1,161 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/p",
+  "temperature_k": 298.15,
+  "molecules": [
+   {
+    "id": 1,
+    "smiles": "CCC(C)=O",
+    "state_id": 1,
+    "archived": false,
+    "uvvis": {
+     "count": 1,
+     "pending": 0,
+     "failed": 0,
+     "unavailable": 0,
+     "unweighted": 0,
+     "excluded": 0,
+     "weighting": "G",
+     "peak": {
+      "wavelength_nm": 105.0,
+      "energy_ev": 11.809349,
+      "fosc": 0.386689955
+     },
+     "conformers": [
+      {
+       "conformer_index": 1,
+       "opt_task_id": 6,
+       "degeneracy": 21,
+       "weight": 1.0,
+       "transitions": [
+        {
+         "root": 1,
+         "energy_ev": 4.574158,
+         "wavelength_nm": 271.1,
+         "fosc": 2.4631e-05
+        },
+        {
+         "root": 2,
+         "energy_ev": 8.464768,
+         "wavelength_nm": 146.5,
+         "fosc": 0.001055853
+        },
+        {
+         "root": 3,
+         "energy_ev": 8.660103,
+         "wavelength_nm": 143.2,
+         "fosc": 0.004657202
+        },
+        {
+         "root": 4,
+         "energy_ev": 8.801553,
+         "wavelength_nm": 140.9,
+         "fosc": 0.032302237
+        },
+        {
+         "root": 5,
+         "energy_ev": 8.837798,
+         "wavelength_nm": 140.3,
+         "fosc": 0.126130402
+        },
+        {
+         "root": 6,
+         "energy_ev": 9.305238,
+         "wavelength_nm": 133.2,
+         "fosc": 0.149679632
+        },
+        {
+         "root": 7,
+         "energy_ev": 9.809054,
+         "wavelength_nm": 126.4,
+         "fosc": 1.3331e-05
+        },
+        {
+         "root": 8,
+         "energy_ev": 9.923164,
+         "wavelength_nm": 124.9,
+         "fosc": 0.040024707
+        },
+        {
+         "root": 9,
+         "energy_ev": 10.42977,
+         "wavelength_nm": 118.9,
+         "fosc": 0.000704023
+        },
+        {
+         "root": 10,
+         "energy_ev": 10.563408,
+         "wavelength_nm": 117.4,
+         "fosc": 0.072712479
+        },
+        {
+         "root": 11,
+         "energy_ev": 10.577118,
+         "wavelength_nm": 117.2,
+         "fosc": 0.013501532
+        },
+        {
+         "root": 12,
+         "energy_ev": 10.720007,
+         "wavelength_nm": 115.7,
+         "fosc": 4.5619e-05
+        },
+        {
+         "root": 13,
+         "energy_ev": 10.8403,
+         "wavelength_nm": 114.4,
+         "fosc": 0.051778733
+        },
+        {
+         "root": 14,
+         "energy_ev": 11.024266,
+         "wavelength_nm": 112.5,
+         "fosc": 0.138847188
+        },
+        {
+         "root": 15,
+         "energy_ev": 11.269351,
+         "wavelength_nm": 110.0,
+         "fosc": 0.037361458
+        },
+        {
+         "root": 16,
+         "energy_ev": 11.424458,
+         "wavelength_nm": 108.5,
+         "fosc": 0.026234214
+        },
+        {
+         "root": 17,
+         "energy_ev": 11.468731,
+         "wavelength_nm": 108.1,
+         "fosc": 0.214125982
+        },
+        {
+         "root": 18,
+         "energy_ev": 11.557228,
+         "wavelength_nm": 107.3,
+         "fosc": 0.000141115
+        },
+        {
+         "root": 19,
+         "energy_ev": 11.602533,
+         "wavelength_nm": 106.9,
+         "fosc": 0.000268353
+        },
+        {
+         "root": 20,
+         "energy_ev": 11.809349,
+         "wavelength_nm": 105.0,
+         "fosc": 0.386689955
+        }
+       ]
+      }
+     ],
+     "shortest_nm": 105.0
+    }
+   }
+  ]
+ }
+}

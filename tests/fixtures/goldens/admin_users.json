@@ -1,0 +1,32 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "username": "admin",
+   "display_name": "Administrator",
+   "role": "admin",
+   "active": true,
+   "api_key_prefix": "<api_key_prefix>",
+   "projects": [],
+   "molecules": 0,
+   "created_at": "<datetime>",
+   "last_seen_at": "<datetime>"
+  },
+  {
+   "username": "nho",
+   "display_name": "N. H.",
+   "role": "user",
+   "active": true,
+   "api_key_prefix": "<api_key_prefix>",
+   "projects": [
+    "fail",
+    "p",
+    "ts"
+   ],
+   "molecules": 4,
+   "created_at": "<datetime>",
+   "last_seen_at": "<datetime>"
+  }
+ ]
+}

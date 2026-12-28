@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "content_type": "text/plain; charset=utf-8",
+ "headers": {
+  "content-disposition": "attachment; filename=\"ts1_task25_input_MEP_trj.xyz\""
+ },
+ "body": "MEP\n"
+}

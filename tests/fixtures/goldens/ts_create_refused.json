@@ -1,0 +1,8 @@
+{
+ "status": 400,
+ "content_type": "application/json",
+ "body": {
+  "detail": "the products are the reactants",
+  "policy": "all-or-nothing: the first refused reaction creates none"
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "valid": true,
+   "canonical": "CCO",
+   "atoms": 9,
+   "heavy_atoms": 3,
+   "charge": 0,
+   "multiplicity": 1,
+   "radical_centers": 0,
+   "diradical": false,
+   "max_atomic_number": 8,
+   "single_atom": false,
+   "error": null,
+   "warning": null
+  },
+  {
+   "valid": true,
+   "canonical": "[Cl-].[Na+]",
+   "atoms": 2,
+   "heavy_atoms": 2,
+   "charge": 0,
+   "multiplicity": 1,
+   "radical_centers": 0,
+   "diradical": false,
+   "max_atomic_number": 17,
+   "single_atom": false,
+   "error": null,
+   "warning": null
+  },
+  {
+   "valid": false,
+   "canonical": null,
+   "atoms": null,
+   "heavy_atoms": null,
+   "charge": null,
+   "multiplicity": null,
+   "radical_centers": null,
+   "diradical": false,
+   "max_atomic_number": null,
+   "single_atom": false,
+   "error": "RDKit could not parse 'XYZ'.",
+   "warning": null
+  }
+ ]
+}

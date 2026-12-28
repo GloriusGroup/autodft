@@ -1,0 +1,42 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "headers": {
+  "x-total-count": "31"
+ },
+ "body": [
+  {
+   "id": 31,
+   "task_id": 33,
+   "attempt": 1,
+   "slurm_jobid": null,
+   "slurm_status": "COMPLETED",
+   "success": false,
+   "fail_reason": "['TS Mode Too Soft']",
+   "time_start": null,
+   "time_end": "<datetime>"
+  },
+  {
+   "id": 30,
+   "task_id": 26,
+   "attempt": 1,
+   "slurm_jobid": null,
+   "slurm_status": "COMPLETED",
+   "success": false,
+   "fail_reason": "['NEB Convergence']",
+   "time_start": null,
+   "time_end": "<datetime>"
+  },
+  {
+   "id": 29,
+   "task_id": 32,
+   "attempt": 1,
+   "slurm_jobid": null,
+   "slurm_status": "COMPLETED",
+   "success": true,
+   "fail_reason": null,
+   "time_start": null,
+   "time_end": "<datetime>"
+  }
+ ]
+}

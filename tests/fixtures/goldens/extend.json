@@ -1,0 +1,15 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/p",
+  "queued": [
+   {
+    "id": 5,
+    "smiles": "CCC(C)=O"
+   }
+  ],
+  "rejected": [],
+  "skipped": []
+ }
+}

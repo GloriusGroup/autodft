@@ -1,0 +1,76 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "kind": "1to1",
+  "formula": "CHN",
+  "charge": 0,
+  "multiplicity": 1,
+  "allowed": [
+   1
+  ],
+  "orca_version": "7.0",
+  "neb_level": "gxtb",
+  "reactants": [
+   {
+    "state_id": 6,
+    "molecule_id": 3,
+    "smiles": "C#N",
+    "description": "S0",
+    "charge": 0,
+    "multiplicity": 1,
+    "formula": "CHN"
+   }
+  ],
+  "products": [
+   {
+    "state_id": 7,
+    "molecule_id": 4,
+    "smiles": "[C-]#[NH+]",
+    "description": "S0",
+    "charge": 0,
+    "multiplicity": 1,
+    "formula": "CHN"
+   }
+  ],
+  "symbols": [
+   "C",
+   "N",
+   "H"
+  ],
+  "mapping": [
+   2,
+   1,
+   0
+  ],
+  "formed": [
+   {
+    "atoms": [
+     1,
+     2
+    ],
+    "label": "N2-H3"
+   }
+  ],
+  "broken": [
+   {
+    "atoms": [
+     0,
+     2
+    ],
+    "label": "C1-H3"
+   }
+  ],
+  "n_matches": 1,
+  "n_rearrangements": 1,
+  "truncated": false,
+  "endpoints": {
+   "reactant": "3\nreactant\nC -0.031649 0.001065 0.000000\nN 1.127695 -0.037938 0.000000\nH -1.096047 0.036873 0.000000\n",
+   "product": "3\nproduct in reactant order, aligned\nC 1.118986 -0.037640 0.000000\nN -0.050353 0.001692 -0.000000\nH -1.068634 0.035948 -0.000000\n",
+   "start": null,
+   "constraints": [],
+   "pc_constraints": []
+  },
+  "warnings": []
+ }
+}

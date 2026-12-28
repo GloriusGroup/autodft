@@ -1,0 +1,7 @@
+{
+ "status": 400,
+ "content_type": "application/json",
+ "body": {
+  "detail": "smiles_list is empty; nothing to queue."
+ }
+}

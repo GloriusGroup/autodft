@@ -1,0 +1,35 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "reset": true,
+  "rows": {
+   "ts_reactions": 1,
+   "molecules": 4,
+   "states": 7,
+   "tasks": 30,
+   "geometries": 37,
+   "jobs": 26,
+   "entrypoints": 3,
+   "job_results": 20
+  },
+  "headers_dropped": 0,
+  "files_deleted": true,
+  "jobs_cancelled": 0,
+  "scancel_warning": null,
+  "bytes_freed": "<bytes_freed>",
+  "freed_human": "<freed_human>",
+  "file_removal": {
+   "background": true,
+   "state": "<state>",
+   "label": "database reset",
+   "dirs_total": 2,
+   "dirs_removed": "<dirs_removed>",
+   "dirs_pending": "<dirs_pending>",
+   "bytes_freed": "<bytes_freed>",
+   "freed_human": "<freed_human>",
+   "orphaned_dirs": [],
+   "message": "<message>"
+  }
+ }
+}

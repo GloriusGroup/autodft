@@ -1,0 +1,36 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "eve/fail",
+  "wiped": true,
+  "rows": {
+   "molecules": 0,
+   "states": 0,
+   "tasks": 0,
+   "geometries": 0,
+   "jobs": 0,
+   "job_results": 0,
+   "queued_entrypoints": 2
+  },
+  "comp_data_dirs_removed": 0,
+  "export_removed": false,
+  "jobs_cancelled": 0,
+  "scancel_warning": null,
+  "orphaned_dirs": [],
+  "bytes_freed": "<bytes_freed>",
+  "freed_human": "<freed_human>",
+  "file_removal": {
+   "background": false,
+   "state": "finished",
+   "label": "wipe of project 'eve/fail'",
+   "dirs_total": 0,
+   "dirs_removed": 0,
+   "dirs_pending": 0,
+   "bytes_freed": "<bytes_freed>",
+   "freed_human": "<freed_human>",
+   "orphaned_dirs": [],
+   "message": "Freed 0 B."
+  }
+ }
+}

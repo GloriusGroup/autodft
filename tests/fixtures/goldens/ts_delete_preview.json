@@ -1,0 +1,26 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "reaction_id": 1,
+  "molecule_id": 5,
+  "smiles": "C#N>>[C-]#[NH+]",
+  "project": "nho/ts",
+  "rows": {
+   "states": 1,
+   "tasks": 7,
+   "geometries": 7,
+   "jobs": 7,
+   "job_results": 5,
+   "ts_reactions": 1
+  },
+  "files": {
+   "comp_data_dir": "<tmp>/comp_data/mol_5",
+   "exists": false,
+   "bytes": "<bytes>",
+   "human": "<human>",
+   "measured_completely": true
+  },
+  "confirmation_required": "C#N>>[C-]#[NH+]"
+ }
+}

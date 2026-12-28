@@ -1,0 +1,16 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "username": "eve",
+  "display_name": "Eve",
+  "role": "user",
+  "active": true,
+  "api_key_prefix": "<api_key_prefix>",
+  "projects": [],
+  "molecules": 0,
+  "created_at": "<datetime>",
+  "last_seen_at": null,
+  "api_key": "<api_key>"
+ }
+}

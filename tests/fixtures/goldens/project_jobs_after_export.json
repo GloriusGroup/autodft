@@ -1,0 +1,29 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/p",
+  "active": null,
+  "jobs": [
+   {
+    "id": 1,
+    "qualified_name": "nho/p",
+    "owner_id": 2,
+    "kind": "export_csv",
+    "status": "successful",
+    "params": {
+     "all_conformers": false
+    },
+    "result": {
+     "format": "csv",
+     "path": "<tmp>/export_data/nho/p/p.csv",
+     "downloadable": true
+    },
+    "error": null,
+    "created_at": "<datetime>",
+    "started_at": "<datetime>",
+    "finished_at": "<datetime>"
+   }
+  ]
+ }
+}

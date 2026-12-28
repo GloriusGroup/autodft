@@ -1,0 +1,7 @@
+{
+ "status": 400,
+ "content_type": "application/json",
+ "body": {
+  "detail": "Confirmation mismatch. Type exactly '[C-]#[NH+]>>C#N' to proceed (received 'nope'). Nothing was deleted."
+ }
+}
