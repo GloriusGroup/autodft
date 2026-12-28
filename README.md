@@ -62,7 +62,7 @@ versions (the controller's frozen list is below). Fastest path is `uv`:
 ```bash
 # from the project root
 uv venv .venv
-uv pip install -e ".[dev]"   # dev extras bring pytest + httpx
+uv pip install -e ".[dev]"   # dev extras bring webapp, pytest + httpx
 source .venv/bin/activate
 ```
 
@@ -76,9 +76,15 @@ Without `uv`:
 ```bash
 python3 -m venv .venv         # Python 3.10 or newer
 source .venv/bin/activate
-pip install -e .             # uses pyproject.toml
+pip install -e ".[webapp]"   # uses pyproject.toml
 # optional: pip install -e ".[dev]" for pytest etc.
 ```
+
+The `webapp` extra (FastAPI, Starlette, uvicorn, python-multipart) serves
+the dashboard and REST API. The library (`autodft.service`, the engine, the
+parsers, the analyses) and every CLI command import without it; `autodft run`
+refuses to start without it while `[api] enabled = true`, so a controller
+without the dashboard sets `enabled = false`.
 
 **Required on the controller** (declared in `pyproject.toml`):
 

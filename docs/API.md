@@ -1,7 +1,9 @@
 # AutoDFT REST API
 
 The FastAPI controller exposes a JSON API on the same port as the
-dashboard (`api.port`, default `8085`). All endpoints return JSON
+dashboard (`api.port`, default `8085`), served by `autodft run` while
+`[api] enabled = true`; it needs the `webapp` extra
+(`pip install -e ".[webapp]"`, README "Install"). All endpoints return JSON
 unless noted. Errors come back as HTTP 4xx/5xx with a JSON body
 `{"detail": "...", ...}`. A refusal (4xx, and 503 while a resource is
 busy; not FastAPI's 422 for a malformed body) also carries a
