@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The dashboard and REST API, served by `autodft run` while [api] enabled = true.
+# The dashboard and REST API, served by `autodft admin run` while [api] enabled = true.
 webapp = [
     "fastapi>=0.115",
     # FileResponse honours Range from 0.39: the dashboard's download probe asks for one byte.

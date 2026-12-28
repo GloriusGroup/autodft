@@ -224,7 +224,7 @@ function tsRenderForm(keep) {
     document.getElementById('tsNewNote').innerHTML =
         'Only species of one method family (headers, Advanced settings, ORCA version) can react; products are ' +
         'listed only when atoms, charge and spin match. One reaction per start; lists go through the API or ' +
-        '<code>autodft ts create</code>.' + skipped;
+        '<code>autodft submit --reactions</code>.' + skipped;
     tsFillReactants();
     if (keep.r1) document.getElementById('tsReactant1').value = keep.r1;
     if (keep.r2) document.getElementById('tsReactant2').value = keep.r2;

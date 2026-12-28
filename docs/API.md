@@ -1,7 +1,7 @@
 # AutoDFT REST API
 
 The FastAPI controller exposes a JSON API on the same port as the
-dashboard (`api.port`, default `8085`), served by `autodft run` while
+dashboard (`api.port`, default `8085`), served by `autodft admin run` while
 `[api] enabled = true`; it needs the `webapp` extra
 (`pip install -e ".[webapp]"`, README "Install"). All endpoints return JSON
 unless noted. Errors come back as HTTP 4xx/5xx with a JSON body
@@ -308,7 +308,7 @@ project a wipe has just emptied.
 
 `request_S1` is **not** exposed: the S1 state exists only as part of ESD (`request_esd`).
 
-CLI (`autodft submit submit` / `submit-batch`; the README has every flag):
+CLI (`autodft submit`, with `--smiles` or `--file`; the README has every flag):
 `--uvvis`, `--uvvis-nroots`, `--uvvis-tda`; `--ir`; `--nmr`, `--nmr-nuclei`,
 `--nmr-reference`, `--nmr-method`, `--nmr-dh-nprocs`, `--nmr-dh-maxcore`;
 `--esd`, `--esd-ic`, `--esd-ht`, `--esd-ht-scope`, `--esd-ht-method`,
@@ -492,8 +492,8 @@ dashboard's Running and Pending. `limit` defaults to 50, at most 500.
 The body is the newest `limit` matching jobs; the `X-Total-Count`
 header says how many match in all.
 
-The CLI reads the same tables: `autodft status tasks --status --type`,
-`autodft status jobs --status --task-id`, and the global `autodft -v` /
+The CLI reads the same tables: `autodft search tasks --status --type`,
+`autodft search jobs --status --task-id`, and the global `autodft -v` /
 `--verbose` for debug logging.
 
 ---
@@ -996,8 +996,8 @@ the filename stem:
 * `files` → the export tree, the dashboard's "Export Project" (below);
   `all_conformers` writes every valid conformer's folder instead of only
   the reported one per state, `keep_gbw` adds singlepoint `.gbw` files
-  (CLI: `autodft admin export-files --project owner/project --config <config>
-  [--output-dir <root>] [--all-conformers] [--keep-gbw]`, the tree going to
+  (CLI: `autodft export --format files --project owner/project --config <config>
+  [--output <root>] [--all-conformers] [--keep-gbw]`, the tree going to
   `<root>/<owner>/<project>/`, by default under `<export_data>`)
 * `xlsx`  → `<project>_state_analysis.xlsx`
 * `photophysics` → `<project>_photophysics.json` (the full UV/Vis, IR,

@@ -3,10 +3,10 @@
 #
 # Start the controller with:
 #   autodft admin init-db --config config/reaction.toml
-#   autodft run          --config config/reaction.toml
+#   autodft admin run     --config config/reaction.toml
 #
 # Submit work with:
-#   autodft submit       --config config/reaction.toml ...
+#   autodft submit        --config config/reaction.toml ...
 #
 # Keys not set here take config/default.toml, which lists every key with its
 # default; README.md "Configure" has the reference table.
