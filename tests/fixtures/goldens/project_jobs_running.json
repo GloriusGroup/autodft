@@ -1,0 +1,35 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/dens",
+  "active": {
+   "id": 1,
+   "qualified_name": "nho/dens",
+   "owner_id": null,
+   "kind": "export_csv",
+   "status": "running",
+   "params": {},
+   "result": null,
+   "error": null,
+   "created_at": "<datetime>",
+   "started_at": null,
+   "finished_at": null
+  },
+  "jobs": [
+   {
+    "id": 1,
+    "qualified_name": "nho/dens",
+    "owner_id": null,
+    "kind": "export_csv",
+    "status": "running",
+    "params": {},
+    "result": null,
+    "error": null,
+    "created_at": "<datetime>",
+    "started_at": null,
+    "finished_at": null
+   }
+  ]
+ }
+}

@@ -3,6 +3,15 @@
  "content_type": "application/json",
  "body": [
   {
+   "name": "nho/dens",
+   "molecules": 1,
+   "tasks_total": 2,
+   "tasks_failed": 0,
+   "tasks_successful": 2,
+   "archived": false,
+   "protected": false
+  },
+  {
    "name": "nho/fail",
    "molecules": 1,
    "tasks_total": 1,

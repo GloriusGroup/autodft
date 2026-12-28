@@ -20,11 +20,12 @@
    "active": true,
    "api_key_prefix": "<api_key_prefix>",
    "projects": [
+    "dens",
     "fail",
     "p",
     "ts"
    ],
-   "molecules": 4,
+   "molecules": 5,
    "created_at": "<datetime>",
    "last_seen_at": "<datetime>"
   }

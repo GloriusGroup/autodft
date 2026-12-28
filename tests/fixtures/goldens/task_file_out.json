@@ -5,8 +5,8 @@
   "content-disposition": "attachment; filename=\"mol1_S0_conf1_sp.out\""
  },
  "body": {
-  "sha256": "ed70eacc2f027f5b7de6b7a1080554885f5eb2ffe2dd5cc1647fe549a840cc35",
-  "length": 78069,
+  "sha256": "b350590795e442bf7dc94ec2a89da805fbfd831bc6b5f010536501d6c452fc90",
+  "length": 78068,
   "head": "\n[fixture: 52 lines trimmed]\n                         Program Version 7.0.0  -  RELEASE   -\n[fixture: 92 lines trimmed]\n  Tobias Risthaus               : pre 6.0 range-separated hybrid DFT and stability analysis\n[fixture: 30 lines trimmed]\n   Shared memory     :  Shared parallel matrices\n[fixture: 16 lines trimmed]\n***************************************\nThe coordinates will be read from file: inp"
  }
 }

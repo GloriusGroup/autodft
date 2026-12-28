@@ -3,6 +3,24 @@
  "content_type": "application/json",
  "body": [
   {
+   "id": 35,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 10,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 34,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 10,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
    "id": 33,
    "task_type": "ts_neb",
    "status": "failed",

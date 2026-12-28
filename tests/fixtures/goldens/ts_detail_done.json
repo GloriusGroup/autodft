@@ -28,9 +28,9 @@
    "open": 0
   },
   "summary": {
-   "dG_fwd_kcal": -58113.82168292098,
+   "dG_fwd_kcal": -58113.821682921,
    "dE_fwd_kcal": -58044.626345,
-   "dG_rev_kcal": -58113.82168292098,
+   "dG_rev_kcal": -58113.821682921,
    "dE_rev_kcal": -58044.626345,
    "dG_r_kcal": 0.0,
    "dE_r_kcal": 0.0,
@@ -136,7 +136,7 @@
      "stage": "ts_opt",
      "status": "successful",
      "geometry_id": 37,
-     "e_opt": -93.225730442692,
+     "e_opt": -93.2257304427,
      "free_energy_correction": -0.01026979,
      "sp_task_id": 31,
      "sp_status": "successful",
@@ -146,7 +146,7 @@
      "imaginary": [
       -1116.5
      ],
-     "ts_character": 0.9993349918850252,
+     "ts_character": 0.9993349919,
      "active_bonds": [
       {
        "atoms": [
@@ -176,7 +176,7 @@
       [
        -0.0182,
        0.0728,
-       -0.0
+       0.0
       ],
       [
        0.9662,
@@ -337,19 +337,19 @@
     "forward": {
      "dE_eh": -92.5,
      "dE_kcal": -58044.626345,
-     "dG_raw_eh": -92.61026978999999,
-     "dG_raw_kcal": -58113.82168292098,
-     "dG_eh": -92.61026978999999,
-     "dG_kcal": -58113.82168292098,
+     "dG_raw_eh": -92.61026979,
+     "dG_raw_kcal": -58113.821682921,
+     "dG_eh": -92.61026979,
+     "dG_kcal": -58113.821682921,
      "correction_kcal": 0.0
     },
     "reverse": {
      "dE_eh": -92.5,
      "dE_kcal": -58044.626345,
-     "dG_raw_eh": -92.61026978999999,
-     "dG_raw_kcal": -58113.82168292098,
-     "dG_eh": -92.61026978999999,
-     "dG_kcal": -58113.82168292098,
+     "dG_raw_eh": -92.61026979,
+     "dG_raw_kcal": -58113.821682921,
+     "dG_eh": -92.61026979,
+     "dG_kcal": -58113.821682921,
      "correction_kcal": 0.0
     },
     "reaction": {

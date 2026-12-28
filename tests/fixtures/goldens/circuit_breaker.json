@@ -8,9 +8,9 @@
     "owner": "nho",
     "tripped": false,
     "state": null,
-    "recent_failure_ratio": 0.0435,
+    "recent_failure_ratio": 0.04,
     "recent_failed": 1,
-    "recent_judged": 23
+    "recent_judged": 25
    }
   ],
   "threshold": 0.9,

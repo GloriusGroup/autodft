@@ -2,12 +2,18 @@
 
 No SLURM and no ORCA: ``submit`` runs the rendered submit.cmd to the end under bash, with the
 configured ORCA binary pointing at a script that copies one ``tests/fixtures/orca7`` case
-into the working directory and prints its output.out.
+into the working directory and prints its output.out, its energies shifted per state and task type.
+
+Limits: every job has finished before the tick that submitted it ends, so PENDING/RUNNING polling,
+batched status queries, throttling and adoption are never exercised (the stub-scheduler tests in
+test_engine.py and test_sbatch_idempotence.py cover those); the fake never checks the input's charge,
+multiplicity or method against the fixture's; and callers stub the RDKit embedding.
 """
 
 from __future__ import annotations
 
-import os
+import shlex
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
@@ -48,12 +54,26 @@ H -2.107159 -1.023982 -0.410908
 """
 
 _FAKE_ORCA = """#!/bin/bash
-# Fake ORCA: the fixture's files but the inputs, and its output.out on stdout.
+# Fake ORCA: the fixture's files but the inputs, a stub of each %plots cube, and its output.out
+# on stdout with every FINAL SINGLE POINT ENERGY shifted by $FAKE_ORCA_SHIFT.
 for f in "$FAKE_ORCA_FIXTURE"/*; do
     case "$(basename "$f")" in input.inp|input.xyz|output.out) ;; *) cp "$f" . ;; esac
 done
-cat "$FAKE_ORCA_FIXTURE"/output.out
+grep -o '"[^"]*\\.cube"' input.inp | tr -d '"' | while read -r cube; do echo "fake cube" > "$cube"; done
+awk -v d="$FAKE_ORCA_SHIFT" 'd != 0 && /FINAL SINGLE POINT ENERGY/ {
+    printf "FINAL SINGLE POINT ENERGY %21.12f\\n", $NF + d; next} {print}' "$FAKE_ORCA_FIXTURE"/output.out
 """
+
+
+_STATES = ("S0", "T1", "ox", "red")
+
+
+def energy_shift(state: str, task_type: str) -> float:
+    """A job's energy shift (Eh), so no two states or task types read alike: 0.1 per state, 0.001 per type."""
+    states = _STATES.index(state) if state in _STATES else len(_STATES)
+    types = list(DEFAULT_FIXTURES).index(task_type) if task_type in DEFAULT_FIXTURES else len(DEFAULT_FIXTURES)
+    return round(0.1 * states + 0.001 * types, 6)
+
 
 Fixture = Union[str, Path]
 
@@ -102,14 +122,16 @@ class FakeCluster(LocalScheduler):
         task_type = job_dir.parent.name.split("_", 1)[1]
         state = job_dir.parent.parent.parent.name.split("_", 2)[2]
         fixture = self._pick(task_type, state)
-        # The script's child inherits the environment, which tells the fake orca what to play.
-        os.environ["FAKE_ORCA_FIXTURE"] = str(fixture)
-        try:
-            result = super().submit(script_path)
-        finally:
-            del os.environ["FAKE_ORCA_FIXTURE"]
+        # A wrapper outside the job folder hands the fake orca its fixture and shift.
+        wrapper = self.root / "fake_jobs" / f"{len(self.submitted) + 1}.sh"
+        wrapper.parent.mkdir(exist_ok=True)
+        wrapper.write_text(f"export FAKE_ORCA_FIXTURE={shlex.quote(str(fixture))}\n"
+                           f"export FAKE_ORCA_SHIFT={energy_shift(state, task_type)}\n"
+                           f"cd {shlex.quote(str(job_dir))} && exec bash submit.cmd\n")
+        result = super().submit(wrapper)
         if result.success:
-            self._processes[result.job_id].wait()
+            while self.get_status(result.job_id) == "RUNNING":
+                time.sleep(0.005)
             self.submitted.append((result.job_id, task_type, state, fixture.name))
         return result
 

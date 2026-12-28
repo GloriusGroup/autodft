@@ -2,15 +2,15 @@
  "status": 200,
  "content_type": "application/json",
  "body": {
-  "molecules": 4,
+  "molecules": 5,
   "tasks": {
    "created": 0,
    "pending": 0,
-   "successful": 30,
+   "successful": 32,
    "failed": 3
   },
   "jobs": {
-   "COMPLETED": 31
+   "COMPLETED": 33
   },
   "job_groups": {
    "running": 0,

@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "content_type": "text/plain; charset=utf-8",
+ "headers": {
+  "content-disposition": "attachment; filename=\"35_eldens.cube\""
+ },
+ "body": "fake cube\n"
+}

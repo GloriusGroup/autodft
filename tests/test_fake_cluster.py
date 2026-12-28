@@ -138,7 +138,7 @@ def test_an_scf_failure_is_retried_with_scf_recovery(run):
     assert "# autodft: SCF recovery" not in _input(first)
 
 
-@pytest.mark.xfail(strict=True, reason="Phase 3: computation_jobs.retry_actions")
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="Phase 3: computation_jobs.retry_actions")
 def test_an_scf_recovery_is_recorded_on_the_retry(run):
     first, second = _scf_recovery(run)
     assert not first.retry_actions
@@ -168,7 +168,7 @@ def test_an_imaginary_mode_tightens_then_perturbs(run):
     assert [t["type"] for t in _tasks()] == ["optimization"]
 
 
-@pytest.mark.xfail(strict=True, reason="Phase 3: computation_jobs.retry_actions")
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="Phase 3: computation_jobs.retry_actions")
 def test_tightening_and_the_perturbation_are_recorded(run):
     first, second, third = _imaginary_mode(run)["jobs"]
     assert [a["strategy"] for a in json.loads(second.retry_actions)] == ["TightenConvergence"]
@@ -195,6 +195,7 @@ def test_an_unchanged_rerun_stops_the_task(run):
 
 
 def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
+    """Through today's admin reset-task --force; Phase 4 moves this to service.rerun."""
     from autodft.cli import admin as cli_admin
 
     worker, cluster, settings = run
@@ -219,7 +220,8 @@ def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
     assert sorted(t["jobs"][0].slurm_jobid for t in after) == list(range(len(before) + 1, 2 * len(before) + 1))
 
 
-@pytest.mark.xfail(strict=True, reason="Phase 4: service.submit(dry_run=True)")
+@pytest.mark.xfail(strict=True, raises=ImportError,
+                   reason="Phase 4: service.submit(dry_run=True); check Identity and Submission then")
 def test_a_dry_run_submission_writes_nothing(run, tmp_path):
     from autodft import service
     from autodft.api.identity import Identity

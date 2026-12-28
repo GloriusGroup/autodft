@@ -2,7 +2,9 @@
 
 The seed is real work: butanone through the whole pipeline on a FakeCluster, a project whose
 optimisation fails, a failed and a queued entrypoint, and transition-state reactions walked
-through their stages. Timestamps, temporary paths and API keys are normalised; nothing else is.
+through their stages, and a densities project. The reads and test_writes each get their own seed.
+Timestamps, temporary paths and API keys are normalised, floats rounded to 1e-10, and per golden
+(``_MASKS``) disk sizes, durations and background-thread progress are hidden; nothing else is.
 
 Regenerate after a reviewed change: ``REGEN_GOLDENS=1 pytest tests/test_rest_goldens.py``.
 """
@@ -26,13 +28,28 @@ REGEN = os.environ.get("REGEN_GOLDENS") == "1"
 
 _ISO = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)?")
 _SECRET_KEYS = {"api_key", "api_key_prefix"}
-# Disk sizes (some files hold the temporary path) and wall-clock durations.
-_SIZE_KEYS = {"bytes", "bytes_freed", "freed_human", "comp_data_bytes", "comp_data_human", "export_bytes",
-              "export_human", "total_bytes", "total_human", "human", "elapsed_seconds"}
-# Keys a background thread may or may not have reached when the request answers.
-_VOLATILE = {"disk_usage_start": {"state", "dirs_total", "dirs_done", "files", "measured_at"},
-             "reset_database": {"state", "dirs_removed", "dirs_pending", "message"}}
+# Per golden, the body paths masked: disk sizes (some files hold the temporary path), durations,
+# and what a background thread may or may not have reached when the request answers.
+_USAGE = {f"usage.{k}" for k in ("comp_data_bytes", "comp_data_human", "export_bytes", "export_human",
+                                 "total_bytes", "total_human", "elapsed_seconds")}
+_FREED = {"bytes_freed", "freed_human"}
+_MASKS = {
+    "disk_usage": _USAGE,
+    "disk_usage_start": _USAGE | {f"usage.{k}" for k in ("state", "dirs_total", "dirs_done", "files", "measured_at")},
+    "molecule_wipe_preview": {"files.bytes", "files.human"},
+    "ts_delete_preview": {"files.bytes", "files.human"},
+    "project_wipe_preview": {f"files.{k}" for k in ("comp_data_bytes", "comp_data_human", "export_bytes",
+                                                    "export_human", "total_bytes", "total_human")},
+    "molecule_wipe": _FREED,
+    "ts_delete": _FREED,
+    "project_wipe": _FREED | {f"file_removal.{k}" for k in _FREED},
+    "reset_database": _FREED | {f"file_removal.{k}" for k in (*_FREED, "state", "dirs_removed", "dirs_pending",
+                                                              "message")},
+}
+# Routes whose every golden is a refusal: none today.
+ERROR_ONLY: set = set()
 _TEXT_INLINE = 4000
+LEAN = {"skip_confsearch": True, "request_singlepoint_vertical_excitations": False, "imag_freq_tolerance": -50}
 
 # (name, caller, method, route, values for the route's fields beyond the seeded ids, query, json body)
 READS = [
@@ -61,6 +78,10 @@ READS = [
     ("molecules_detail", "nho", "GET", "/api/projects/{name}/molecules-detail", {}, None, None),
     ("sp_energies", "nho", "GET", "/api/projects/{name}/sp-energies", {}, None, None),
     ("sp_densities", "nho", "GET", "/api/projects/{name}/sp-densities", {}, None, None),
+    ("sp_densities_requested", "nho", "GET", "/api/projects/{name}/sp-densities", {"name": "nho:dens"}, None,
+     None),
+    ("density_eldens", "nho", "POST", "/api/projects/{name}/densities/{task_id}/{kind}",
+     {"name": "nho:dens", "task_id": "dens_singlepoint", "kind": "eldens"}, None, None),
     ("density_not_requested", "nho", "POST", "/api/projects/{name}/densities/{task_id}/{kind}",
      {"task_id": "s0_singlepoint", "kind": "eldens"}, None, None),
     ("state_analysis", "nho", "GET", "/api/projects/{name}/state-analysis", {}, None, None),
@@ -189,8 +210,8 @@ def _seed_ts(client, keys, settings, root, record) -> dict:
     return {"reaction_id": done, "failed_reaction": failed, **ids}
 
 
-@pytest.fixture(scope="module")
-def seeded(tmp_path_factory):
+def _seed(tmp_path_factory):
+    """The seeded app: yields its client, keys, ids, root and the seeding requests' snapshots."""
     from fastapi.testclient import TestClient
 
     from autodft import accounts
@@ -198,7 +219,8 @@ def seeded(tmp_path_factory):
     from autodft.api import admin_ops
     from autodft.api.app import create_app
     from autodft.api.routes import admin as admin_routes
-    from autodft.db import get_session
+    from autodft.config import set_active_settings
+    from autodft.db import get_engine, get_session, reset_engine
     from autodft.engine import entrypoint_processor
     from autodft.extraction import extractor
     from autodft.extraction.extractor import ConformerResult
@@ -237,7 +259,7 @@ def seeded(tmp_path_factory):
                 keys = {"admin": {"X-AutoDFT-API-Key": accounts.rotate_api_key(
                     session, accounts.get_user_by_username(session, "admin"))}}
                 nho, key = accounts.create_user(session, "nho", display_name="N. H.")
-                for project in ("p", "ts"):
+                for project in ("p", "ts", "dens"):
                     accounts.get_or_create_project(session, nho, project)
                 keys["nho"] = {"X-AutoDFT-API-Key": key}
                 session.commit()
@@ -253,6 +275,10 @@ def seeded(tmp_path_factory):
                     "project": "fail", "smiles": "C1CC1", "skip_confsearch": True}))
                 run_until_idle(worker)
                 ids = _seed_ts(client, keys, settings, root, record)
+                # Last, so the ids above stay as they were before it was added.
+                record("submit_densities", client.post("/api/submit-batch", headers=keys["nho"], json={
+                    **LEAN, "project": "dens", "smiles_list": ["CCC(C)=O"], "request_densities": True}))
+                run_until_idle(worker)
                 with get_session() as session:
                     [mol] = session.exec(select(Molecule).where(Molecule.project_name == "nho/p")).all()
                     [failing] = session.exec(select(Molecule).where(Molecule.project_name == "nho/fail")).all()
@@ -260,25 +286,66 @@ def seeded(tmp_path_factory):
                                                                   MoleculeState.description == "S0")).one()
                     s0_tasks = {t.task_type.value: t.id for t in session.exec(
                         select(ComputationTask).where(ComputationTask.state_id == s0.id)).all()}
+                    [dens] = session.exec(select(ComputationTask).join(MoleculeState).join(Molecule).where(
+                        Molecule.project_name == "nho/dens", ComputationTask.task_type == TaskType.singlepoint)).all()
                 ids.update(name="nho:p", molecule_id=mol.id, fail_molecule=failing.id,
-                           s0_singlepoint=s0_tasks["singlepoint"], s0_optimization=s0_tasks["optimization"])
-                yield SimpleNamespace(client=client, keys=keys, ids=ids, root=root, recorded=recorded)
+                           s0_singlepoint=s0_tasks["singlepoint"], s0_optimization=s0_tasks["optimization"],
+                           dens_singlepoint=dens.id)
+
+                def activate():
+                    # Another seed may have taken the engine and the active settings since.
+                    reset_engine()
+                    get_engine(settings)
+                    set_active_settings(settings)
+
+                yield SimpleNamespace(client=client, keys=keys, ids=ids, root=root, recorded=recorded,
+                                      activate=activate)
     finally:
         mp.undo()
+
+
+@pytest.fixture(scope="module")
+def _reads_seed(tmp_path_factory):
+    yield from _seed(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def _writes_seed(tmp_path_factory):
+    yield from _seed(tmp_path_factory)
+
+
+@pytest.fixture()
+def seeded(_reads_seed):
+    """The seed the reads share; test_writes has its own, so no test depends on another's order."""
+    _reads_seed.activate()
+    return _reads_seed
+
+
+@pytest.fixture()
+def seeded_writes(_writes_seed):
+    _writes_seed.activate()
+    return _writes_seed
 
 
 # -- snapshot and comparison -------------------------------------------------------
 
 
-def _normalise(value, root: Path, masked: frozenset = frozenset()):
+def _normalise(value, root: Path, masked: frozenset = frozenset(), path: str = ""):
+    """*value* with paths, timestamps, secrets and the *masked* body paths replaced; floats rounded."""
     if isinstance(value, dict):
-        return {k: (f"<{k}>" if k in masked or (k in _SECRET_KEYS or k in _SIZE_KEYS) and v is not None
-                    else _normalise(v, root, masked))
-                for k, v in value.items()}
+        out = {}
+        for k, v in value.items():
+            at = f"{path}.{k}" if path else k
+            hidden = at in masked or (k in _SECRET_KEYS and v is not None)
+            out[k] = f"<{k}>" if hidden else _normalise(v, root, masked, at)
+        return out
     if isinstance(value, list):
-        return [_normalise(v, root, masked) for v in value]
+        return [_normalise(v, root, masked, f"{path}.*" if path else "*") for v in value]
     if isinstance(value, str):
         return _normalise_text(value, root)
+    if isinstance(value, float):
+        # Alignment and summation noise differs across CPUs and BLAS builds.
+        return 0.0 if abs(value) < 1e-9 else round(value, 10)
     return value
 
 
@@ -350,14 +417,18 @@ def _call(seeded, name, who, method, route, fields=None, query=None, body=None):
     kwargs = {"headers": seeded.keys[who]}
     if body is not None:
         kwargs["json"] = _body(body, seeded.ids)
-    return _snapshot(seeded.client.request(method, url, **kwargs), seeded.root, frozenset(_VOLATILE.get(name, ())))
+    return _snapshot(seeded.client.request(method, url, **kwargs), seeded.root, frozenset(_MASKS.get(name, ())))
 
 
 # -- the tests ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["submit_batch", "submit_batch_failing", "submit_unembeddable",
-                                  "ts_create", "ts_create_list"])
+SEEDING = {"submit_batch": ("POST", "/api/submit-batch"), "submit_batch_failing": ("POST", "/api/submit-batch"),
+           "submit_unembeddable": ("POST", "/api/submit"), "submit_densities": ("POST", "/api/submit-batch"),
+           "ts_create": ("POST", "/api/projects/{name}/ts"), "ts_create_list": ("POST", "/api/projects/{name}/ts")}
+
+
+@pytest.mark.parametrize("name", SEEDING)
 def test_seeding_requests(seeded, name):
     _assert_matches(name, seeded.recorded[name])
 
@@ -400,15 +471,20 @@ WRITES = [
     ("queue_after_submit", "nho", "GET", "/api/queue", {}, None, None),
     ("extend", "nho", "POST", "/api/projects/{name}/extend", {}, None, {"request_spec_ir": True}),
     ("extend_refused", "nho", "POST", "/api/projects/{name}/extend", {}, None, {"orca_version": "6.1"}),
+    ("job_running", "nho:dens"),
+    ("project_jobs_running", "nho", "GET", "/api/projects/{name}/jobs", {"name": "nho:dens"}, None, None),
+    ("export_while_running", "nho", "POST", "/api/projects/{name}/export", {"name": "nho:dens"}, "format=json",
+     None),
+    ("job_failed", "nho:dens"),
     ("export_csv", "nho", "POST", "/api/projects/{name}/export", {}, "format=csv", None),
     ("wait", "project_jobs", "nho:p"),
     ("project_jobs_after_export", "nho", "GET", "/api/projects/{name}/jobs", {}, None, None),
-    ("job_detail", "nho", "GET", "/api/jobs/{job_id}", {"job_id": 1}, None, None),
-    ("job_download", "nho", "GET", "/api/jobs/{job_id}/download", {"job_id": 1}, None, None),
+    ("job_detail", "nho", "GET", "/api/jobs/{job_id}", {"job_id": 2}, None, None),
+    ("job_download", "nho", "GET", "/api/jobs/{job_id}/download", {"job_id": 2}, None, None),
     ("export_bad_format", "nho", "POST", "/api/projects/{name}/export", {}, "format=pdf", None),
     ("state_analysis_export", "nho", "POST", "/api/projects/{name}/state-analysis/export", {}, None, None),
     ("wait", "project_jobs", "nho:p"),
-    ("job_detail_xlsx", "nho", "GET", "/api/jobs/{job_id}", {"job_id": 2}, None, None),
+    ("job_detail_xlsx", "nho", "GET", "/api/jobs/{job_id}", {"job_id": 3}, None, None),
     ("header_create", "admin", "POST", "/api/headers", {}, None,
      {"header_text": "! B3LYP def2-SVP\n", "kind": "singlepoint", "description": "golden"}),
     ("header_update", "admin", "PUT", "/api/headers/{header_id}", {"header_id": "new_header"}, None,
@@ -460,16 +536,33 @@ WRITES = [
 ]
 
 
-def test_writes(seeded):
+def _set_project_job(project: str, status) -> None:
+    """A background job row of *project* in *status*, as a running export leaves it (no thread)."""
+    from autodft.db import get_session
+    from autodft.models import ProjectJobKind
+    from autodft.models.project_job import ProjectJob
+
+    with get_session() as session:
+        job = session.exec(select(ProjectJob).where(ProjectJob.qualified_name == project)).first()
+        job = job or ProjectJob(qualified_name=project, kind=ProjectJobKind.export_csv)
+        job.status = status
+        session.add(job)
+        session.commit()
+
+
+def test_writes(seeded_writes):
     """Every write endpoint in order, each compared; all differences are reported together."""
     from autodft.db import get_session
-    from autodft.models import ComputationHeader, Molecule, TsReaction
+    from autodft.models import ComputationHeader, Molecule, ProjectJobStatus, TsReaction
 
+    seeded = seeded_writes
     problems = []
     for step in WRITES:
-        if step[0] == "wait":
-            {"project_jobs": lambda: _wait_for_project_jobs(seeded, step[2]),
-             "disk_usage": _wait_for_disk_usage, "file_removal": _wait_for_file_removal}[step[1]]()
+        if len(step) < 7:
+            {"wait": lambda: {"project_jobs": lambda: _wait_for_project_jobs(seeded, step[2]),
+                              "disk_usage": _wait_for_disk_usage, "file_removal": _wait_for_file_removal}[step[1]](),
+             "job_running": lambda: _set_project_job("nho/dens", ProjectJobStatus.running),
+             "job_failed": lambda: _set_project_job("nho/dens", ProjectJobStatus.failed)}[step[0]]()
             continue
         name, who, method, route, fields, query, body = step
         if name == "header_update":
@@ -485,13 +578,33 @@ def test_writes(seeded):
                     pytrace=False)
 
 
+def _specs() -> dict:
+    """Golden name -> (method, route) of every request with a golden."""
+    return {**SEEDING, **{spec[0]: (spec[2], spec[3]) for spec in READS + [w for w in WRITES if len(w) == 7]}}
+
+
 def test_every_api_route_has_a_golden():
     """A new endpoint needs a golden here; HTML pages (/, /login, /logout) are not REST."""
     from autodft.api.routes import router
 
     routes = {(method, route.path) for route in router.routes if route.path.startswith("/api/")
               for method in route.methods}
-    covered = {(spec[2], spec[3]) for spec in READS + [w for w in WRITES if w[0] != "wait"]}
-    covered |= {("POST", "/api/submit-batch"), ("POST", "/api/projects/{name}/ts"), ("POST", "/api/submit")}
+    covered = set(_specs().values())
     assert sorted(routes - covered) == []
     assert sorted(covered - routes) == []
+
+
+def test_every_route_has_a_successful_golden_and_no_golden_is_stale():
+    specs = _specs()
+    assert sorted(p.stem for p in GOLDENS.glob("*.json")) == sorted(specs)
+    ok = {specs[p.stem] for p in GOLDENS.glob("*.json") if json.loads(p.read_text())["status"] < 400}
+    assert sorted(set(specs.values()) - ok - ERROR_ONLY) == []
+    assert sorted(ERROR_ONLY & ok) == []
+
+
+def test_jobs_and_tasks_are_newest_first(seeded):
+    jobs = seeded.client.get("/api/jobs?limit=500", headers=seeded.keys["admin"])
+    ids = [j["id"] for j in jobs.json()]
+    assert ids == sorted(ids, reverse=True) and int(jobs.headers["x-total-count"]) == len(ids) > 1
+    updated = [t["updated_at"] for t in seeded.client.get("/api/tasks?limit=500", headers=seeded.keys["admin"]).json()]
+    assert updated == sorted(updated, reverse=True)

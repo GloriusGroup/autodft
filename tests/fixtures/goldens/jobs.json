@@ -2,9 +2,31 @@
  "status": 200,
  "content_type": "application/json",
  "headers": {
-  "x-total-count": "31"
+  "x-total-count": "33"
  },
  "body": [
+  {
+   "id": 33,
+   "task_id": 35,
+   "attempt": 1,
+   "slurm_jobid": 24,
+   "slurm_status": "COMPLETED",
+   "success": true,
+   "fail_reason": null,
+   "time_start": "<datetime>",
+   "time_end": "<datetime>"
+  },
+  {
+   "id": 32,
+   "task_id": 34,
+   "attempt": 1,
+   "slurm_jobid": 23,
+   "slurm_status": "COMPLETED",
+   "success": true,
+   "fail_reason": null,
+   "time_start": "<datetime>",
+   "time_end": "<datetime>"
+  },
   {
    "id": 31,
    "task_id": 33,
