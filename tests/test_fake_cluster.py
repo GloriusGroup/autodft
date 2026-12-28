@@ -1,0 +1,237 @@
+"""Workflow-graph tests on a FakeCluster: real ticks and submit scripts, fixture outputs (refactor Tier 1 item 5).
+
+The retry_actions and service assertions are the later phases' contracts, kept here as strict xfails.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from sqlmodel import col, select
+
+from autodft.api.submission import SubmitBatchRequest, plan_batch, queue_entries
+from autodft.db import get_session
+from autodft.engine import entrypoint_processor
+from autodft.models import CalculationEntrypoint, ComputationJob, ComputationTask, MoleculeState, TaskStatus
+from tests.fakes import BUTANONE_XYZ, fake_cluster, run_until_idle
+
+ORDER = [TaskStatus.created, TaskStatus.pending, TaskStatus.successful]
+# S0 only, from the embedded geometry, no verticals: optimisation then singlepoint.
+LEAN = {"skip_confsearch": True, "request_singlepoint_vertical_excitations": False, "imag_freq_tolerance": -50}
+
+
+@pytest.fixture()
+def run(tmp_path, monkeypatch):
+    """``(worker, cluster, settings)`` of a FakeCluster on a fresh database."""
+    monkeypatch.setattr(entrypoint_processor, "_generate_initial_xyz", lambda smiles: BUTANONE_XYZ)
+    with fake_cluster(tmp_path) as triple:
+        yield triple
+
+
+def _submit(**options) -> None:
+    body = SubmitBatchRequest(smiles_list=["CCC(C)=O"], project="p", **options)
+    with get_session() as session:
+        project, accepted, refused = plan_batch(session, body, "admin", body.smiles_list, True)
+        assert refused == []
+        queue_entries(session, project, [entry for _, entry, _ in accepted], owner="admin")
+
+
+def _tasks() -> list[dict]:
+    """Every task with its state, parent task type and jobs (oldest first)."""
+    with get_session() as session:
+        tasks = session.exec(select(ComputationTask).order_by(col(ComputationTask.id))).all()
+        types = {t.id: t.task_type.value for t in tasks}
+        out = []
+        for t in tasks:
+            state = session.get(MoleculeState, t.state_id)
+            jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == t.id)
+                                .order_by(col(ComputationJob.attempt))).all()
+            out.append({"id": t.id, "state": state.description, "charge": state.charge,
+                        "multiplicity": state.multiplicity, "type": t.task_type.value, "status": t.status,
+                        "parent": types.get(t.depends_on_task_id), "jobs": jobs})
+        return out
+
+
+def _task(state: str, task_type: str) -> dict:
+    [task] = [t for t in _tasks() if (t["state"], t["type"]) == (state, task_type)]
+    return task
+
+
+def _input(job: ComputationJob) -> str:
+    return (Path(job.job_path) / "input.inp").read_text()
+
+
+# -- the whole graph ----------------------------------------------------------------
+
+# (state, task type) -> (parent task type, charge and multiplicity it runs at)
+FULL_GRAPH = {
+    ("S0", "confsearch"): (None, "0 1"), ("S0", "optimization"): ("confsearch", "0 1"),
+    ("S0", "singlepoint"): ("optimization", "0 1"), ("S0", "singlepoint_vert_ox"): ("optimization", "1 2"),
+    ("S0", "singlepoint_vert_red"): ("optimization", "-1 2"),
+    ("S0", "singlepoint_vert_spin_change"): ("optimization", "0 3"),
+    ("S0", "singlepoint_uvvis"): ("optimization", "0 1"),
+    ("T1", "confsearch"): (None, "0 3"), ("T1", "optimization"): ("confsearch", "0 3"),
+    ("T1", "singlepoint"): ("optimization", "0 3"), ("T1", "singlepoint_vert_spin_change"): ("optimization", "0 1"),
+    ("ox", "confsearch"): (None, "1 2"), ("ox", "optimization"): ("confsearch", "1 2"),
+    ("ox", "singlepoint"): ("optimization", "1 2"), ("ox", "singlepoint_vert_red"): ("optimization", "0 1"),
+    ("red", "confsearch"): (None, "-1 2"), ("red", "optimization"): ("confsearch", "-1 2"),
+    ("red", "singlepoint"): ("optimization", "-1 2"), ("red", "singlepoint_vert_ox"): ("optimization", "0 1"),
+}
+
+
+def test_s0_t1_ox_red_with_verticals_and_uvvis_run_to_completion(run):
+    worker, cluster, _ = run
+    _submit(request_t1=True, request_ox=True, request_red=True, request_spec_uvvis=True, imag_freq_tolerance=-50)
+    history: dict[int, list] = {}
+    for _ in range(10):
+        worker.tick()
+        for t in _tasks():
+            seen = history.setdefault(t["id"], [])
+            if not seen or seen[-1] != t["status"]:
+                seen.append(t["status"])
+    tasks = _tasks()
+
+    assert {(t["state"], t["type"]): t["parent"] for t in tasks} == {k: v[0] for k, v in FULL_GRAPH.items()}
+    assert len(tasks) == len(FULL_GRAPH)
+    assert {t["state"]: (t["charge"], t["multiplicity"]) for t in tasks} == {
+        "S0": (0, 1), "T1": (0, 3), "ox": (1, 2), "red": (-1, 2)}
+    for t in tasks:
+        # Statuses only move forward, and every task ends successful on its first attempt.
+        assert [ORDER.index(s) for s in history[t["id"]]] == sorted(ORDER.index(s) for s in history[t["id"]])
+        assert history[t["id"]][-1] == TaskStatus.successful
+        [job] = t["jobs"]
+        assert (job.attempt, job.success, job.slurm_status, job.fail_reason) == (1, True, "COMPLETED", None)
+        assert f"*xyzfile {FULL_GRAPH[t['state'], t['type']][1]} input.xyz" in _input(job)
+    # One submission per task, a geometry for every optimisation, and nothing more to do.
+    assert len(cluster.submitted) == len(FULL_GRAPH)
+    with get_session() as session:
+        [entry] = session.exec(select(CalculationEntrypoint)).all()
+        assert entry.time_started is not None and entry.processing_error is None
+        opts = session.exec(select(ComputationTask).where(ComputationTask.task_type == "optimization")).all()
+        assert all(opt.output_geometry_id is not None for opt in opts)
+    assert run_until_idle(worker) == 1
+    assert len(cluster.submitted) == len(FULL_GRAPH)
+
+
+# -- retries ------------------------------------------------------------------------
+
+
+def _scf_recovery(run) -> list[ComputationJob]:
+    """A singlepoint whose SCF fails once: the jobs of its task."""
+    worker, cluster, _ = run
+    cluster.play("singlepoint", "scf_not_converged")
+    _submit(**LEAN)
+    run_until_idle(worker)
+    task = _task("S0", "singlepoint")
+    assert task["status"] == TaskStatus.successful
+    return task["jobs"]
+
+
+def test_an_scf_failure_is_retried_with_scf_recovery(run):
+    first, second = _scf_recovery(run)
+    assert first.success is False and "SCF Convergence" in first.fail_reason
+    assert second.success is True and second.attempt == 2
+    assert "# autodft: SCF recovery" in _input(second)
+    assert "# autodft: SCF recovery" not in _input(first)
+
+
+@pytest.mark.xfail(strict=True, reason="Phase 3: computation_jobs.retry_actions")
+def test_an_scf_recovery_is_recorded_on_the_retry(run):
+    first, second = _scf_recovery(run)
+    assert not first.retry_actions
+    # The failure was also an abnormal termination, so more cores and time come with it.
+    assert [a["strategy"] for a in json.loads(second.retry_actions)] == [
+        "IncreaseResources", "RecoverSinglepointSCF"]
+
+
+def _imaginary_mode(run) -> dict:
+    """An optimisation that keeps its imaginary mode (tolerance 0): its task after three attempts."""
+    worker, _, _ = run
+    _submit(**{**LEAN, "imag_freq_tolerance": 0.0})
+    run_until_idle(worker)
+    return _task("S0", "optimization")
+
+
+def test_an_imaginary_mode_tightens_then_perturbs(run):
+    task = _imaginary_mode(run)
+    assert task["status"] == TaskStatus.failed
+    first, second, third = task["jobs"]
+    assert {job.fail_reason for job in task["jobs"]} == {"['Imaginary Frequencies']"}
+    geom = re.compile(r"%geom\s+Convergence\s+tight\s+end", re.IGNORECASE)
+    assert not geom.search(_input(first)) and geom.search(_input(second)) and geom.search(_input(third))
+    assert "*xyzfile 0 1 input.xyz" in _input(second)
+    # The third attempt embeds the second's geometry displaced along the mode.
+    assert "*xyzfile" not in _input(third) and "*xyz 0 1\n" in _input(third)
+    assert [t["type"] for t in _tasks()] == ["optimization"]
+
+
+@pytest.mark.xfail(strict=True, reason="Phase 3: computation_jobs.retry_actions")
+def test_tightening_and_the_perturbation_are_recorded(run):
+    first, second, third = _imaginary_mode(run)["jobs"]
+    assert [a["strategy"] for a in json.loads(second.retry_actions)] == ["TightenConvergence"]
+    assert [a["strategy"] for a in json.loads(third.retry_actions)] == ["TightenConvergence", "PerturbImaginaryMode"]
+
+
+def test_an_unchanged_rerun_stops_the_task(run):
+    """The resources retry reaches its cap at attempt 2, so 3 reruns it unchanged and 4 is never sent."""
+    worker, cluster, settings = run
+    settings.pipeline.max_attempts = 4
+    cluster.play("singlepoint", *["libxc_needed"] * 4)
+    _submit(**LEAN)
+    run_until_idle(worker)
+    task = _task("S0", "singlepoint")
+    assert task["status"] == TaskStatus.failed
+    first, second, third, fourth = task["jobs"]
+    assert _input(first) != _input(second) == _input(third)
+    assert fourth.job_path is None and fourth.slurm_jobid is None
+    assert fourth.fail_reason == "['Termination'] again after an unchanged rerun"
+    assert [s[1] for s in cluster.submitted] == ["optimization"] + ["singlepoint"] * 3
+
+
+# -- reruns and submissions ---------------------------------------------------------
+
+
+def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
+    from autodft.cli import admin as cli_admin
+
+    worker, cluster, settings = run
+    _submit(**{**LEAN, "request_singlepoint_vertical_excitations": True})
+    run_until_idle(worker)
+    before = _tasks()
+    opt = _task("S0", "optimization")
+    assert {t["type"] for t in before if t["parent"] == "optimization"} == {
+        "singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red", "singlepoint_vert_spin_change"}
+
+    config = tmp_path / "rerun.toml"
+    config.write_text(f'[storage]\ndata_path = "{settings.data_path}"\n')
+    cli_admin.reset_task(opt["id"], force=True, config=str(config))
+    [reset] = _tasks()
+    assert (reset["id"], reset["status"], reset["jobs"]) == (opt["id"], TaskStatus.created, [])
+
+    run_until_idle(worker)
+    after = _tasks()
+    assert {(t["type"], t["parent"]) for t in after} == {(t["type"], t["parent"]) for t in before}
+    assert all(t["status"] == TaskStatus.successful and len(t["jobs"]) == 1 for t in after)
+    # SQLite hands the deleted ids out again; the SLURM ids say every job ran anew.
+    assert sorted(t["jobs"][0].slurm_jobid for t in after) == list(range(len(before) + 1, 2 * len(before) + 1))
+
+
+@pytest.mark.xfail(strict=True, reason="Phase 4: service.submit(dry_run=True)")
+def test_a_dry_run_submission_writes_nothing(run, tmp_path):
+    from autodft import service
+    from autodft.api.identity import Identity
+
+    def rows():
+        with get_session() as session:
+            return [len(session.exec(select(model)).all())
+                    for model in (CalculationEntrypoint, ComputationTask, ComputationJob)]
+
+    before = rows()
+    result = service.submit(Identity(username="admin", is_admin=True, user_id=None),
+                            service.Submission(smiles_list=["CCC(C)=O", "C1CC"], project="p"), dry_run=True)
+    assert result["dry_run"] is True and [r["smiles"] for r in result["rejected"]] == ["C1CC"]
+    assert rows() == before
+    assert sorted(p.name for p in Path(tmp_path, "comp_data").iterdir()) == []
