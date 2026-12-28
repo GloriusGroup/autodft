@@ -584,8 +584,8 @@ class RecoverSinglepointSCF(RetryStrategy):
         return out is not None and any(sig in out for sig in self._SCF_SIGNATURES)
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """A singlepoint whose SCF failed."""
-        return task_type.startswith("singlepoint") and self._is_scf_failure(failure)
+        """A singlepoint (TS conformers' included) whose SCF failed."""
+        return task_type.removeprefix("ts_").startswith("singlepoint") and self._is_scf_failure(failure)
 
     def describe(self) -> str:
         return (f"singlepoint SCF failure: MaxIter of at least {self._MAX_ITER} (the header's own if larger) and a "

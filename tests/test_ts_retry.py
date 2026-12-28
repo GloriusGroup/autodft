@@ -11,8 +11,8 @@ import pytest
 from autodft.qm.orca import blocks
 from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.retry import (
-    FailureInfo, IncreaseMaxIter, NebLadder, OptTsLadder, PerturbImaginaryMode, TightenConvergence, TightenTsOpt,
-    apply_retry_strategies, build_strategies,
+    FailureInfo, IncreaseMaxIter, NebLadder, OptTsLadder, PerturbImaginaryMode, RecoverSinglepointSCF,
+    TightenConvergence, TightenTsOpt, apply_retry_strategies, build_strategies,
 )
 from autodft.qm.orca.ts_parser import IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT
 
@@ -195,6 +195,14 @@ class TestImaginaryStrategiesKeepOffTs:
         inp = "!B3LYP Opt Freq\n%neb\n  NImages 8\nend\n%geom\n  MaxIter 50\nend\n*xyzfile 0 1 input.xyz\n"
         failures = [_failure([NEB_CONVERGENCE, TS_MODE, TS_MODE_SOFT], attempt=3)]
         assert _chain(task_type, failures, inp) == inp
+
+
+@pytest.mark.parametrize("task_type", ["singlepoint", "ts_singlepoint"])
+def test_a_singlepoint_scf_failure_gets_scf_recovery(task_type):
+    names = [type(s).__name__ for s in build_strategies()
+             if s.applies(_failure(["SCF Convergence"]), task_type)]
+    assert names == ["RecoverSinglepointSCF"]
+    assert not RecoverSinglepointSCF().applies(_failure(["SCF Convergence"]), "ts_opt")
 
 
 def test_methods_page_describes_each_ladder():
