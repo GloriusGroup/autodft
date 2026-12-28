@@ -881,14 +881,25 @@ def _job_result_count(session: Session, job_ids: list[int]) -> int:
     ).one()
 
 
+def _hosted_reactions(session: Session, molecule_ids: list[int]) -> list[int]:
+    """Ids of the TS reactions these molecules host."""
+    return list(session.exec(
+        select(TsReaction.id).where(col(TsReaction.host_molecule_id).in_(molecule_ids))
+    ).all()) if molecule_ids else []
+
+
+def _hosted_reaction_counts(session: Session, molecule_ids: list[int]) -> dict:
+    """``{"ts_reactions": n}`` when these molecules host any reaction, else empty (previews unchanged)."""
+    n = len(_hosted_reactions(session, molecule_ids))
+    return {"ts_reactions": n} if n else {}
+
+
 def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str, int]:
     """Delete molecules and everything hanging off them. Returns row counts."""
     state_ids, task_ids, geometry_ids, job_ids = _descendants(session, molecule_ids)
     result_count = _delete_task_rows(session, task_ids, geometry_ids, job_ids)
     # The reactions these molecules host go with them (the key only when there are any).
-    reactions = session.exec(
-        select(TsReaction.id).where(col(TsReaction.host_molecule_id).in_(molecule_ids))
-    ).all() if molecule_ids else []
+    reactions = _hosted_reactions(session, molecule_ids)
     if reactions:
         session.exec(delete(TsReaction).where(col(TsReaction.id).in_(reactions)))
     if state_ids:
@@ -975,6 +986,7 @@ def preview_project_wipe(
             "jobs": len(job_ids),
             "job_results": result_count,
             "queued_entrypoints": len(entrypoint_ids),
+            **_hosted_reaction_counts(session, molecule_ids),
         },
         "files": {
             "comp_data_dirs": sum(1 for d in comp_dirs if d.exists()),
@@ -1116,6 +1128,7 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
             "geometries": len(geometry_ids),
             "jobs": len(job_ids),
             "job_results": _job_result_count(session, job_ids),
+            **_hosted_reaction_counts(session, [molecule_id]),
         },
         "files": {
             "comp_data_dir": str(comp_dir),

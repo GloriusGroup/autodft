@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -324,30 +325,43 @@ def advance_transition_states(session: Session, settings: Settings) -> None:
     hosts = {r.id: session.get(Molecule, r.host_molecule_id) for r in live}
     runnable = [r for r in live if hosts[r.id] is None
                 or not (hosts[r.id].archived or hosts[r.id].project_name in paused)]
-    # Mapping takes seconds: all of it runs before this step's first write takes the SQLite lock.
-    waiting = [r for r in runnable if r.stage == "mapping" and hosts[r.id] is not None]
-    mapped = {r.id: _map(session, r) for r in waiting[:MAPPINGS_PER_TICK]}
-    _open_transaction(session)
+    mapping_now = [r for r in runnable if r.stage == "mapping" and hosts[r.id] is not None][:MAPPINGS_PER_TICK]
+    runnable = [r for r in runnable if r.stage != "mapping" or hosts[r.id] is None or r in mapping_now]
+    # Mapping, endpoint builds, gates and IRC verdicts take RDKit time: all run before the write lock.
+    prepared = {}
     for reaction in runnable:
-        if reaction.stage == "mapping" and reaction.id not in mapped and hosts[reaction.id] is not None:
-            continue
+        try:
+            prepared[reaction.id] = _prepare(session, reaction) if hosts[reaction.id] is not None else {}
+        except SQLAlchemyError:
+            raise
+        except Exception:  # noqa: BLE001 - the locked pass recomputes what is missing
+            logger.exception("TS preparation failed for reaction %d", reaction.id)
+            prepared[reaction.id] = {}
+    _begin_immediate(session)
+    locked = time.perf_counter()
+    for reaction in runnable:
         try:
             with session.begin_nested():
-                _advance(session, reaction, hosts[reaction.id], mapped.get(reaction.id))
+                _advance(session, reaction, hosts[reaction.id], prepared[reaction.id])
         except SQLAlchemyError:
             raise  # the session is unusable; the step rolls back
         except Exception:  # noqa: BLE001 - one reaction must not stop the rest; its writes are rolled back
             logger.exception("TS step failed for reaction %d", reaction.id)
     session.flush()
+    logger.debug("Step 4d held the write lock for %.3f s (%d reactions)", time.perf_counter() - locked,
+                 len(runnable))
 
 
-def _open_transaction(session: Session) -> None:
-    """Begin the step's transaction, so a savepoint's RELEASE does not commit on its own (pysqlite)."""
+def _begin_immediate(session: Session) -> None:
+    """Take SQLite's write lock (waiting out busy_timeout), so savepoints nest and no read must upgrade.
+
+    The same as ``admin_ops.begin_write``; the engine does not import the API layer.
+    """
     if session.get_bind().dialect.name != "sqlite":
         return
     connection = session.connection()
     if not connection.connection.dbapi_connection.in_transaction:
-        connection.exec_driver_sql("BEGIN")
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 class _Ctx(NamedTuple):
@@ -355,19 +369,70 @@ class _Ctx(NamedTuple):
     reaction: TsReaction
     state: MoleculeState
     tasks: list  # (task, inputs) of the host state, by id
-    mapped: object = None  # _map's result for a reaction at mapping
+    pre: dict  # _prepare's results
 
 
-def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], mapped=None) -> None:
+def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], pre: Optional[dict] = None) -> None:
     state = host_state(session, reaction) if host is not None else None
     if state is None:
         _fail(reaction, "the host molecule or its state is gone")
+    pre = {} if pre is None else pre
     while reaction.status in _LIVE:
         stage = reaction.stage
-        _STAGE_FNS[stage](_Ctx(session, reaction, state, host_tasks(session, state), mapped))
+        _STAGE_FNS[stage](_Ctx(session, reaction, state, host_tasks(session, state), pre))
         if reaction.stage == stage:
             break
     session.add(reaction)
+
+
+def _prepare(session: Session, reaction: TsReaction) -> dict:
+    """The slow, read-only results the reaction's stage may need this tick (pass 1, no write lock)."""
+    state = host_state(session, reaction)
+    if state is None:
+        return {}
+    ctx = _Ctx(session, reaction, state, host_tasks(session, state), {})
+    pre, stage = ctx.pre, reaction.stage
+    if stage == "mapping":
+        pre["map"] = _map(session, reaction)
+        if not isinstance(pre["map"], str):
+            pre[("build", None)] = pre["map"][1]
+    elif stage == "endpoints":
+        _prepare_endpoints(ctx)
+    elif stage == "ts_opt":
+        tasks, neb = _of(ctx, "ts_opt"), [t for t in _of(ctx, "neb") if t.status == TaskStatus.successful]
+        if len(tasks) == 1 and tasks[0].status == TaskStatus.failed and neb:
+            pre[("ci", neb[-1].id)] = _ci_text(session, neb[-1])
+    elif stage in ("irc", "irc_lowest", "singlepoint"):
+        irc = _of(ctx, stage) if stage != "singlepoint" else []
+        if irc and not _open(irc[-1]):
+            pre[("irc", irc[-1].id)] = irc_verdict(session, irc[-1], _mapping(reaction))
+        sps = _of(ctx, "singlepoint")
+        if stage == "irc_lowest" or (sps and not any(_open(t) for t in sps)):
+            pre["lowest"] = lowest_conformer(ctx)
+    return pre
+
+
+def _prepare_endpoints(ctx: _Ctx) -> None:
+    """Gates of the settled endpoint tasks and the Endpoints a new task would be built from."""
+    m = _mapping(ctx.reaction)
+    stretches = set()
+    if m["kind"] == "1to1" or not _of(ctx, "endpoints"):
+        stretches.add(None)
+    roles = {"2to1": ["rc"], "1to2": ["pc"], "2to2": ["rc", "pc"]}.get(m["kind"], [])
+    for role in roles:
+        tasks = _of(ctx, "endpoints", role=role)
+        if not tasks or _open(tasks[-1]):
+            continue
+        why = ctx.pre[("gate", tasks[-1].id)] = _endpoint_gate(ctx.session, tasks[-1], m)
+        if why is not None and len(tasks) == 1:
+            stretches.add(endpoints.RETRY_STRETCH)
+        if why is None and role == "rc" and m["kind"] == "2to2" and not _of(ctx, "endpoints", role="pc"):
+            stretches.add(_inputs(tasks[-1]).get("stretch"))
+    for stretch in stretches:
+        try:
+            ctx.pre[("build", stretch)] = _build(ctx.session, ctx.reaction, stretch)
+        except endpoints.EndpointError as exc:
+            ctx.pre[("build", stretch)] = exc
 
 
 def host_state(session: Session, reaction: TsReaction) -> Optional[MoleculeState]:
@@ -458,6 +523,16 @@ def _mapping(reaction: TsReaction) -> dict:
     return json.loads(reaction.mapping_json)
 
 
+def _ends(ctx: _Ctx, stretch: Optional[float]) -> endpoints.Endpoints:
+    """_build's result, prepared before the write lock when it could be."""
+    found = ctx.pre.get(("build", stretch))
+    if found is None:
+        found = _build(ctx.session, ctx.reaction, stretch)
+    if isinstance(found, Exception):
+        raise found
+    return found
+
+
 def _build(session: Session, reaction: TsReaction, stretch: Optional[float] = None) -> endpoints.Endpoints:
     """The reaction's Endpoints under its stored mapping (never used for the 1->1 product end after storing it)."""
     m = _mapping(reaction)
@@ -486,7 +561,7 @@ def _map(session: Session, reaction: TsReaction):
 
 def _stage_mapping(ctx: _Ctx) -> None:
     reaction = ctx.reaction
-    result = ctx.mapped if ctx.mapped is not None else _map(ctx.session, reaction)
+    result = ctx.pre["map"] if "map" in ctx.pre else _map(ctx.session, reaction)
     if isinstance(result, str):
         _fail(reaction, result)
         return
@@ -553,18 +628,19 @@ def _endpoint_step(ctx: _Ctx, role: str, m: dict, rc: Optional[ComputationTask] 
     if not tasks:
         stretch = _inputs(rc).get("stretch") if rc is not None else None
         if ends is None or stretch is not None:
-            ends = _build(ctx.session, ctx.reaction, stretch)
+            ends = _ends(ctx, stretch)
         _endpoint_task(ctx, role, ends, stretch, rc)
         return None
     last = tasks[-1]
     if _open(last):
         return None
-    why = _endpoint_gate(ctx.session, last, m)
+    key = ("gate", last.id)
+    why = ctx.pre[key] if key in ctx.pre else _endpoint_gate(ctx.session, last, m)
     if why is None:
         return last
     if len(tasks) == 1:
         stretch = endpoints.RETRY_STRETCH
-        _endpoint_task(ctx, role, _build(ctx.session, ctx.reaction, stretch), stretch, rc)
+        _endpoint_task(ctx, role, _ends(ctx, stretch), stretch, rc)
         return None
     _fail(ctx.reaction, f"endpoints failed: {why}")
     return None
@@ -582,7 +658,7 @@ def _endpoints(ctx: _Ctx) -> None:
     kind = m["kind"]
     if kind == "1to1":
         # Stored once; the aligned product end is never rebuilt from the mapping (E4).
-        ends = _build(ctx.session, ctx.reaction)
+        ends = _ends(ctx, None)
         _new_geometry(ctx, ends.reactant, "ts_reactant")
         _new_geometry(ctx, ends.product, "ts_product")
         _to(ctx.reaction, "neb")
@@ -591,7 +667,7 @@ def _endpoints(ctx: _Ctx) -> None:
         role, ends = ("rc" if kind == "2to1" else "pc"), None
         if not _of(ctx, "endpoints"):
             # The side as is: the product of 2->1 in reactant order, the reactant of 1->2.
-            ends = _build(ctx.session, ctx.reaction)
+            ends = _ends(ctx, None)
             fixed = "pc" if role == "rc" else "rc"
             _new_geometry(ctx, ends.product if fixed == "pc" else ends.reactant, _LABELS[fixed])
         if _endpoint_step(ctx, role, m, ends=ends) is not None:
@@ -680,12 +756,16 @@ def _neb(ctx: _Ctx) -> Optional[ComputationTask]:
     return _built_on(ctx, "neb", "NEB")
 
 
-def _ci_geometry(ctx: _Ctx, neb: ComputationTask) -> Optional[int]:
-    job = results.latest_successful_job(ctx.session, neb.id)
+def _ci_text(session: Session, neb: ComputationTask) -> str:
+    job = results.latest_successful_job(session, neb.id)
     try:
-        text = (Path(job.job_path) / NEB_CI_XYZ).read_text(encoding="utf-8") if job and job.job_path else ""
+        return (Path(job.job_path) / NEB_CI_XYZ).read_text(encoding="utf-8") if job and job.job_path else ""
     except OSError:
-        text = ""
+        return ""
+
+
+def _ci_geometry(ctx: _Ctx, neb: ComputationTask, text: Optional[str] = None) -> Optional[int]:
+    text = _ci_text(ctx.session, neb) if text is None else text
     return _new_geometry(ctx, text, "ts_ci").id if text.strip() else None
 
 
@@ -708,7 +788,7 @@ def _stage_ts_opt(ctx: _Ctx) -> None:
         _fail(ctx.reaction, f"OptTS failed from the NEB saddle and its climbing image: {_failure(ctx.session, last)}")
         return
     # P6: once more from the NEB's climbing image.
-    ci = _ci_geometry(ctx, neb)
+    ci = _ci_geometry(ctx, neb, ctx.pre.get(("ci", neb.id)))
     if ci is None:
         _fail(ctx.reaction, f"OptTS failed and the NEB kept no climbing image: {_failure(ctx.session, last)}")
         return
@@ -746,7 +826,8 @@ def _irc_step(ctx: _Ctx, stage: str, opt: ComputationTask, conformer: int) -> bo
         return False
     if _open(tasks[-1]):
         return False
-    ctx.reaction.flag = irc_verdict(ctx.session, tasks[-1], _mapping(ctx.reaction))
+    key = ("irc", tasks[-1].id)
+    ctx.reaction.flag = ctx.pre[key] if key in ctx.pre else irc_verdict(ctx.session, tasks[-1], _mapping(ctx.reaction))
     return True
 
 
@@ -878,7 +959,7 @@ def lowest_conformer(ctx: _Ctx) -> Optional[tuple]:
 
 
 def _stage_irc_lowest(ctx: _Ctx) -> None:
-    lowest = lowest_conformer(ctx)
+    lowest = ctx.pre["lowest"] if "lowest" in ctx.pre else lowest_conformer(ctx)
     # D13: a second IRC only when a conformer beats the stage-4 TS; its verdict is the one on record.
     if lowest is None or lowest[0] == 0 or _irc_step(ctx, "irc_lowest", lowest[1], lowest[0]):
         _to(ctx.reaction, "done")

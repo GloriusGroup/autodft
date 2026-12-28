@@ -86,3 +86,17 @@ def test_wiping_a_host_molecule_deletes_its_reaction(session, project):  # noqa:
     counts = admin_ops._delete_molecule_rows(session, [reaction.host_molecule_id])
     session.commit()
     assert counts["ts_reactions"] == 1 and session.get(TsReaction, reaction_id) is None
+
+
+def test_wipe_previews_count_hosted_reactions_only_when_there_are_any(session, project, tmp_path):  # noqa: F811
+    reaction = _to_neb(session, project)
+    species = session.exec(select(Molecule).where(Molecule.kind.is_(None))).first()
+    assert "ts_reactions" not in admin_ops.preview_molecule_wipe(session, species.id, tmp_path)["rows"]
+    host = admin_ops.preview_molecule_wipe(session, reaction.host_molecule_id, tmp_path)
+    assert host["rows"]["ts_reactions"] == 1
+    project_rows = admin_ops.preview_project_wipe(session, species.project_name, tmp_path, tmp_path)["rows"]
+    assert project_rows["ts_reactions"] == 1
+    other = Molecule(smiles="C", project_name="nho/other")
+    session.add(other)
+    session.commit()
+    assert "ts_reactions" not in admin_ops.preview_project_wipe(session, "nho/other", tmp_path, tmp_path)["rows"]
