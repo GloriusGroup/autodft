@@ -6,6 +6,7 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
+from autodft import accounts
 from autodft.cli.main import app
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
@@ -127,3 +128,17 @@ def test_requeue_and_rerun_leave_a_stopped_reaction_to_its_retry(ids, site_confi
     assert result.exit_code == 0 and f"Reaction #{reaction.id} would be restarted" in result.output, result.output
     with get_session() as session:
         assert session.get(TsReaction, reaction.id).status == "failed"
+
+
+def test_status_of_a_reaction_takes_a_bare_project(ids, site_config):
+    runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
+                        "--reactants", str(ids["hcn"]), "--products", str(ids["hnc"])])
+    [reaction] = _reactions()
+    owner, name = PROJECT.split("/")
+    with get_session() as session:  # a bare name resolves through the Project rows
+        user = accounts.get_user_by_username(session, owner) or accounts.create_user(session, owner)[0]
+        accounts.get_or_create_project(session, user, name)
+        session.commit()
+    result = runner.invoke(app, ["status", "--reaction", str(reaction.id), "--project", name,
+                                 "--config", str(site_config)])
+    assert result.exit_code == 0, result.output

@@ -1,4 +1,4 @@
-"""autodft run holds <data_path>/controller.lock: one controller per database, on one host."""
+"""autodft admin run holds <data_path>/controller.lock: one controller per database, on one host."""
 
 from __future__ import annotations
 

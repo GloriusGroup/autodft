@@ -26,12 +26,16 @@ def export(
         help="csv/json: the output file (default: <export_data>/<owner>/<project>/<project>.<format>); "
              "files: the export root, the tree going into <root>/<owner>/<project>/ (default: <export_data>)",
     ),
-    all_conformers: bool = typer.Option(False, "--all-conformers", help="Every conformer, not only the reported one per state"),
+    all_conformers: bool = typer.Option(
+        False, "--all-conformers", help="Every conformer, not only the reported one per state",
+    ),
     keep_gbw: bool = typer.Option(False, "--keep-gbw", help="files: also copy singlepoint .gbw files"),
     config: str = required_config_option(),
     as_json: JsonFlag = False,
 ) -> None:
     """Export a project in this process (service.export); files replaces its export tree ("Export Project")."""
+    if keep_gbw and format != "files":
+        raise typer.BadParameter("--keep-gbw is for --format files")
     cli_database(config)
     require_known_project(project)
     job = call(service.export, local_admin(), project, format, wait=True, all_conformers=all_conformers,
@@ -58,7 +62,9 @@ def rerun(
         False, "--force", help="With --task: any status; delete its jobs and every task built on its results",
     ),
     project: Optional[str] = project_option(),
-    reaction: Optional[int] = typer.Option(None, "--reaction", help="A failed TS reaction, restarted at its failed stage"),
+    reaction: Optional[int] = typer.Option(
+        None, "--reaction", help="A failed TS reaction, restarted at its failed stage",
+    ),
     all_projects: bool = typer.Option(False, "--all", help="Every project's failed tasks"),
     config: str = required_config_option(),
     dry_run: DryRunFlag = False,
@@ -70,6 +76,8 @@ def rerun(
     archive/export job running; transition-state tasks are left to their reaction's rerun."""
     if (task is not None) + (reaction is not None) + (project is not None and reaction is None) + all_projects != 1:
         raise typer.BadParameter("give one of --task, --project, --reaction (of --project if given) or --all")
+    if force and task is None:
+        raise typer.BadParameter("--force is for --task")
     cli_database(config)
     if reaction is None:
         require_known_project(project)
@@ -106,7 +114,9 @@ def rerun(
 def cancel(
     molecule: Optional[int] = typer.Option(None, "--molecule", help="A molecule"),
     project: Optional[str] = project_option(),
-    reaction: Optional[int] = typer.Option(None, "--reaction", help="A TS reaction with its host (of --project if given)"),
+    reaction: Optional[int] = typer.Option(
+        None, "--reaction", help="A TS reaction with its host (of --project if given)",
+    ),
     confirm: Optional[str] = typer.Option(
         None, "--confirm", help="Delete: the molecule's SMILES, the project's owner/project or the reaction SMILES",
     ),
@@ -119,6 +129,8 @@ def cancel(
     Rows, SLURM jobs and files; irreversible."""
     if (molecule is not None) + (reaction is not None) + (project is not None and reaction is None) != 1:
         raise typer.BadParameter("give one of --molecule, --project or --reaction (of --project if given)")
+    if delete_exports and (molecule is not None or reaction is not None):
+        raise typer.BadParameter("--delete-exports is for --project")
     cli_database(config)
     if reaction is None:
         require_known_project(project)

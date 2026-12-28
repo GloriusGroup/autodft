@@ -308,12 +308,15 @@ def submit(
     smiles: Optional[str] = typer.Option(None, "--smiles", help="SMILES of one molecule"),
     file: Optional[Path] = typer.Option(None, "--file", help="CSV file with SMILES (one per line or with header)"),
     extend: bool = typer.Option(
-        False, "--extend", help="Add the requested categories and states to the project's molecules (all, or --smiles/--file)",
+        False, "--extend",
+        help="Add the requested categories and states to the project's molecules (all, or --smiles/--file)",
     ),
     reactions: Optional[Path] = typer.Option(
         None, "--reactions", help=f"TS reactions, one per row, columns {', '.join(REACTION_COLUMNS)} (ids quoted)",
     ),
-    reactants: Optional[str] = typer.Option(None, "--reactants", help="One TS reaction: reactant state ids, e.g. 12,15"),
+    reactants: Optional[str] = typer.Option(
+        None, "--reactants", help="One TS reaction: reactant state ids, e.g. 12,15",
+    ),
     products: Optional[str] = typer.Option(None, "--products", help="One TS reaction: product state ids, e.g. 31"),
     mult: Optional[int] = typer.Option(None, "--mult", help="TS multiplicity (default: the lowest allowed)"),
     mapped_smiles: Optional[str] = typer.Option(None, "--mapped-smiles", help="Atom-mapped reaction SMILES"),
@@ -359,7 +362,12 @@ def submit(
                       f"[green]Created[/green] {n} reaction(s) in {where}: "
                       f"{', '.join(f'#{i}' for i in found['reactions'])}")
         return
+    queued = found["queued"]
     skipped = f", {len(found['skipped'])} skipped (nothing to add)" if found["skipped"] else ""
-    console.print(f"[green]{'Dry run:' if dry_run else 'Queued'}[/green] {len(found['queued'])} molecule(s)"
-                  f"{' would be queued' if dry_run else ''} in {where}{skipped}: "
-                  f"{', '.join(escape(q['smiles']) for q in found['queued'])}")
+    if smiles and not extend:
+        what = escape(smiles) + ("" if dry_run else f" (entry #{queued[0]['id']})")
+    else:
+        shown = ", ".join(escape(q["smiles"]) for q in queued[:5])
+        what = f"{len(queued)} molecule(s){': ' + shown if shown else ''}{', …' if len(queued) > 5 else ''}"
+    console.print(f"[green]{'Dry run:' if dry_run else 'Queued'}[/green] {what}"
+                  f"{' would be queued' if dry_run else ''} in {where}{skipped}.")

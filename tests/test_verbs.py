@@ -278,3 +278,24 @@ def test_results_file_prints_the_path(config):
                                  "--file", "out", "--config", str(config)], terminal_width=400)
     assert result.exit_code == 0, result.output
     assert "output.out" in result.output and "bytes" in result.output
+
+
+@pytest.mark.parametrize("args, message", [
+    (["rerun", "--project", "admin/p", "--force"], "--force is for --task"),
+    (["export", "--project", "admin/p", "--keep-gbw"], "--keep-gbw is for --format files"),
+    (["cancel", "--molecule", "1", "--delete-exports"], "--delete-exports is for --project"),
+])
+def test_a_flag_without_its_target_is_refused(config, args, message):
+    result = runner.invoke(app, [*args, "--config", str(config)], terminal_width=400)
+    assert result.exit_code == 2 and message in result.output
+
+
+def test_submit_names_the_entry_of_one_molecule_and_counts_a_batch(config, tmp_path):
+    result = runner.invoke(app, ["submit", "--smiles", "CCO", "--project", "q", "--config", str(config)])
+    assert result.exit_code == 0 and "CCO (entry #" in result.output, result.output
+    batch = tmp_path / "m.csv"
+    batch.write_text("\n".join(["C" * n for n in range(2, 9)]) + "\n")
+    result = runner.invoke(app, ["submit", "--file", str(batch), "--project", "q", "--config", str(config)],
+                           terminal_width=400)
+    assert result.exit_code == 0 and "7 molecule(s): CC, CCC" in result.output and ", …" in result.output
+    assert "CCCCCCCC," not in result.output

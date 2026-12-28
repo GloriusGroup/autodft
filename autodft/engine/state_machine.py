@@ -969,7 +969,7 @@ def submit_pending_jobs(
     since_poll = 0
     sbatch_calls = sbatch_failures = 0
     rejected: list[tuple[ComputationJob, str]] = []
-    # Ids now: a commit below expires the rows, and a reset-task may delete one.
+    # Ids now: a commit below expires the rows, and a rerun --task may delete one.
     job_ids = [job.id for job, _ in rows]
 
     for index, ((job, priority), job_id) in enumerate(zip(rows, job_ids)):
@@ -998,7 +998,7 @@ def submit_pending_jobs(
             break
 
         if not _claim(session, job_id):
-            continue  # deleted or judged since the tick began (admin reset-task)
+            continue  # deleted or judged since the tick began (rerun --task)
 
         result, called = _submit_job(session, scheduler, settings, job)
         sbatch_calls += called

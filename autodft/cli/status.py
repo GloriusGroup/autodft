@@ -80,7 +80,8 @@ def _progress(project: str, found: dict) -> None:
     ts = found.get("transition_states")
     if ts:  # a live reaction with an archived host is archived
         rows.append(["Transition-state reactions",
-                     f"{ts['in_flight']} running, {ts['successful']} successful, {ts['failed']} failed of {ts['total']}"])
+                     f"{ts['in_flight']} running, {ts['successful']} successful, "
+                     f"{ts['failed']} failed of {ts['total']}"])
     _table(f"Project: {escape(project)}", ["Metric", "Value"], rows)
 
 
@@ -113,7 +114,8 @@ def status(
 ) -> None:
     """The pipeline overview, or a project's progress, a molecule or a reaction (service.status)."""
     cli_database(config)
-    require_known_project(project)
+    if reaction is None:
+        require_known_project(project)
     found = call(service.status, local_admin(), project=project, molecule_id=molecule, reaction_id=reaction,
                  view=view, as_json=as_json)
     if as_json:
@@ -196,7 +198,8 @@ def search(
         return
     rows = found["items"]
     if not rows:
-        console.print(f"[yellow]No {kind.replace('_', ' ')} found.[/yellow]")
+        console.print("[yellow]Queue is empty.[/yellow]" if kind == "queue" else
+                      f"[yellow]No {kind.replace('_', ' ')} found.[/yellow]")
         return
     _TABLES.get(kind, functools.partial(_scalars, kind))(rows)
     if found["total"] > offset + len(rows):

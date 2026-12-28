@@ -1,4 +1,4 @@
-"""autodft run stops on the first SIGINT or SIGTERM, even after RDKit replaced the SIGINT handler."""
+"""autodft admin run stops on the first SIGINT or SIGTERM, even after RDKit replaced the SIGINT handler."""
 
 from __future__ import annotations
 

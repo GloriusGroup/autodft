@@ -336,7 +336,7 @@ Production always starts it as
 `.venv/bin/python -m autodft admin run --config config/reaction.toml` from the repo root.
 
 Before any scheduler or database work, `admin run` takes `<data_path>/controller.lock`,
-which records the host, pid and start time. A second `run` exits 1 and names
+which records the host, pid and start time. A second `admin run` exits 1 and names
 the holder while the lock names a live pid on this host or names another host;
 the message says to delete the lock if no controller is running. A lock left on
 this host by a dead pid (a killed controller) is taken over, and one naming this

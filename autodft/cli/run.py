@@ -13,6 +13,7 @@ from autodft.cli.options import required_config_option
 logger = logging.getLogger(__name__)
 console = Console()
 
+
 def _log_to_file(settings) -> None:
     """Also log to <data_path>/logs/controller.log (10 MB x 5), which outlives the screen scrollback."""
     from logging.handlers import RotatingFileHandler

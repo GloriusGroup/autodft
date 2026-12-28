@@ -1,4 +1,4 @@
-"""The library and the CLI work without the webapp extra; `autodft run` asks for it only to serve the dashboard."""
+"""The library and the CLI work without the webapp extra; `autodft admin run` asks for it only for the dashboard."""
 
 from __future__ import annotations
 

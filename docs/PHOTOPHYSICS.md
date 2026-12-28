@@ -133,8 +133,8 @@ per atom, when RDKit cannot perceive bonds from the geometry. Closed-shell
 molecules only.
 
 A reference whose optimisation or NMR job failed shows as `failed`;
-`autodft rerun` revives it with a fresh set of attempts regardless of how
-many it already used. `method_matches` compares both NMR inputs' `!`
+`autodft rerun --project admin/reference_systems` (or `--all`) revives it with a
+fresh set of attempts regardless of how many it already used. `method_matches` compares both NMR inputs' `!`
 keywords and `%` blocks, ignoring `%pal`, `%maxcore`, `%scf`
 and SCF-convergence keywords.
 
