@@ -32,30 +32,22 @@ SLURM_ID = 424242
 
 # Required arguments per command; the keys must cover every registered command.
 ARGS = {
-    ("run",): [],
-    ("status", "overview"): [],
-    ("status", "molecules"): [],
-    ("status", "tasks"): [],
-    ("status", "jobs"): [],
-    ("status", "molecule"): ["1"],
-    ("status", "queue"): [],
+    ("submit",): ["--smiles", "CCO", "--project", PROJECT],
+    ("status",): [],
+    ("search",): ["molecules"],
+    ("results",): ["--project", PROJECT, "--view", "methods"],
+    ("export",): ["--project", PROJECT],
+    ("rerun",): ["--all"],
+    ("cancel",): ["--project", PROJECT],
+    ("admin", "run"): [],
     ("admin", "init-db"): [],
     ("admin", "list-users"): [],
     ("admin", "rotate-key"): ["admin"],
-    ("admin", "reset-task"): ["1"],
-    ("admin", "requeue-failed"): [],
     ("admin", "backfill-results"): [],
     ("admin", "cleanup"): [],
-    ("admin", "export"): ["--project", PROJECT],
-    ("admin", "export-files"): ["--project", PROJECT],
-    ("admin", "progress"): ["--project", PROJECT],
-    ("submit", "submit"): ["--smiles", "CCO", "--project", PROJECT],
-    ("submit", "submit-batch"): ["--file", "smiles.csv", "--project", PROJECT],
-    ("ts", "create"): ["--project", PROJECT, "--reactants", "1", "--products", "2"],
-    ("ts", "list"): ["--project", PROJECT],
 }
 # Read-only: these alone fall back to REPO_CONFIG.
-DEFAULTED = {command for command in ARGS if command[0] == "status"} | {("admin", "progress"), ("ts", "list")}
+DEFAULTED = {("status",), ("search",), ("results",)}
 REQUIRED = set(ARGS) - DEFAULTED
 
 
@@ -173,18 +165,18 @@ def test_the_default_is_the_repo_config_whatever_the_cwd(monkeypatch, tmp_path):
 def test_without_config_a_command_reads_the_repo_configs_database(site, monkeypatch):
     config, _, _ = site
     monkeypatch.setattr(autodft.config, "REPO_CONFIG", config)
-    result = runner.invoke(app, ["status", "molecules"])
+    result = runner.invoke(app, ["search", "molecules"])
     assert result.exit_code == 0, result.output
     assert SMILES in result.output
 
 
 @pytest.mark.parametrize("command, expected", [
-    (["status", "overview"], r"Molecules\s*│\s*1\b"),
-    (["status", "molecules"], re.escape(SMILES)),
-    (["status", "tasks", "--status", "failed"], r"optimization"),
-    (["status", "jobs"], str(SLURM_ID)),
-    (["status", "queue"], QUEUED),
-    (["admin", "progress", "--project", PROJECT], r"1/2"),
+    (["status"], r"Molecules\s*│\s*1\b"),
+    (["search", "molecules"], re.escape(SMILES)),
+    (["search", "tasks", "--status", "failed"], r"optimization"),
+    (["search", "jobs"], str(SLURM_ID)),
+    (["search", "queue"], QUEUED),
+    (["status", "--project", PROJECT], r"1/2"),
 ])
 def test_status_commands_read_the_database_named_by_config(site, command, expected):
     config, _, _ = site
@@ -195,12 +187,12 @@ def test_status_commands_read_the_database_named_by_config(site, command, expect
 
 def test_status_molecule_reads_the_database_named_by_config(site):
     config, ids, _ = site
-    result = runner.invoke(app, ["status", "molecule", str(ids["molecule"]), "--config", str(config)])
+    result = runner.invoke(app, ["status", "--molecule", str(ids["molecule"]), "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert SMILES in result.output
 
 
-@pytest.mark.parametrize("command", [["admin", "requeue-failed"], ["admin", "reset-task", "{failed}"]])
+@pytest.mark.parametrize("command", [["rerun", "--all"], ["rerun", "--task", "{failed}"]])
 def test_requeue_and_reset_write_the_database_named_by_config(site, command):
     config, ids, db_file = site
     args = [part.format(**ids) for part in command]
@@ -240,13 +232,13 @@ def test_every_command_refuses_before_the_database_when_the_controller_runs_on_a
     reset_engine()
 
 
-@pytest.mark.parametrize("command", [["status", "molecules"], ["admin", "requeue-failed"]])
+@pytest.mark.parametrize("command", [["search", "molecules"], ["rerun", "--all"]])
 def test_commands_proceed_when_the_controller_runs_on_this_host(site, command):
     config, ids, db_file = site
     _lock(config, socket.gethostname())
     result = runner.invoke(app, [*command, "--config", str(config)])
     assert result.exit_code == 0, result.output
-    if command[0] == "status":
+    if command[0] == "search":
         assert SMILES in result.output
     else:
         (status,) = _read(db_file, select(ComputationTask.status).where(ComputationTask.id == ids["failed"]))
@@ -270,7 +262,7 @@ def test_export_files_reads_frozen_payloads_under_its_config(site, tmp_path, mon
     # Another site's, as a stale process; monkeypatch restores the registry afterwards.
     monkeypatch.setattr(autodft.config, "_active_settings", load_settings(autodft.config.REPO_CONFIG))
 
-    result = runner.invoke(app, ["admin", "export-files", "--project", PROJECT, "--config", str(config)])
+    result = runner.invoke(app, ["export", "--project", PROJECT, "--format", "files", "--config", str(config)])
 
     assert result.exit_code == 0, result.output
     written = (tmp_path / "site" / "export_data" / "cfg" / "only" / "only_photophysics.json").read_text()
@@ -289,7 +281,7 @@ def test_export_writes_under_its_config(site, monkeypatch, fmt):
     monkeypatch.setattr(PipelineExtractor, f"export_summary_{fmt}",
                         lambda self, output, all_conformers=False: used.append(self.settings.data_path))
 
-    result = runner.invoke(app, ["admin", "export", "--project", PROJECT, "--format", fmt, "--config", str(config)])
+    result = runner.invoke(app, ["export", "--project", PROJECT, "--format", fmt, "--config", str(config)])
 
     assert result.exit_code == 0, result.output
     assert used == [load_settings(config).data_path]

@@ -49,7 +49,7 @@ def test_run_needs_the_extra_only_for_the_dashboard(tmp_path, enabled):
     result = _python(f"""
         from typer.testing import CliRunner
         from autodft.cli.main import app
-        out = CliRunner().invoke(app, ["run", "--config", {str(config)!r}, "--scheduler", "local", "--once"])
+        out = CliRunner().invoke(app, ["admin", "run", "--config", {str(config)!r}, "--scheduler", "local", "--once"])
         print(out.exit_code, out.output)
     """, tmp_path)
     assert result.returncode == 0, result.stderr

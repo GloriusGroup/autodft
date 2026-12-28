@@ -8,7 +8,8 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft.cli.submit import _read_smiles, app
+from autodft.cli.main import app
+from autodft.cli.submit import _read_smiles
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.models.entrypoint import CalculationEntrypoint
@@ -100,7 +101,7 @@ def test_submit_batch_densities_and_nbo_flags(db, tmp_path, site_config):
     csv_file = tmp_path / "mols.csv"
     csv_file.write_text("CCO\nCCN\n")
     result = runner.invoke(app, [
-        "submit-batch", "--file", str(csv_file), "--project", "p",
+        "submit", "--file", str(csv_file), "--project", "p",
         "--densities", "--nbo", "--config", str(config),
     ])
     assert result.exit_code == 0, result.output
@@ -115,11 +116,9 @@ def test_submit_batch_densities_and_nbo_flags(db, tmp_path, site_config):
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])
 def test_export_of_an_empty_project_says_nothing_to_export(db, tmp_path, fmt, site_config):
-    from autodft.cli.admin import app as admin_app
-
     out = tmp_path / f"old.{fmt}"
     out.write_text("old\n", encoding="utf-8")
-    result = runner.invoke(admin_app, ["export", "--config", str(site_config), "--project", "nho/none", "--format", fmt, "-o", str(out)])
+    result = runner.invoke(app, ["export", "--config", str(site_config), "--project", "nho/none", "--format", fmt, "-o", str(out)])
     assert result.exit_code == 0, result.output
     assert "Nothing to export" in result.output and "Exported to" not in result.output
     assert not out.exists()
@@ -127,7 +126,6 @@ def test_export_of_an_empty_project_says_nothing_to_export(db, tmp_path, fmt, si
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])
 def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, site_config):
-    from autodft.cli.admin import app as admin_app
     from autodft.models.molecule import Molecule
 
     with get_session() as session:
@@ -135,7 +133,7 @@ def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, site_co
         session.commit()
     out = tmp_path / f"kept.{fmt}"
     out.write_text("kept\n", encoding="utf-8")
-    result = runner.invoke(admin_app, ["export", "--config", str(site_config), "--project", "nho/arch", "--format", fmt, "-o", str(out)])
+    result = runner.invoke(app, ["export", "--config", str(site_config), "--project", "nho/arch", "--format", fmt, "-o", str(out)])
     assert result.exit_code == 1
     assert "archived" in result.output
     assert out.read_text(encoding="utf-8") == "kept\n"
@@ -143,7 +141,6 @@ def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, site_co
 
 @pytest.mark.parametrize("kind", ["archive", "export_files"])
 def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, site_config):
-    from autodft.cli.admin import app as admin_app
     from autodft.models import Molecule, ProjectJob, ProjectJobKind, ProjectJobStatus
 
     with get_session() as session:
@@ -156,9 +153,9 @@ def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, site_config)
     out.write_text("kept\n", encoding="utf-8")
     config = ["--config", str(site_config)]
     commands = [["export", *config, "--project", "nho/busy", "-o", str(out)],
-                ["export-files", *config, "--project", "nho/busy", "-o", str(tmp_path / "tree")]]
+                ["export", *config, "--project", "nho/busy", "--format", "files", "-o", str(tmp_path / "tree")]]
     for args in commands:
-        result = runner.invoke(admin_app, args)
+        result = runner.invoke(app, args)
         assert result.exit_code == 1, result.output
         assert ("Export and Delete is running" if kind == "archive" else "export_files job") in result.output
     assert out.read_text(encoding="utf-8") == "kept\n" and not (tmp_path / "tree").exists()
@@ -167,7 +164,7 @@ def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, site_config)
         session.get(ProjectJob, job_id).status = ProjectJobStatus.failed
         session.commit()
     for args in commands:
-        assert runner.invoke(admin_app, args).exit_code == 0
+        assert runner.invoke(app, args).exit_code == 0
 
 
 def _entries():
@@ -204,7 +201,7 @@ def test_a_smiles_header_is_read_as_one(tmp_path, text, expected):
 def test_submit_batch_queues_nothing_when_one_line_is_refused(db, site_config, tmp_path):
     csv_file = tmp_path / "m.csv"
     csv_file.write_text("CCO\nnot-a-smiles\nCCN\n")
-    result = runner.invoke(app, ["submit-batch", "--config", str(site_config), "--file", str(csv_file),
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--file", str(csv_file),
                                  "--project", "p"])
     assert result.exit_code == 1
     assert "not-a-smiles" in result.output

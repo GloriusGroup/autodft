@@ -1,4 +1,4 @@
-"""The write verbs submit, export, rerun and cancel: dry runs, typed refusals, and the CLI's --json contract."""
+"""The write verbs submit, export, rerun and cancel: dry runs, typed refusals, and every verb's --json contract."""
 
 from __future__ import annotations
 
@@ -54,23 +54,33 @@ def _count(model) -> int:
 
 
 @pytest.mark.parametrize("args, verb", [
-    (["status", "overview"], lambda: service.status(ADMIN)),
-    (["status", "molecule", "1"], lambda: service.status(ADMIN, molecule_id=1)),
-    (["status", "molecules", "--project", "admin/p"],
+    (["status"], lambda: service.status(ADMIN)),
+    (["status", "--molecule", "1"], lambda: service.status(ADMIN, molecule_id=1)),
+    (["status", "--project", "admin/p"], lambda: service.status(ADMIN, project="admin/p")),
+    (["status", "--project", "admin/p", "--view", "extend"],
+     lambda: service.status(ADMIN, project="admin/p", view="extend")),
+    (["search", "molecules", "--project", "admin/p"],
      lambda: service.search(ADMIN, "molecules", project="admin/p", limit=20)),
-    (["status", "tasks", "--status", "successful"],
+    (["search", "tasks", "--status", "successful"],
      lambda: service.search(ADMIN, "tasks", status="successful", limit=20)),
-    (["status", "jobs", "--task-id", "1"], lambda: service.search(ADMIN, "jobs", task_id=1, limit=20)),
-    (["status", "queue"], lambda: service.search(ADMIN, "queue", limit=20)),
-    (["admin", "progress", "--project", "admin/p"], lambda: service.status(ADMIN, project="admin/p")),
-    (["ts", "list", "--project", "admin/p"], lambda: service.search(ADMIN, "reactions", project="admin/p", limit=None)),
-    (["admin", "requeue-failed", "--project", "admin/p", "--dry-run"],
-     lambda: service.rerun(ADMIN, project="admin/p", dry_run=True)),
-    (["admin", "requeue-failed", "--dry-run"], lambda: service.rerun(ADMIN, all_projects=True, dry_run=True)),
-    (["admin", "reset-task", "1", "--force", "--dry-run"],
+    (["search", "jobs", "--task-id", "1"], lambda: service.search(ADMIN, "jobs", task_id=1, limit=20)),
+    (["search", "queue"], lambda: service.search(ADMIN, "queue", limit=20)),
+    (["search", "reactions", "--project", "admin/p"],
+     lambda: service.search(ADMIN, "reactions", project="admin/p", limit=20)),
+    (["results", "--project", "admin/p", "--view", "conformers"],
+     lambda: service.results(ADMIN, "admin/p", "conformers")),
+    (["results", "--project", "admin/p", "--view", "energies"], lambda: service.results(ADMIN, "admin/p", "energies")),
+    (["rerun", "--project", "admin/p", "--dry-run"], lambda: service.rerun(ADMIN, project="admin/p", dry_run=True)),
+    (["rerun", "--all", "--dry-run"], lambda: service.rerun(ADMIN, all_projects=True, dry_run=True)),
+    (["rerun", "--task", "1", "--force", "--dry-run"],
      lambda: service.rerun(ADMIN, task_id=1, force=True, dry_run=True)),
-    (["submit", "submit", "--smiles", "CCO", "--project", "q", "--dry-run"],
+    (["cancel", "--molecule", "1"], lambda: service.cancel(ADMIN, molecule_id=1)),
+    (["cancel", "--project", "admin/p"], lambda: service.cancel(ADMIN, project="admin/p")),
+    (["submit", "--smiles", "CCO", "--project", "q", "--dry-run"],
      lambda: service.submit(ADMIN, service.Submission(smiles_list=["CCO"], project="q"), dry_run=True, atomic=True)),
+    (["submit", "--extend", "--project", "p", "--request-t1", "--dry-run"],
+     lambda: service.submit(ADMIN, service.Submission(extend=True, project="admin/p", request_t1=True), dry_run=True,
+                            atomic=True)),
 ])
 def test_json_prints_exactly_what_the_verb_returns(config, args, verb):
     result = runner.invoke(app, [*args, "--json", "--config", str(config)])
@@ -78,8 +88,21 @@ def test_json_prints_exactly_what_the_verb_returns(config, args, verb):
     assert result.stdout.strip() == json.dumps(verb())
 
 
+def test_export_json_prints_exactly_what_the_verb_returned(config, tmp_path, monkeypatch):
+    """The finished Operation carries its timestamps, so the CLI's own call is compared."""
+    returned = []
+    real = service.export
+    monkeypatch.setattr(service, "export", lambda *a, **k: returned.append(real(*a, **k)) or returned[-1])
+    out = tmp_path / "p.json"
+    result = runner.invoke(app, ["export", "--project", "admin/p", "--format", "json", "-o", str(out), "--json",
+                                 "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == json.dumps(returned[0]) and returned[0]["status"] == "successful"
+    assert out.exists()
+
+
 def test_a_refusal_prints_its_envelope_with_json(config):
-    result = runner.invoke(app, ["admin", "reset-task", "999", "--json", "--config", str(config)])
+    result = runner.invoke(app, ["rerun", "--task", "999", "--json", "--config", str(config)])
     assert result.exit_code == 1
     assert json.loads(result.stdout) == {"detail": "Task #999 not found.", "code": "not_found", "status": 404}
 
@@ -88,7 +111,7 @@ def test_a_submit_with_a_refused_line_is_refused_whole_and_queues_nothing(config
     batch = tmp_path / "m.csv"
     batch.write_text("CCO\nnot-a-smiles\n")
     before = _count(CalculationEntrypoint)
-    result = runner.invoke(app, ["submit", "submit-batch", "--file", str(batch), "--project", "q", "--json",
+    result = runner.invoke(app, ["submit", "--file", str(batch), "--project", "q", "--json",
                                  "--config", str(config)])
     assert result.exit_code == 1
     out = json.loads(result.stdout)
@@ -232,3 +255,26 @@ def test_a_lone_smiles_is_refused_whole_with_its_validation(config):
         service.submit(ADMIN, service.Submission(smiles="CCO", project="p", reactions=[{"reactants": [1],
                                                                                       "products": [2]}]))
     assert refused.value.code == "invalid_request"
+
+
+def test_cancel_previews_and_deletes_only_with_the_confirmation(config, monkeypatch):
+    from autodft.api import admin_ops
+    from autodft.models import Molecule
+
+    monkeypatch.setattr(admin_ops, "admin_scheduler", lambda settings: None)
+    args = ["cancel", "--molecule", "1", "--config", str(config)]
+    preview = runner.invoke(app, args)
+    assert preview.exit_code == 0, preview.output
+    assert "Would delete" in preview.output and "--confirm 'CCC(C)=O'" in preview.output
+    assert runner.invoke(app, [*args, "--confirm", "CCO"]).exit_code == 1 and _count(Molecule) == 1
+    result = runner.invoke(app, [*args, "--confirm", "CCC(C)=O"])
+    assert result.exit_code == 0 and "Deleted" in result.output, result.output
+    assert _count(Molecule) == 0
+
+
+def test_results_file_prints_the_path(config):
+    sp = _task(TaskType.singlepoint)
+    result = runner.invoke(app, ["results", "--project", "admin/p", "--view", "file", "--task", str(sp.id),
+                                 "--file", "out", "--config", str(config)], terminal_width=400)
+    assert result.exit_code == 0, result.output
+    assert "output.out" in result.output and "bytes" in result.output

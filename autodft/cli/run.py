@@ -13,9 +13,6 @@ from autodft.cli.options import required_config_option
 logger = logging.getLogger(__name__)
 console = Console()
 
-app = typer.Typer(name="run", help="Start the pipeline worker.")
-
-
 def _log_to_file(settings) -> None:
     """Also log to <data_path>/logs/controller.log (10 MB x 5), which outlives the screen scrollback."""
     from logging.handlers import RotatingFileHandler
@@ -29,7 +26,6 @@ def _log_to_file(settings) -> None:
     logging.getLogger().addHandler(handler)
 
 
-@app.callback(invoke_without_command=True)
 def run(
     config: str = required_config_option(),
     scheduler: str = typer.Option("slurm", "--scheduler", help="Scheduler backend: slurm or local"),

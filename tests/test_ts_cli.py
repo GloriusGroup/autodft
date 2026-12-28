@@ -1,4 +1,4 @@
-"""autodft ts create / list."""
+"""TS reactions through autodft submit and search."""
 
 from __future__ import annotations
 
@@ -39,19 +39,19 @@ def _reactions() -> list:
 
 
 def test_create_one_reaction_and_list_it(ids, site_config):
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", "p", "--user", "nho",
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", "p", "--user", "nho",
                                  "--reactants", f"{ids['butadiene']},{ids['ethylene']}",
                                  "--products", str(ids["cyclohexene"]), "--mult", "1"])
     assert result.exit_code == 0, result.output
     [reaction] = _reactions()
     assert (reaction.project_name, reaction.multiplicity, reaction.stage) == (PROJECT, 1, "mapping")
-    result = runner.invoke(app, ["ts", "list", "--config", str(site_config), "--project", PROJECT])
+    result = runner.invoke(app, ["search", "reactions", "--config", str(site_config), "--project", PROJECT])
     assert result.exit_code == 0, result.output
     assert "C=CC=C.C=C>>C1=CCCCC1" in result.output and "mapping" in result.output
 
 
 def test_create_refuses_and_creates_nothing(ids, site_config):
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT,
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
                                  "--reactants", str(ids["hcn"]), "--products", str(ids["hnc"]), "--mult", "3"])
     assert result.exit_code == 1
     assert "multiplicity 3 is not one of the allowed [1]" in result.output and "Nothing created" in result.output
@@ -65,10 +65,10 @@ def test_create_from_a_csv_all_or_nothing(ids, site_config, tmp_path):
     path.write_text("reactants,products,multiplicity,mapped_smiles\n" + "\n".join(rows) + "\n")
     bad = tmp_path / "bad.csv"
     bad.write_text("reactants,products\n" + rows[0].rsplit(",", 2)[0] + f"\n{ids['hcn']},{ids['ethylene']}\n")
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT, "--csv", str(bad)])
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT, "--reactions", str(bad)])
     assert result.exit_code == 1 and "reaction 2: " in result.output and _reactions() == []
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT,
-                                 "--csv", str(path)])
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
+                                 "--reactions", str(path)])
     assert result.exit_code == 0, result.output
     assert [r.multiplicity for r in _reactions()] == [1, 1]
     with get_session() as session:
@@ -76,23 +76,23 @@ def test_create_from_a_csv_all_or_nothing(ids, site_config, tmp_path):
 
 
 def test_create_needs_reactants_and_products_or_a_csv(ids, site_config, tmp_path):
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT,
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
                                  "--reactants", "1"])
     assert result.exit_code != 0 and _reactions() == []
-    result = runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT,
-                                 "--reactants", "1", "--products", "2", "--csv", str(tmp_path / "x.csv")])
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
+                                 "--reactants", "1", "--products", "2", "--reactions", str(tmp_path / "x.csv")])
     assert result.exit_code != 0
 
 
 def test_list_without_reactions(ids, site_config):
-    result = runner.invoke(app, ["ts", "list", "--config", str(site_config), "--project", PROJECT])
-    assert result.exit_code == 0 and "No transition-state reactions" in result.output
+    result = runner.invoke(app, ["search", "reactions", "--config", str(site_config), "--project", PROJECT])
+    assert result.exit_code == 0 and "No reactions found" in result.output
 
 
 def test_progress_counts_reactions_only_when_there_are_any(ids, site_config):
-    args = ["admin", "progress", "--config", str(site_config), "--project", PROJECT]
+    args = ["status", "--config", str(site_config), "--project", PROJECT]
     assert "Transition-state" not in runner.invoke(app, args).output
-    runner.invoke(app, ["ts", "create", "--config", str(site_config), "--project", PROJECT,
+    runner.invoke(app, ["submit", "--config", str(site_config), "--project", PROJECT,
                         "--reactants", str(ids["hcn"]), "--products", str(ids["hnc"])])
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
@@ -118,8 +118,12 @@ def test_requeue_and_rerun_leave_a_stopped_reaction_to_its_retry(ids, site_confi
         session.add(reaction)
         session.commit()
         assert "use the reaction's retry" in admin_ops.rerun_blocker(session, neb).detail
-    result = runner.invoke(app, ["admin", "requeue-failed", "--config", str(site_config)])
+    result = runner.invoke(app, ["rerun", "--all", "--config", str(site_config)])
     assert result.exit_code == 0, result.output
     assert "Requeued 0 failed task(s)" in result.output and "Skipped 1 transition-state task(s)" in result.output
     with get_session() as session:
         assert session.get(ComputationTask, neb.id).status == TaskStatus.failed
+    result = runner.invoke(app, ["rerun", "--reaction", str(reaction.id), "--dry-run", "--config", str(site_config)])
+    assert result.exit_code == 0 and f"Reaction #{reaction.id} would be restarted" in result.output, result.output
+    with get_session() as session:
+        assert session.get(TsReaction, reaction.id).status == "failed"

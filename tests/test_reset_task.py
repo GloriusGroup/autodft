@@ -1,4 +1,4 @@
-"""admin reset-task: refused unless failed; --force re-runs a task and drops what was built on it."""
+"""rerun --task: refused unless failed; --force re-runs a task and drops what was built on it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from sqlmodel import select
 import autodft.config
 from autodft import service
 from autodft.api import admin_ops
-from autodft.cli import admin as cli_admin
+from autodft.cli import write as cli_write
 from autodft.config import Settings
 from autodft.engine.scheduler import Scheduler
 from autodft.engine.state_machine import (
@@ -41,7 +41,11 @@ def settings(session, tmp_path, monkeypatch):
 
 
 def _reset(task_id: int, force: bool = False) -> None:
-    cli_admin.reset_task(task_id, force=force, config=None)
+    cli_write.rerun(task=task_id, force=force, project=None, reaction=None, all_projects=False, config=None)
+
+
+def _requeue_all() -> None:
+    cli_write.rerun(task=None, force=False, project=None, reaction=None, all_projects=True, config=None)
 
 
 def _task(session, settings, state, task_type, status, **fields) -> ComputationTask:
@@ -373,7 +377,7 @@ def test_requeue_failed_skips_a_task_in_flight_and_judges_a_stale_job(
         session.commit()
         tasks.append((task, job))
 
-    cli_admin.requeue_failed(project=None, config=None)
+    _requeue_all()
 
     (busy, busy_job), (stale, stale_job) = tasks
     for row in (busy, busy_job, stale, stale_job):
@@ -406,7 +410,7 @@ def test_a_finished_unjudged_job_blocks_a_plain_reset_and_requeue(session, setti
     session.commit()
     with pytest.raises(typer.Exit):
         _reset(task.id)
-    cli_admin.requeue_failed(project=None, config=None)
+    _requeue_all()
     session.refresh(task)
     session.refresh(done)
     assert (task.status, done.success, done.fail_reason) == (TaskStatus.failed, None, None)
@@ -597,7 +601,7 @@ def test_requeue_failed_skips_and_counts_tasks_of_archived_or_exporting_projects
         if name == "exporting":
             _start_export(session, molecule)
 
-    cli_admin.requeue_failed(project=None, config=None)
+    _requeue_all()
 
     for task in tasks.values():
         session.refresh(task)

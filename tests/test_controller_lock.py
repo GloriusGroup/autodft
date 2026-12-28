@@ -73,7 +73,7 @@ def worker(settings, monkeypatch):
 
 
 def _run():
-    return CliRunner().invoke(app, ["run", "--config", "site.toml", "--scheduler", "local", "--once"])
+    return CliRunner().invoke(app, ["admin", "run", "--config", "site.toml", "--scheduler", "local", "--once"])
 
 
 def test_acquire_writes_host_and_pid_and_release_removes_it(settings):
@@ -156,7 +156,7 @@ def test_run_takes_over_a_dead_same_host_lock(settings, worker):
 
 
 def test_run_requires_config(settings, worker):
-    result = CliRunner().invoke(app, ["run", "--scheduler", "local", "--once"])
+    result = CliRunner().invoke(app, ["admin", "run", "--scheduler", "local", "--once"])
     assert result.exit_code != 0
     assert "Missing option '--config'" in result.output
     assert not controller_lock.lock_path(settings).exists()

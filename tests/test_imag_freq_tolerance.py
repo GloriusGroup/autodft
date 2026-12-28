@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from typer.testing import CliRunner
 
 from autodft import categories
-from autodft.cli.submit import app as cli_app
+from autodft.cli.main import app as cli_app
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
@@ -356,7 +356,7 @@ def test_cli_submit_batch_flag(cli_db, site_config):
     csv_file = cli_db / "mols.csv"
     csv_file.write_text("CCO\nCCN\n")
     result = CliRunner().invoke(cli_app, [
-        "submit-batch", "--config", str(site_config), "--file", str(csv_file), "--project", "p", "--imag-freq-tolerance", "-10",
+        "submit", "--config", str(site_config), "--file", str(csv_file), "--project", "p", "--imag-freq-tolerance", "-10",
     ])
     assert result.exit_code == 0, result.output
     assert _entry_tolerances() == [-10.0, -10.0]

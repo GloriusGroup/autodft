@@ -28,7 +28,7 @@ def tick(self):
 
 pipeline.PipelineWorker.tick = tick
 from autodft.cli.main import app
-app(["run", "--config", sys.argv[1], "--scheduler", "local"])
+app(["admin", "run", "--config", sys.argv[1], "--scheduler", "local"])
 """
 
 

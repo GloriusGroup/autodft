@@ -9,7 +9,7 @@ from sqlmodel import select
 from typer.testing import CliRunner
 
 from autodft import categories
-from autodft.cli import submit as cli
+from autodft.cli.main import app as cli_app
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
@@ -273,7 +273,7 @@ def _entry():
 
 
 def test_cli_flags_build_advanced(cli_db, site_config):
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
                                           "--sp-grid", "DEFGRID2", "--opt-nprocs", "16"])
     assert result.exit_code == 0, result.output
     meta, entry = _entry()
@@ -285,7 +285,7 @@ def test_cli_flags_build_advanced(cli_db, site_config):
 def test_cli_batch_flags_build_advanced(cli_db, tmp_path, site_config):
     csv = tmp_path / "m.csv"
     csv.write_text("CCO\nCC=O\n")
-    result = CliRunner().invoke(cli.app, ["submit-batch", "--config", str(site_config), "--file", str(csv), "--project", "p",
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--file", str(csv), "--project", "p",
                                           "--opt-solvation", "SMD", "--opt-solvent", "water", "--cs-maxcore", "1000"])
     assert result.exit_code == 0, result.output
     with get_session() as session:
@@ -302,7 +302,7 @@ def test_cli_batch_flags_build_advanced(cli_db, tmp_path, site_config):
     (["--opt-nprocs", "64", "--opt-maxcore", "16000"], "nprocs x maxcore"),
 ])
 def test_cli_refuses_bad_advanced(cli_db, args, needle, site_config):
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
     assert result.exit_code == 1
     assert needle in result.output
 
@@ -310,7 +310,7 @@ def test_cli_refuses_bad_advanced(cli_db, args, needle, site_config):
 def test_cli_refuses_a_legacy_header_in_a_new_project(cli_db, tmp_path, site_config):
     header = tmp_path / "opt.inp"
     header.write_text(LEGACY_HEADERS["optimization"])
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", "--header-opt", str(header)])
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", "--header-opt", str(header)])
     assert result.exit_code == 1
     assert "Advanced" in result.output
 
@@ -323,7 +323,7 @@ def test_cli_legacy_project_with_its_headers_stays_legacy(cli_db, tmp_path, monk
                        ("sp", LEGACY_HEADERS["singlepoint"])):
         files.append(tmp_path / f"{name}.inp")
         files[-1].write_text(text)
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p",
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p",
                                           "--header-confsearch", str(files[0]), "--header-opt", str(files[1]),
                                           "--header-sp", str(files[2])])
     assert result.exit_code == 0, result.output

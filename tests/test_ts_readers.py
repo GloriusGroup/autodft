@@ -169,10 +169,10 @@ READERS = {
     "api molecules": lambda env: _api(env, "/api/molecules"),
     "api project molecules": lambda env: _api(env, f"/api/molecules?project={PROJECT}"),
     "api users": lambda env: _api(env, "/api/admin/users"),
-    "cli molecules": lambda env: _cli(env, "status", "molecules", "--project", PROJECT),
-    "cli all molecules": lambda env: _cli(env, "status", "molecules"),
-    "cli overview": lambda env: _cli(env, "status", "overview"),
-    "cli progress": lambda env: _cli(env, "admin", "progress", "--project", PROJECT),
+    "cli molecules": lambda env: _cli(env, "search", "molecules", "--project", PROJECT),
+    "cli all molecules": lambda env: _cli(env, "search", "molecules"),
+    "cli overview": lambda env: _cli(env, "status"),
+    "cli progress": lambda env: _cli(env, "status", "--project", PROJECT),
 }
 
 

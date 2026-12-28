@@ -1,30 +1,25 @@
-"""Admin operations for the AutoDFT pipeline."""
+"""autodft admin: the controller and the operator's commands, outside the verbs."""
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Optional
 
 import typer
 from rich.console import Console
-from rich.markup import escape
 from sqlmodel import col, select
 
-from autodft import service
-from autodft.api.identity import local_admin
-from autodft.cli.options import (
-    DryRunFlag, JsonFlag, call, cli_database, cli_settings, config_option, project_option, require_known_project,
-    required_config_option,
-)
+from autodft.cli.options import cli_settings, project_option, require_known_project, required_config_option
+from autodft.cli.run import run
 from autodft.db import get_session, init_db
 from autodft.models.entrypoint import CalculationEntrypoint
 
 logger = logging.getLogger(__name__)
 console = Console()
 
-app = typer.Typer(name="admin", help="Admin operations for the pipeline.")
+app = typer.Typer(name="admin", help="The controller and the operator's commands, on the controller host.")
+app.command("run")(run)
 
 
 @app.command("init-db")
@@ -94,63 +89,6 @@ def rotate_key(
     console.print("[yellow]Shown once. The previous key is now invalid.[/yellow]")
 
 
-@app.command("reset-task")
-def reset_task(
-    task_id: int = typer.Argument(..., help="ID of the task to reset"),
-    force: bool = typer.Option(
-        False, "--force",
-        help="Any status: delete the task's jobs and every task built on its results, then re-run it",
-    ),
-    config: str = required_config_option(),
-    dry_run: DryRunFlag = False,
-    as_json: JsonFlag = False,
-) -> None:
-    """Reset a failed task to 'created' (service.rerun). Refused while one of its jobs is in SLURM, or
-    its project is archived or has an archive/export job running."""
-    cli_database(config)
-    found = call(service.rerun, local_admin(), task_id=task_id, force=force, dry_run=dry_run, as_json=as_json,
-                 refused=f"Task #{task_id} not reset: ")
-    if as_json:
-        return
-    deleted = found["deleted"]
-    if force:
-        console.print(f"  {'would delete' if dry_run else 'deleted'} {deleted['tasks']} dependent task(s), "
-                      f"{deleted['jobs']} job(s), {deleted['geometries']} geometries, "
-                      f"{deleted.get('folders_removed', deleted.get('folders'))} folder(s)")
-    for folder in deleted.get("orphaned_dirs", []):
-        console.print(f"  [yellow]could not delete {folder}[/yellow]")
-    console.print(f"[green]Task #{task_id} {'would be reset' if dry_run else 'reset'}[/green] to created.")
-
-
-@app.command("requeue-failed")
-def requeue_failed(
-    project: Optional[str] = project_option(),
-    config: str = required_config_option(),
-    dry_run: DryRunFlag = False,
-    as_json: JsonFlag = False,
-) -> None:
-    """Requeue all failed tasks back to 'created' status (service.rerun), except those with a job in SLURM
-    or not yet judged, or of an archived project or one with an archive/export job running.
-    Transition-state tasks are left to their reaction's retry."""
-    cli_database(config)
-    require_known_project(project)
-    found = call(service.rerun, local_admin(), project=project, all_projects=project is None, dry_run=dry_run,
-                 as_json=as_json)
-    if as_json:
-        return
-    skipped = found["skipped"]
-    project_msg = f" (project={project})" if project else ""
-    console.print(f"[green]{'Would requeue' if dry_run else 'Requeued'} {len(found['reset'])} failed task(s)"
-                  f"{project_msg}.[/green]")
-    if skipped["in_slurm"]:
-        console.print(f"[yellow]Skipped {skipped['in_slurm']} with a job in SLURM or not yet judged.[/yellow]")
-    if skipped["blocked"]:
-        console.print(f"[yellow]Skipped {skipped['blocked']} of an archived project or one with an "
-                      "archive/export job running.[/yellow]")
-    if skipped["ts"]:
-        console.print(f"[yellow]Skipped {skipped['ts']} transition-state task(s); use the reaction's retry.[/yellow]")
-
-
 @app.command("backfill-results")
 def backfill_results(
     project: Optional[str] = project_option(),
@@ -210,94 +148,3 @@ def cleanup(
 
     console.print(f"[green]Cleaned up {count} completed entrypoint(s) older than {days} days.[/green]")
     logger.info("Cleaned up %d completed entrypoints older than %d days", count, days)
-
-
-def _export(project: str, format: str, output: Optional[Path], config: str, as_json: bool, **options) -> None:
-    """service.export in this process (wait), for *project* as owner/project."""
-    cli_database(config)
-    require_known_project(project)
-    job = call(service.export, local_admin(), project, format, wait=True,
-               output=str(output) if output is not None else None, as_json=as_json, **options)
-    result = job["result"] or {}
-    if as_json:
-        pass
-    elif job["error"]:
-        console.print(f"[red]{escape(job['error'])}[/red]")
-    elif result.get("message"):
-        console.print(f"[yellow]{escape(result['message'])}[/yellow]")
-    elif format == "files":
-        console.print(f"[green]Exported {result['files_copied']} files of {result['molecules']} molecules "
-                      f"to {result['root']}[/green]")
-    else:
-        console.print(f"[green]Exported to {result['path']}[/green]")
-    if job["error"]:
-        raise typer.Exit(code=1)
-
-
-@app.command()
-def export(
-    project: str = project_option(required=True),
-    format: str = typer.Option("csv", "--format", help="csv, json, xlsx, photophysics or reactivity"),
-    output: Optional[Path] = typer.Option(
-        None, "--output", "-o",
-        help="Output file of csv or json (default: <export_data>/<owner>/<project>/<project>.<format>)",
-    ),
-    config: str = required_config_option(),
-    all_conformers: bool = typer.Option(False, "--all-conformers", help="Include all conformers (not just primary)"),
-    as_json: JsonFlag = False,
-) -> None:
-    """Export a project's results in this process (service.export, reads ORCA output files)."""
-    _export(project, format, output, config, as_json, all_conformers=all_conformers)
-
-
-@app.command("export-files")
-def export_files(
-    project: str = project_option(required=True),
-    output_dir: Optional[Path] = typer.Option(
-        None, "--output-dir", "-o",
-        help="Export root; the tree goes into <root>/<owner>/<project>/ (default: <export_data>)",
-    ),
-    config: str = required_config_option(),
-    all_conformers: bool = typer.Option(
-        False, "--all-conformers", help="Every conformer, not only the reported one per state",
-    ),
-    keep_gbw: bool = typer.Option(False, "--keep-gbw", help="Copy singlepoint .gbw files"),
-    as_json: JsonFlag = False,
-) -> None:
-    """Write the export tree ("Export Project"): summary files and molecules/<id>/, replacing a previous one."""
-    _export(project, "files", output_dir, config, as_json, all_conformers=all_conformers, keep_gbw=keep_gbw)
-
-
-@app.command("progress")
-def progress(
-    project: str = project_option(required=True),
-    config: Optional[str] = config_option(),
-    as_json: JsonFlag = False,
-) -> None:
-    """Show submission progress and success rate for a project (service.status)."""
-    from rich.table import Table
-
-    cli_database(config)
-    require_known_project(project)
-    found = call(service.status, local_admin(), project=project, as_json=as_json)
-    if as_json:
-        return
-
-    table = Table(title=f"Project: {project}")
-    table.add_column("Metric", style="bold")
-    table.add_column("Value")
-
-    total, started = found["submission_progress"]["total"], found["submission_progress"]["started"]
-    pct = f"{started/total*100:.1f}%" if total > 0 else "N/A"
-    table.add_row("Entrypoints submitted", f"{started}/{total} ({pct})")
-
-    total_mol, succ_mol = found["success_rate"]["total_molecules"], found["success_rate"]["successful_molecules"]
-    spct = f"{succ_mol/total_mol*100:.1f}%" if total_mol > 0 else "N/A"
-    table.add_row("Molecules fully successful", f"{succ_mol}/{total_mol} ({spct})")
-
-    ts = found.get("transition_states")
-    if ts:  # a live reaction with an archived host is archived
-        table.add_row("Transition-state reactions",
-                      f"{ts['in_flight']} running, {ts['successful']} successful, {ts['failed']} failed of {ts['total']}")
-
-    console.print(table)
