@@ -82,7 +82,7 @@ function ignoreAbort(err) {
 }
 
 // After Cancel: what still says "Loading..." on the page offers a retry instead.
-var LOADING_TEXT = /^(Loading\.\.\.|Computing analysis…|Reading spectra…|Reading methods…)$/;
+var LOADING_TEXT = /^(Loading\.\.\.|Computing analysis…|Reading spectra…|Reading methods…|Reading reactions…)$/;
 
 function restoreLoadingSlots() {
     var option = false;
@@ -369,6 +369,7 @@ document.addEventListener('click', function (e) {
 //   #/projects/molecules
 //   #/projects/state-analysis
 //   #/projects/photophysics
+//   #/projects/transition-states
 //   #/projects/methods
 //   #/headers
 // Each route maps to a <section data-page="..."> and (optionally)
@@ -377,7 +378,7 @@ document.addEventListener('click', function (e) {
 var ROUTES = [
     'submit', 'status',
     'projects.summary', 'projects.molecules', 'projects.state-analysis',
-    'projects.photophysics', 'projects.methods',
+    'projects.photophysics', 'projects.transition-states', 'projects.methods',
     'headers', 'admin',
 ];
 
@@ -412,6 +413,7 @@ function activateRoute(route) {
     if (route === 'projects.molecules')      loadProjectPage('Loading molecules…', loadMoleculesPage);
     if (route === 'projects.state-analysis') loadProjectPage('Computing state analysis…', loadStateAnalysisPage);
     if (route === 'projects.photophysics')   loadProjectPage('Reading spectra…', loadPhotophysicsPage);
+    if (route === 'projects.transition-states') loadProjectPage('Reading reactions…', loadTransitionStatesPage);
     if (route === 'projects.methods')        loadProjectPage('Reading methods…', loadMethodsPage);
     if (route === 'status')                  fetchFailed(true).catch(function () {});  // the next poll reports it
     if (route === 'admin')                   reloadAdminPage();

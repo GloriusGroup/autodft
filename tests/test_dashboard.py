@@ -1746,7 +1746,8 @@ globalThis.fetch = function (url, opts) {
 };
 function count(what) { return hits.filter(function (h) { return h === what; }).length; }
 var pages = [];
-['loadMoleculesPage', 'loadStateAnalysisPage', 'loadPhotophysicsPage', 'loadMethodsPage'].forEach(function (n) {
+['loadMoleculesPage', 'loadStateAnalysisPage', 'loadPhotophysicsPage', 'loadMethodsPage',
+ 'loadTransitionStatesPage'].forEach(function (n) {
     globalThis[n] = async function () { pages.push(n); };
 });
 function fetchFailed() {}
@@ -2577,3 +2578,136 @@ def test_admin_sections_go_before_the_gates_open_for_a_non_admin():
         await idle();
     """, _start_up_code())
     assert out["gatedAtRemoval"] is True
+
+
+# ── Transition states page ──────────────────────────────────────────────
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def _node(script: str):
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_the_transition_states_page_is_routed_after_photophysics(client):
+    c, headers = client
+    html = _served_dashboard(c, headers)
+    nav = re.findall(r'data-route="(projects\.[a-z-]+)"', html)
+    assert nav[nav.index("projects.photophysics") + 1] == "projects.transition-states"
+    assert 'href="#/projects/transition-states"' in html
+    assert 'data-page="projects.transition-states"' in html and 'id="projectSelectTS"' in html
+    assert '<script src="/static/transition_states.js' in html
+    core = (STATIC / "core.js").read_text()
+    assert "'projects.transition-states'" in core[core.index("var ROUTES"):core.index("function normaliseRoute")]
+    assert ("if (route === 'projects.transition-states') "
+            "loadProjectPage('Reading reactions…', loadTransitionStatesPage);") in core
+
+
+def test_the_transition_states_page_has_no_export_and_no_priority_field():
+    js = (STATIC / "transition_states.js").read_text()
+    page = (TEMPLATE / "dashboard.html").read_text()
+    section = page[page.index('data-page="projects.transition-states"'):page.index("<!-- /PAGE: Project Overview > Transition states")]
+    assert "export" not in section.lower() and "export" not in js.lower()
+    assert 'id="tsPriority"' in section and "<input" not in section[section.index('id="tsPriority"'):][:200]
+    assert "priority" not in js
+    # 3Dmol only through molecules.js.
+    assert "load3Dmol()" in js and "3Dmol-min.js" not in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_imaginary_mode_is_read_from_the_output_as_the_parser_reads_it():
+    from autodft.qm.orca.parser import OrcaParser
+
+    for version in ("orca6", "orca7"):
+        text = (FIXTURES / version / "ts_opt" / "output.out").read_text()
+        script = ("var SA_UNITS = {kcal: {scale: 627.5094740631}};\n"
+                  + _functions("tsAtoms", "tsImaginaryMode", "tsModeFrames")
+                  + f"\nvar m = tsImaginaryMode({json.dumps(text)});\n"
+                  + "var xyz = '3\\nx\\n' + m.mode.map(function (v, i) { return 'C 0 0 ' + i; }).join('\\n');\n"
+                  + "var frames = tsModeFrames(xyz, m.mode, 20).trim().split('\\n');\n"
+                  + "var quarter = tsAtoms(frames.slice(25, 30).join('\\n')), base = tsAtoms(xyz);\n"
+                  + "var big = Math.max.apply(null, quarter.map(function (q, i) {\n"
+                  + "    return Math.hypot(q.x - base[i].x, q.y - base[i].y, q.z - base[i].z); }));\n"
+                  + "process.stdout.write(JSON.stringify([m, frames.length, big]));")
+        mode, lines, big = _node(script)
+        assert mode["freq"] == min(OrcaParser.extract_imaginary_frequencies(text))
+        assert mode["mode"] == OrcaParser.extract_imaginary_modes(text)[0].tolist()
+        assert lines == 20 * 5
+        # A quarter period: the largest displacement is 0.5 Å.
+        assert big == pytest.approx(0.5, abs=1e-4)
+    script = _functions("tsImaginaryMode") + "\nprocess.stdout.write(JSON.stringify(tsImaginaryMode('no freq')));"
+    assert _node(script) is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
+    script = (_functions("fmtFixed") + "var SA_UNITS = " + re.search(
+        r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
+        + _functions("tsEnergy", "tsImag", "tsOpenShellSinglet")
+        + "\nprocess.stdout.write(JSON.stringify(["
+        + "['kcal', 'kJ', 'eV'].map(function (u) { return tsEnergy(24.1, u); }), tsEnergy(null, 'kJ'),"
+        + "tsImag(-512.4), tsImag(null),"
+        + "tsOpenShellSinglet(1, [[{multiplicity: 2}, {multiplicity: 2}], [{multiplicity: 1}]]),"
+        + "tsOpenShellSinglet(3, [[{multiplicity: 2}, {multiplicity: 2}], [{multiplicity: 1}]]),"
+        + "tsOpenShellSinglet(1, [[{multiplicity: 2}, {multiplicity: 1}], [{multiplicity: 2}]])]));")
+    assert _node(script) == [["24.10", "100.8", "1.045"], "—", "512i", "—", True, False, False]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
+    script = (r"""
+        var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  '};
+        var picked = {value: 'p1'};
+        var document = {
+            getElementById: function (id) { return {value: vals[id]}; },
+            querySelector: function () { return picked; },
+        };
+        var tsState = {candidates: {singles: [], pairs: [
+            {products: [{state_id: 31}], allowed: [1]},
+            {products: [{state_id: 31}, {state_id: 40}], allowed: [1, 3], default: 1}]}};
+        """ + _functions("tsReactantIds", "tsCandidate", "tsBody") + r"""
+        var a = tsBody();
+        vals.tsReactant2 = ''; vals.tsMapped = '[CH3:1][CH3:2]>>x';
+        var b = tsBody();
+        picked = null;
+        process.stdout.write(JSON.stringify([a, b, tsBody()]));
+    """)
+    a, b, none = _node(script)
+    assert a == {"reactants": [12, 15], "products": [31, 40], "multiplicity": 3}
+    assert b == {"reactants": [12], "products": [31, 40], "multiplicity": 3, "mapped_smiles": "[CH3:1][CH3:2]>>x"}
+    assert none is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("ts, text", [
+    (None, "<strong>2</strong> molecule(s) still running (5 active tasks)"),
+    ({"total": 1, "in_flight": 0}, "<strong>2</strong> molecule(s) still running (5 active tasks)"),
+    ({"total": 3, "in_flight": 2}, "<strong>2</strong> molecule(s) and <strong>2</strong> transition-state reactions"
+                                   " still running (5 active tasks)"),
+])
+def test_the_running_banner_names_reactions_only_when_they_run(ts, text):
+    data = {"in_flight_molecules": 2, "in_flight_tasks": 5}
+    if ts is not None:
+        data["transition_states"] = ts
+    script = _functions("escHtml", "runningText") + f"\nprocess.stdout.write(JSON.stringify(runningText({json.dumps(data)})));"
+    assert _node(script) == text
+    only = {"in_flight_molecules": 0, "in_flight_tasks": 1, "transition_states": {"in_flight": 1}}
+    script = _functions("escHtml", "runningText") + f"\nprocess.stdout.write(JSON.stringify(runningText({json.dumps(only)})));"
+    assert _node(script) == "<strong>1</strong> transition-state reaction still running (1 active task)"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_banner_of_a_project_without_reactions_is_unchanged():
+    out = _run_overlay("""
+        replies['/api/projects/nho%3Ap'] = {status: 200, body: {status: 'running', total_molecules: 3,
+            completed_molecules: 1, in_flight_molecules: 2, in_flight_tasks: 1, molecules: [],
+            submission_progress: {started: 3, total: 3}, success_rate: {successful_molecules: 1, total_molecules: 3}}};
+        activateRoute('projects.summary');
+        await idle();
+        out.text = document.getElementById('psbText').innerHTML;
+        out.detail = document.getElementById('psbDetail').textContent;
+    """, _projects_code(), _functions("fmtTime"))
+    assert out["text"] == "<strong>2</strong> molecule(s) still running (1 active task)"
+    assert out["detail"] == "1 of 3 complete"

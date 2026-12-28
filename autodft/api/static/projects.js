@@ -27,7 +27,8 @@ function ensureProjects(ui, summary) {
     return Promise.resolve();
 }
 
-var EMPTY_STATES = ['projectEmptyState', 'moleculesEmptyState', 'saEmptyState', 'ppEmptyState', 'mtEmptyState'];
+var EMPTY_STATES = ['projectEmptyState', 'moleculesEmptyState', 'saEmptyState', 'ppEmptyState', 'mtEmptyState',
+                    'tsEmptyState'];
 var emptyTexts = {}, projectsLoaded = false;
 
 // No project to show: the selects read label, the empty states show.
@@ -37,6 +38,7 @@ function showNoProjects(label) {
     var selSA   = document.getElementById('projectSelectSA');
     var selPP   = document.getElementById('projectSelectPP');
     var selMT   = document.getElementById('projectSelectMethods');
+    var selTS   = document.getElementById('projectSelectTS');
     currentProject = projectShown = null;
     var empty = '<option value="">' + escHtml(label) + '</option>';
     sel.innerHTML = empty;
@@ -44,6 +46,7 @@ function showNoProjects(label) {
     if (selSA)   selSA.innerHTML   = empty;
     if (selPP)   selPP.innerHTML   = empty;
     if (selMT)   selMT.innerHTML   = empty;
+    if (selTS)   selTS.innerHTML   = empty;
     ['projectCards', 'projectExportSection', 'projectMoleculesSection', 'projectStatusBanner',
      'projectExtendSection'].forEach(function (id) {
         document.getElementById(id).style.display = 'none';
@@ -65,6 +68,10 @@ function showNoProjects(label) {
         document.getElementById('mtEmptyState').style.display = 'block';
         document.getElementById('mtCards').style.display = 'none';
     }
+    if (document.getElementById('tsEmptyState')) {
+        document.getElementById('tsEmptyState').style.display = 'block';
+        document.getElementById('tsBody').style.display = 'none';
+    }
 }
 
 // ui: under the loading overlay (navigation, not timers).
@@ -78,9 +85,10 @@ async function fetchProjects(ui) {
         var selSA     = document.getElementById('projectSelectSA');
         var selPP     = document.getElementById('projectSelectPP');
         var selMT     = document.getElementById('projectSelectMethods');
+        var selTS     = document.getElementById('projectSelectTS');
         var prev      = sel.value || (selMols && selMols.value)
                         || (selSA && selSA.value) || (selPP && selPP.value)
-                        || (selMT && selMT.value) || '';
+                        || (selMT && selMT.value) || (selTS && selTS.value) || '';
 
         var note = document.getElementById('projectSwitchNote');
         note.style.display = 'none';
@@ -108,6 +116,7 @@ async function fetchProjects(ui) {
         if (selSA)   selSA.innerHTML   = html;
         if (selPP)   selPP.innerHTML   = html;
         if (selMT)   selMT.innerHTML   = html;
+        if (selTS)   selTS.innerHTML   = html;
 
         if (prev && projectCache.some(function (p) { return p.name === prev; })) {
             sel.value = prev;
@@ -115,6 +124,7 @@ async function fetchProjects(ui) {
             if (selSA)   selSA.value   = prev;
             if (selPP)   selPP.value   = prev;
             if (selMT)   selMT.value   = prev;
+            if (selTS)   selTS.value   = prev;
         } else if (prev) {
             // Wiped (or moved) meanwhile: the select fell back to the first project.
             note.textContent = prev + ' no longer exists; showing ' + sel.value + '.';
@@ -133,6 +143,20 @@ async function fetchProjects(ui) {
             el.textContent = 'Could not load projects: ' + err.message;
         });
     }
+}
+
+// The running banner; transition_states is there only for a project with reactions.
+function runningText(data) {
+    var tasks = ' (' + escHtml(data.in_flight_tasks) + ' active task' + (data.in_flight_tasks === 1 ? '' : 's') + ')';
+    var ts = data.transition_states;
+    if (!ts || !ts.in_flight) {
+        return '<strong>' + escHtml(data.in_flight_molecules) + '</strong> molecule(s) still running' + tasks;
+    }
+    var reactions = '<strong>' + escHtml(ts.in_flight) + '</strong> transition-state reaction' +
+                    (ts.in_flight === 1 ? '' : 's');
+    if (!data.in_flight_molecules) return reactions + ' still running' + tasks;
+    return '<strong>' + escHtml(data.in_flight_molecules) + '</strong> molecule(s) and ' + reactions +
+           ' still running' + tasks;
 }
 
 async function loadProjectDetail(name, ui) {
@@ -159,9 +183,7 @@ async function loadProjectDetail(name, ui) {
         var totalMols = data.total_molecules || 0;
         var doneMols  = data.completed_molecules || 0;
         if (data.status === 'running') {
-            text.innerHTML =
-                '<strong>' + escHtml(data.in_flight_molecules) + '</strong> molecule(s) still running' +
-                ' (' + escHtml(data.in_flight_tasks) + ' active task' + (data.in_flight_tasks === 1 ? '' : 's') + ')';
+            text.innerHTML = runningText(data);
             detail.textContent = doneMols + ' of ' + totalMols + ' complete';
         } else if (data.status === 'complete') {
             text.innerHTML = '<strong>All ' + escHtml(totalMols) + ' molecule(s) complete</strong> — every task ended successfully';
@@ -390,7 +412,7 @@ async function runExport() {
 (function () {
     function syncSelects(value) {
         ['projectSelect', 'projectSelectMols', 'projectSelectSA', 'projectSelectPP',
-         'projectSelectMethods'].forEach(function (id) {
+         'projectSelectMethods', 'projectSelectTS'].forEach(function (id) {
             var el = document.getElementById(id);
             if (el && el.value !== value) el.value = value;
         });
@@ -430,6 +452,14 @@ async function runExport() {
             currentProject = this.value;
             syncSelects(this.value);
             loadMethodsPage();
+        });
+    }
+    var altTS = document.getElementById('projectSelectTS');
+    if (altTS) {
+        altTS.addEventListener('change', function () {
+            currentProject = this.value;
+            syncSelects(this.value);
+            loadTransitionStatesPage();
         });
     }
     document.getElementById('exportProjectBtn').addEventListener('click', function () { openExportModal(false); });
