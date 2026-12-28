@@ -188,6 +188,14 @@ def _settle_h(px: np.ndarray, rx: np.ndarray, symbols: list, kept: set, fixed: s
     return kabsch_onto(px[order], rx)
 
 
+def settled_rmsd(a: str, b: str) -> float:
+    """All-atom RMSD of *a* onto *b* after relabelling each atom's terminal H (a rotated methyl is the same geometry)."""
+    symbols, pa, _ = _read(a)
+    pb = _read(b)[1]
+    x = _settle_h(pa, pb, symbols, bonds([a]) & bonds([b]), set())
+    return float(np.sqrt(((x - pb) ** 2).sum(1).mean()))
+
+
 def _pull(pairs: Iterable[tuple], r: float) -> list:
     return [("B", i, j, r) for i, j in pairs]
 

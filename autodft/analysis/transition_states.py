@@ -30,7 +30,6 @@ from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import ts_parser
 from autodft.qm.orca.advanced import effective_header
 from autodft.qm.orca.blocks import _SOLVATION_RE
-from autodft.ts import mapping
 
 TEMPERATURE = 298.15  # K
 # 1 atm -> 1 M: RT ln(24.46) per species (D17); 24.46 L/mol is an ideal gas at 1 atm and 298.15 K.
@@ -219,7 +218,7 @@ def _conformers(session: Session, reaction: TsReaction, tasks: list) -> list:
         rmsd = None
         if xyz and xyz0:
             try:
-                rmsd = round(mapping.rmsd_aligned(engine._coords(xyz), engine._coords(xyz0)), 4)
+                rmsd = round(engine._rmsd(xyz, xyz0), 4)
             except ValueError:
                 pass
         out.append({

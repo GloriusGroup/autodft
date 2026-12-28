@@ -500,6 +500,30 @@ def test_dedup_needs_both_geometry_and_energy():
     assert ts.dedup([(0, a, -1.0), (1, _moved(TS_XYZ, [1], [0, 1.0, 0]), -1.0)]) == [0, 1]
 
 
+# The pilot's CH3. + C2H4 TS (wB97X-D3/def2-SVP); GOAT returned it with the methyl turned by 120°.
+METHYL_TS = """10
+CH3 + C2H4 TS
+C -1.177241 -0.740872 -0.638869
+H -0.592057 -1.102828 -1.488051
+H -1.300207 -1.431585 0.199201
+H -2.027087 -0.091937 -0.869076
+C 1.409141 0.222898 0.636012
+C 0.250212 0.828286 0.265836
+H 1.527755 -0.225199 1.627534
+H 2.240067 0.102870 -0.066215
+H 0.188939 1.382360 -0.675414
+H -0.519522 1.056007 1.009041
+"""
+
+
+def test_a_turned_methyl_is_the_same_ts_conformer():
+    lines = METHYL_TS.splitlines()
+    turned = "\n".join(lines[:3] + [lines[4], lines[5], lines[3]] + lines[6:]) + "\n"
+    assert ts.mapping.rmsd_aligned(ts._coords(turned), ts._coords(METHYL_TS)) > ts.SKIP_RMSD
+    assert ts.dedup([(0, METHYL_TS, -1.0), (1, turned, -1.0 + 1e-6)]) == [0]
+    assert ts.pick_conformers(METHYL_TS, [MoleculeGeometry(id=1, xyz_data=turned, relative_energy=0.0)]) == []
+
+
 def test_no_singlepoint_fails_the_reaction(session, project, tmp_path):
     reaction = _to_confsearch(session, project, tmp_path)
     [goat] = _tasks(session, reaction, "confsearch")

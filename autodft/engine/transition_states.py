@@ -962,7 +962,7 @@ def _stage_confsearch(ctx: _Ctx) -> None:
 
 
 def _rmsd(a: str, b: str) -> float:
-    return mapping.rmsd_aligned(_coords(a), _coords(b))
+    return endpoints.settled_rmsd(a, b)
 
 
 def pick_conformers(ts0: str, rows: list, n: int = N_CONFORMERS - 1, window: float = WINDOW) -> list:
