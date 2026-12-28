@@ -24,7 +24,7 @@ from autodft.models import (
 )
 from autodft.models.enums import ProjectJobKind
 from autodft.models.project_job import ProjectJob
-from autodft.models.ts_reaction import STAGES, TsReaction
+from autodft.models.ts_reaction import STAGES, TsReaction  # noqa: F401
 from autodft.qm.orca import ts_parser
 from autodft.qm.orca.parser import GXTB_FALLBACK, OrcaParser, format_checks
 from autodft.ts import endpoints
@@ -658,15 +658,22 @@ def test_endpoint_gate_reports_a_close_contact(session, project, tmp_path):
     reaction = _da(session, project)
     _tick(session)
     [rc] = _tasks(session, reaction, "endpoints")
-    _finish(session, rc, tmp_path, _apart(session, reaction))
+    apart = _apart(session, reaction)
+    _finish(session, rc, tmp_path, apart)
     m = json.loads(reaction.mapping_json)
-    close = _moved(_apart(session, reaction), range(10, 16), [-6.9, 0, 0])
+    x = endpoints._read(apart)[1]
+    symbols = endpoints._read(apart)[0]
+    a = next(i for i in range(10) if symbols[i] == "H")
+    b = next(i for i in range(10, 16) if symbols[i] == "H")
+    out = (x[a] - x[:10].mean(0)) / np.linalg.norm(x[a] - x[:10].mean(0))
+    close = _moved(apart, range(10, 16), x[a] + 1.7 * out - x[b])
+    assert endpoints.graph_ok(close, [tuple(e) for e in m["reactant_bonds"]])
+    assert 1.0 < endpoints.min_contact(close, m["reactant_fragments"]) < endpoints.MIN_CONTACT
     geom = _geom(session, rc.output_geometry_id)
     geom.xyz_data = close
     session.add(geom)
     session.commit()
-    why = ts._endpoint_gate(session, rc, m)
-    assert why is not None and ("contact" in why or "bonds" in why)
+    assert "has a contact of" in ts._endpoint_gate(session, rc, m)
 
 
 def _sn2(session, project):
@@ -786,47 +793,163 @@ def test_the_pipeline_runs_step_4d_after_4c(session, monkeypatch):
     assert labels.index("4d: advance transition states") == labels.index("4c: start work from S0*") + 1
 
 
-# -- retry and delete -----------------------------------------------------------
+# -- repeatable errors end the reaction; one raising reaction leaves no rows -----
 
-def test_retry_restarts_a_failed_reaction_at_its_stage(session, project, tmp_path):
-    reaction = _to_neb(session, project)
-    [neb] = _tasks(session, reaction, "neb")
-    _fail_task(session, neb, tmp_path, "['NEB Convergence']")
+def test_a_species_geometry_gone_at_endpoints_fails_the_reaction(session, project, tmp_path):
+    reaction = _da(session, project)
     _tick(session)
-    _fail_task(session, _tasks(session, reaction, "neb")[1], tmp_path, "['NEB Convergence']")
-    _tick(session)
-    assert reaction.status == "failed"
-    ends = (neb.input_geometry_id, _inputs(neb)["product_geometry_id"])
-    ts.retry_reaction(session, reaction)
-    session.commit()
-    with pytest.raises(ts.ReactionRefused) as info:
-        ts.retry_reaction(session, reaction)
-    assert info.value.status == 409
-    assert (reaction.stage, reaction.status, reaction.error, reaction.neb_level) == ("neb", "running", None, "gxtb")
-    assert _tasks(session, reaction) == [] and all(_geom(session, g) is not None for g in ends)
-    _tick(session)
-    [again] = _tasks(session, reaction, "neb")
-    assert (again.input_geometry_id, _inputs(again)["product_geometry_id"]) == ends
-
-
-def test_retry_refuses_while_jobs_run(session, project, tmp_path):
-    reaction = _to_neb(session, project)
-    [neb] = _tasks(session, reaction, "neb")
-    session.add(ComputationJob(task_id=neb.id, attempt=1, job_path=str(tmp_path), slurm_jobid="1",
-                               slurm_status="RUNNING"))
-    reaction.status = "failed"
+    [rc] = _tasks(session, reaction, "endpoints")
+    reaction.options_json = json.dumps({**json.loads(reaction.options_json),
+                                        "species_geometry_ids": {"reactants": [99999, 99998], "products": [99997]}})
     session.add(reaction)
     session.commit()
-    with pytest.raises(ts.ReactionRefused, match="jobs queued or running"):
-        ts.retry_reaction(session, reaction)
+    _fail_task(session, rc, tmp_path)
+    _tick(session)
+    assert (reaction.status, reaction.error) == ("failed", "no endpoints: a reactant geometry is gone")
 
 
-def test_delete_removes_the_reaction_and_its_host(session, project, tmp_path):
+def test_a_rerun_neb_is_waited_for_and_its_failure_ends_the_reaction(session, project, tmp_path):
     reaction = _to_ts_opt(session, project, tmp_path)
-    host_id, reaction_id = reaction.host_molecule_id, reaction.id
-    counts = ts.delete_reaction(session, reaction)
+    [neb] = _tasks(session, reaction, "neb")
+    neb.status = TaskStatus.created  # as rerun_task leaves it
+    session.add(neb)
     session.commit()
-    assert counts["ts_reactions"] == 1 and counts["molecules"] == 1 and counts["tasks"] == 2
-    assert session.get(TsReaction, reaction_id) is None and session.get(Molecule, host_id) is None
-    assert session.exec(select(MoleculeState).where(MoleculeState.molecule_id == host_id)).all() == []
-    assert len(session.exec(select(Molecule)).all()) == 2
+    _ticks_idle(session, reaction)
+    _fail_task(session, neb, tmp_path)
+    _tick(session)
+    assert (reaction.status, reaction.error) == ("failed", "the NEB this stage builds on is gone")
+
+
+def test_a_reaction_whose_host_is_gone_fails(session, project):
+    from sqlmodel import delete
+
+    reaction = _to_neb(session, project)
+    host_id = reaction.host_molecule_id
+    for task in _tasks(session, reaction):
+        session.delete(task)
+    session.exec(delete(MoleculeGeometry).where(MoleculeGeometry.state_id == _host(session, reaction).id))
+    session.exec(delete(MoleculeState).where(MoleculeState.molecule_id == host_id))
+    session.exec(delete(Molecule).where(Molecule.id == host_id))
+    session.commit()
+    _tick(session)
+    assert (reaction.status, reaction.error) == ("failed", "the host molecule or its state is gone")
+
+
+def test_a_raising_reaction_leaves_no_rows_and_the_others_advance(session, project, tmp_path, monkeypatch):
+    stuck = _to_ts_opt(session, project, tmp_path)
+    hcn, hnc = (session.get(MoleculeState, json.loads(ids)[0])
+                for ids in (stuck.reactant_state_ids, stuck.product_state_ids))
+    fresh = _create(session, [hnc], [hcn])
+    state = _host(session, stuck)
+
+    def broken(ctx):
+        ctx.session.add(MoleculeGeometry(state_id=ctx.state.id, xyz_data=TS_XYZ, label="half-written"))
+        ctx.session.flush()
+        raise RuntimeError("boom")
+
+    monkeypatch.setitem(ts._STAGE_FNS, "ts_opt", broken)
+    _tick(session)
+    assert session.exec(select(MoleculeGeometry).where(MoleculeGeometry.label == "half-written")).all() == []
+    assert (stuck.stage, stuck.status) == ("ts_opt", "running")
+    assert fresh.stage == "neb" and len(_tasks(session, fresh, "neb")) == 1
+    assert session.exec(select(MoleculeGeometry).where(MoleculeGeometry.state_id == state.id)).all()
+
+
+def test_mapping_runs_before_any_write(session, project, tmp_path, monkeypatch):
+    stuck = _to_ts_opt(session, project, tmp_path)
+    hcn, hnc = (session.get(MoleculeState, json.loads(ids)[0])
+                for ids in (stuck.reactant_state_ids, stuck.product_state_ids))
+    _create(session, [hnc], [hcn])
+    calls = []
+    real_map, real_advance = ts._map, ts._advance
+    monkeypatch.setattr(ts, "_map", lambda *a: calls.append("map") or real_map(*a))
+    monkeypatch.setattr(ts, "_advance", lambda *a: calls.append("advance") or real_advance(*a))
+    _tick(session)
+    assert calls == ["map", "advance", "advance"]
+
+
+# -- real fixtures through the judge ---------------------------------------------
+
+def _judge_failed(session, task, fixture_dir, tmp_path):
+    from autodft.engine.state_machine import create_retry_jobs
+
+    path = tmp_path / f"judged_{task.id}"
+    shutil.copytree(fixture_dir, path)
+    task.status = TaskStatus.pending
+    job = ComputationJob(task_id=task.id, attempt=1, job_path=str(path), slurm_status="COMPLETED")
+    session.add_all([task, job])
+    session.commit()
+    _process_finished_job(session, job.id, OrcaParser(), 3)
+    create_retry_jobs(session, Settings(), False)
+    session.commit()
+    return session.get(ComputationJob, job.id)
+
+
+def test_a_real_gxtb_fallback_neb_switches_to_gfn2(session, project, tmp_path):
+    reaction = _create(session, [project("vinyl_alcohol", "C=CO")], [project("acetaldehyde", "CC=O")])
+    _tick(session)
+    [neb] = _tasks(session, reaction, "neb")
+    job = _judge_failed(session, neb, FIXTURES / "orca7" / "ts_neb_fallback", tmp_path)
+    assert GXTB_FALLBACK in job.fail_reason and neb.status == TaskStatus.failed
+    _tick(session)
+    assert reaction.neb_level == "gfn2" and [_inputs(t)["level"] for t in _tasks(session, reaction, "neb")] == [
+        "gxtb", "gfn2"]
+
+
+def test_a_real_neb_and_goat_ensemble_drive_the_conformer_fan_out(session, project, tmp_path):
+    reaction = _create(session, [project("vinyl_alcohol", "C=CO")], [project("acetaldehyde", "CC=O")])
+    _tick(session)
+    [neb] = _tasks(session, reaction, "neb")
+    _judge(session, neb, "ts_neb", tmp_path)
+    _tick(session)
+    [opt] = _tasks(session, reaction, "ts_opt")
+    saddle = _geom(session, neb.output_geometry_id).xyz_data
+    assert saddle == (ORCA6 / "ts_neb" / ts_parser.NEB_TS_XYZ).read_text()
+    _finish(session, opt, tmp_path, saddle, energy=-153.7, record={"energy": -153.7, "free_energy_correction": 0.03})
+    _tick(session)
+    [irc] = _tasks(session, reaction, "irc")
+    _fail_task(session, irc, tmp_path, "['IRC Endpoints']")
+    _tick(session)
+    [goat] = _tasks(session, reaction, "confsearch")
+    _judge(session, goat, "ts_goat", tmp_path)
+    rows = session.exec(select(MoleculeGeometry).where(MoleculeGeometry.origin_task_id == goat.id)).all()
+    assert rows and all(g.label.startswith("ts_conf_") for g in rows)
+    _tick(session)
+    expected = ts.pick_conformers(saddle, rows)
+    confs = _tasks(session, reaction, "conf_opt")
+    assert [t.input_geometry_id for t in confs] == [g.id for g in expected]
+    assert reaction.stage == ("conf_opt" if expected else "singlepoint")
+
+
+def test_a_one_to_two_reaction_walks_to_done(session, project, tmp_path):
+    reaction = _create(session, [project("cyclohexene", "C1=CCCCC1")],
+                       [project("butadiene", "C=CC=C"), project("ethylene", "C=C")])
+    _tick(session)
+    [pc] = _tasks(session, reaction, "endpoints")
+    assert _inputs(pc)["role"] == "pc" and _geom(session, pc.input_geometry_id).label == "ts_start"
+    m = json.loads(reaction.mapping_json)
+    product = endpoints.renumber([_xyz("butadiene"), _xyz("ethylene")], m["mapping"])
+    away = [i for i, f in enumerate(m["product_fragments"]) if f == 1]
+    complex_ = _moved(product, away, [8.0, 0, 0])
+    _finish(session, pc, tmp_path, complex_)
+    _tick(session)
+    [neb] = _tasks(session, reaction, "neb")
+    reactant = _geom(session, neb.input_geometry_id)
+    assert (reactant.label, reactant.origin_task_id) == ("ts_reactant", None)
+    assert _inputs(neb)["product_geometry_id"] == pc.output_geometry_id
+    _finish(session, neb, tmp_path, reactant.xyz_data)
+    _tick(session)
+    [opt] = _tasks(session, reaction, "ts_opt")
+    _finish(session, opt, tmp_path, reactant.xyz_data, record={"energy": -234.0, "free_energy_correction": 0.1})
+    _tick(session)
+    [irc] = _tasks(session, reaction, "irc")
+    _finish(session, irc, tmp_path, record={"irc_end_xyz": [complex_, reactant.xyz_data]})
+    _tick(session)
+    assert reaction.flag is None
+    [goat] = _tasks(session, reaction, "confsearch")
+    _fail_task(session, goat, tmp_path)
+    _tick(session)
+    [sp] = _tasks(session, reaction, "singlepoint")
+    _finish(session, sp, tmp_path, record={"energy": -234.5})
+    _tick(session)
+    assert (reaction.stage, reaction.status, reaction.flag) == ("done", "successful", None)

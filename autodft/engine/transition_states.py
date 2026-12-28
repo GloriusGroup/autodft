@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Callable, NamedTuple, Optional, Sequence
 
 import numpy as np
-from sqlalchemy import false, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, select
 
@@ -31,7 +30,7 @@ from autodft.models import (
     ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
 from autodft.models.state import state_metadata
-from autodft.models.ts_reaction import STAGES, TsReaction
+from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import ts_inputs, ts_parser, versions
 from autodft.qm.orca.parser import failed_checks
 from autodft.ts import endpoints, mapping, species
@@ -322,22 +321,33 @@ def advance_transition_states(session: Session, settings: Settings) -> None:
     if not live:
         return
     paused = paused_project_names(session)
-    mapped = 0
-    for reaction in live:
-        host = session.get(Molecule, reaction.host_molecule_id)
-        if host is None or host.archived or host.project_name in paused:
+    hosts = {r.id: session.get(Molecule, r.host_molecule_id) for r in live}
+    runnable = [r for r in live if hosts[r.id] is None
+                or not (hosts[r.id].archived or hosts[r.id].project_name in paused)]
+    # Mapping takes seconds: all of it runs before this step's first write takes the SQLite lock.
+    waiting = [r for r in runnable if r.stage == "mapping" and hosts[r.id] is not None]
+    mapped = {r.id: _map(session, r) for r in waiting[:MAPPINGS_PER_TICK]}
+    _open_transaction(session)
+    for reaction in runnable:
+        if reaction.stage == "mapping" and reaction.id not in mapped and hosts[reaction.id] is not None:
             continue
-        if reaction.stage == "mapping":
-            if mapped >= MAPPINGS_PER_TICK:
-                continue
-            mapped += 1
         try:
-            _advance(session, reaction, host)
+            with session.begin_nested():
+                _advance(session, reaction, hosts[reaction.id], mapped.get(reaction.id))
         except SQLAlchemyError:
             raise  # the session is unusable; the step rolls back
-        except Exception:  # noqa: BLE001 - one reaction must not stop the rest
+        except Exception:  # noqa: BLE001 - one reaction must not stop the rest; its writes are rolled back
             logger.exception("TS step failed for reaction %d", reaction.id)
     session.flush()
+
+
+def _open_transaction(session: Session) -> None:
+    """Begin the step's transaction, so a savepoint's RELEASE does not commit on its own (pysqlite)."""
+    if session.get_bind().dialect.name != "sqlite":
+        return
+    connection = session.connection()
+    if not connection.connection.dbapi_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN")
 
 
 class _Ctx(NamedTuple):
@@ -345,22 +355,28 @@ class _Ctx(NamedTuple):
     reaction: TsReaction
     state: MoleculeState
     tasks: list  # (task, inputs) of the host state, by id
+    mapped: object = None  # _map's result for a reaction at mapping
 
 
-def _advance(session: Session, reaction: TsReaction, host: Molecule) -> None:
-    state = session.exec(select(MoleculeState).where(MoleculeState.molecule_id == host.id)).first()
+def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], mapped=None) -> None:
+    state = host_state(session, reaction) if host is not None else None
     if state is None:
-        _fail(reaction, "the host state is missing")
-        return
+        _fail(reaction, "the host molecule or its state is gone")
     while reaction.status in _LIVE:
         stage = reaction.stage
-        _STAGE_FNS[stage](_Ctx(session, reaction, state, _host_tasks(session, state)))
+        _STAGE_FNS[stage](_Ctx(session, reaction, state, host_tasks(session, state), mapped))
         if reaction.stage == stage:
             break
     session.add(reaction)
 
 
-def _host_tasks(session: Session, state: MoleculeState) -> list:
+def host_state(session: Session, reaction: TsReaction) -> Optional[MoleculeState]:
+    """The TS state of *reaction*'s host molecule."""
+    return session.exec(select(MoleculeState).where(MoleculeState.molecule_id == reaction.host_molecule_id)).first()
+
+
+def host_tasks(session: Session, state: MoleculeState) -> list:
+    """(task, inputs) of the host *state*, oldest first."""
     tasks = session.exec(select(ComputationTask).where(ComputationTask.state_id == state.id)
                          .order_by(col(ComputationTask.id))).all()
     return [(t, _inputs(t)) for t in tasks]
@@ -421,12 +437,12 @@ def _failure(session: Session, task: ComputationTask) -> str:
     return f"task {task.id}: {_reason(session, task) or 'failed'}"
 
 
-def _options(reaction: TsReaction) -> dict:
+def reaction_options(reaction: TsReaction) -> dict:
     return json.loads(reaction.options_json) if reaction.options_json else {}
 
 
 def _species_xyz(session: Session, reaction: TsReaction) -> tuple[list, list]:
-    ids = _options(reaction).get("species_geometry_ids")
+    ids = reaction_options(reaction).get("species_geometry_ids")
     if not ids:
         raise endpoints.EndpointError("the reaction names no species geometries")
     out = []
@@ -451,30 +467,40 @@ def _build(session: Session, reaction: TsReaction, stretch: Optional[float] = No
     return endpoints.build(reactants, products, found, stretch)
 
 
+def _pairs(bonds) -> list:
+    return sorted([int(i), int(j)] for i, j in bonds)
+
+
+def _map(session: Session, reaction: TsReaction):
+    """(MappingResult, Endpoints), or the failure text; reads only."""
+    try:
+        reactants, products = _species_xyz(session, reaction)
+        found = mapping.map_reaction(reactants, products, reaction_options(reaction).get("mapped_smiles"))
+    except (mapping.MappingError, endpoints.EndpointError) as exc:
+        return f"no mapping: {exc}"
+    try:
+        return found, endpoints.build(reactants, products, found)
+    except endpoints.EndpointError as exc:
+        return f"no endpoints: {exc}"
+
+
 def _stage_mapping(ctx: _Ctx) -> None:
     reaction = ctx.reaction
-    try:
-        reactants, products = _species_xyz(ctx.session, reaction)
-        found = mapping.map_reaction(reactants, products, _options(reaction).get("mapped_smiles"))
-    except (mapping.MappingError, endpoints.EndpointError) as exc:
-        _fail(reaction, f"no mapping: {exc}")
+    result = ctx.mapped if ctx.mapped is not None else _map(ctx.session, reaction)
+    if isinstance(result, str):
+        _fail(reaction, result)
         return
-    try:
-        ends = endpoints.build(reactants, products, found)
-    except endpoints.EndpointError as exc:
-        _fail(reaction, f"no endpoints: {exc}")
-        return
-    pairs = lambda bonds: sorted([int(i), int(j)] for i, j in bonds)  # noqa: E731
+    found, ends = result
     reaction.mapping_json = json.dumps({
-        "kind": ends.kind, "mapping": [int(p) for p in found.mapping], "formed": pairs(found.formed),
-        "broken": pairs(found.broken), "n_matches": found.n_matches, "n_rearrangements": found.n_rearrangements,
-        "truncated": found.truncated, "reactant_bonds": pairs(ends.reactant_bonds),
-        "product_bonds": pairs(ends.product_bonds), "reactant_fragments": ends.reactant_fragments,
+        "kind": ends.kind, "mapping": [int(p) for p in found.mapping], "formed": _pairs(found.formed),
+        "broken": _pairs(found.broken), "n_matches": found.n_matches, "n_rearrangements": found.n_rearrangements,
+        "truncated": found.truncated, "reactant_bonds": _pairs(ends.reactant_bonds),
+        "product_bonds": _pairs(ends.product_bonds), "reactant_fragments": ends.reactant_fragments,
         "product_fragments": ends.product_fragments,
     })
     reaction.active_bonds_json = json.dumps({
-        "formed": pairs(found.formed), "broken": pairs(found.broken),
-        "union": pairs(ends.reactant_bonds | ends.product_bonds), "mode": None,
+        "formed": _pairs(found.formed), "broken": _pairs(found.broken),
+        "union": _pairs(ends.reactant_bonds | ends.product_bonds), "mode": None,
     })
     _to(reaction, "endpoints")
 
@@ -484,21 +510,16 @@ def _stage_mapping(ctx: _Ctx) -> None:
 _LABELS = {"rc": "ts_reactant", "pc": "ts_product"}
 
 
-def _endpoint_task(ctx: _Ctx, role: str, start_id: int, stretch: Optional[float]) -> None:
-    ends = _build(ctx.session, ctx.reaction, stretch)
+def _endpoint_task(ctx: _Ctx, role: str, ends: endpoints.Endpoints, stretch: Optional[float],
+                   rc: Optional[ComputationTask]) -> None:
+    """One endpoint optimisation of *role* from *ends* (built at *stretch*); a 2->2 pc starts from the rc output."""
+    start = rc.output_geometry_id if rc is not None else _new_geometry(ctx, ends.start, "ts_start").id
     constraints = ends.pc_constraints if ends.kind == "2to2" and role == "pc" else ends.constraints
     inputs = {"role": role, "constraints": [list(c) for c in constraints]}
     if stretch is not None:
         inputs["stretch"] = stretch
     # xTB stages ignore the header text (job_input); the optimisation header is a placeholder.
-    _new_task(ctx, TaskType.ts_endpoints, "endpoints", ctx.state.optimization_header_id, start_id, **inputs)
-
-
-def _start(ctx: _Ctx, role: str, stretch: Optional[float], rc: Optional[ComputationTask]) -> int:
-    """Input geometry of an endpoint optimisation: the rc's output for a 2->2 pc, else the built start."""
-    if rc is not None:
-        return rc.output_geometry_id
-    return _new_geometry(ctx, _build(ctx.session, ctx.reaction, stretch).start, "ts_start").id
+    _new_task(ctx, TaskType.ts_endpoints, "endpoints", ctx.state.optimization_header_id, start, **inputs)
 
 
 def _endpoint_gate(session: Session, task: ComputationTask, m: dict) -> Optional[str]:
@@ -522,12 +543,18 @@ def _endpoint_gate(session: Session, task: ComputationTask, m: dict) -> Optional
     return None
 
 
-def _endpoint_step(ctx: _Ctx, role: str, m: dict, rc: Optional[ComputationTask] = None) -> Optional[ComputationTask]:
-    """Run *role*'s optimisation (one retry at 3.5 Å); its passing task, or None while open or failed."""
+def _endpoint_step(ctx: _Ctx, role: str, m: dict, rc: Optional[ComputationTask] = None,
+                   ends: Optional[endpoints.Endpoints] = None) -> Optional[ComputationTask]:
+    """Run *role*'s optimisation (one retry at 3.5 Å); its passing task, or None while open or failed.
+
+    *ends*: the Endpoints already built at the default stretch, if any.
+    """
     tasks = _of(ctx, "endpoints", role=role)
     if not tasks:
         stretch = _inputs(rc).get("stretch") if rc is not None else None
-        _endpoint_task(ctx, role, _start(ctx, role, stretch, rc), stretch)
+        if ends is None or stretch is not None:
+            ends = _build(ctx.session, ctx.reaction, stretch)
+        _endpoint_task(ctx, role, ends, stretch, rc)
         return None
     last = tasks[-1]
     if _open(last):
@@ -537,13 +564,20 @@ def _endpoint_step(ctx: _Ctx, role: str, m: dict, rc: Optional[ComputationTask] 
         return last
     if len(tasks) == 1:
         stretch = endpoints.RETRY_STRETCH
-        _endpoint_task(ctx, role, _start(ctx, role, stretch, rc), stretch)
+        _endpoint_task(ctx, role, _build(ctx.session, ctx.reaction, stretch), stretch, rc)
         return None
     _fail(ctx.reaction, f"endpoints failed: {why}")
     return None
 
 
 def _stage_endpoints(ctx: _Ctx) -> None:
+    try:
+        _endpoints(ctx)
+    except endpoints.EndpointError as exc:
+        _fail(ctx.reaction, f"no endpoints: {exc}")
+
+
+def _endpoints(ctx: _Ctx) -> None:
     m = _mapping(ctx.reaction)
     kind = m["kind"]
     if kind == "1to1":
@@ -554,13 +588,13 @@ def _stage_endpoints(ctx: _Ctx) -> None:
         _to(ctx.reaction, "neb")
         return
     if kind in ("2to1", "1to2"):
-        role = "rc" if kind == "2to1" else "pc"
+        role, ends = ("rc" if kind == "2to1" else "pc"), None
         if not _of(ctx, "endpoints"):
             # The side as is: the product of 2->1 in reactant order, the reactant of 1->2.
             ends = _build(ctx.session, ctx.reaction)
             fixed = "pc" if role == "rc" else "rc"
             _new_geometry(ctx, ends.product if fixed == "pc" else ends.reactant, _LABELS[fixed])
-        if _endpoint_step(ctx, role, m) is not None:
+        if _endpoint_step(ctx, role, m, ends=ends) is not None:
             _to(ctx.reaction, "neb")
         return
     rc = _endpoint_step(ctx, "rc", m)
@@ -626,12 +660,24 @@ def _stage_neb(ctx: _Ctx) -> None:
         return
     # P5: once at GFN2-xTB between the same ends.
     reaction.neb_level = "gfn2"
+    _touch(reaction)
     _new_task(ctx, TaskType.ts_neb, "neb", last.header_id, last.input_geometry_id, role="neb",
               product_geometry_id=_inputs(last)["product_geometry_id"], level="gfn2")
 
 
-def _neb(ctx: _Ctx) -> ComputationTask:
-    return [t for t in _of(ctx, "neb") if t.status == TaskStatus.successful][-1]
+def _built_on(ctx: _Ctx, stage: str, what: str) -> Optional[ComputationTask]:
+    """The latest successful task of an earlier *stage*; None while one is open (re-run), else the reaction fails."""
+    tasks = _of(ctx, stage)
+    done = [t for t in tasks if t.status == TaskStatus.successful]
+    if done:
+        return done[-1]
+    if not any(_open(t) for t in tasks):
+        _fail(ctx.reaction, f"the {what} this stage builds on is gone")
+    return None
+
+
+def _neb(ctx: _Ctx) -> Optional[ComputationTask]:
+    return _built_on(ctx, "neb", "NEB")
 
 
 def _ci_geometry(ctx: _Ctx, neb: ComputationTask) -> Optional[int]:
@@ -646,6 +692,8 @@ def _ci_geometry(ctx: _Ctx, neb: ComputationTask) -> Optional[int]:
 def _stage_ts_opt(ctx: _Ctx) -> None:
     tasks = _of(ctx, "ts_opt")
     neb = _neb(ctx)
+    if neb is None:
+        return
     if not tasks:
         _new_task(ctx, TaskType.ts_opt, "ts_opt", ctx.state.optimization_header_id, neb.output_geometry_id,
                   role="ts", conformer=0, from_task=neb.id)
@@ -668,9 +716,9 @@ def _stage_ts_opt(ctx: _Ctx) -> None:
               from_task=neb.id, geometry="ci")
 
 
-def _ts0(ctx: _Ctx) -> ComputationTask:
+def _ts0(ctx: _Ctx) -> Optional[ComputationTask]:
     """The stage-4 OptTS: conformer 0."""
-    return [t for t in _of(ctx, "ts_opt") if t.status == TaskStatus.successful][-1]
+    return _built_on(ctx, "ts_opt", "stage-4 OptTS")
 
 
 def irc_verdict(session: Session, task: ComputationTask, m: dict) -> Optional[str]:
@@ -703,7 +751,8 @@ def _irc_step(ctx: _Ctx, stage: str, opt: ComputationTask, conformer: int) -> bo
 
 
 def _stage_irc(ctx: _Ctx) -> None:
-    if _irc_step(ctx, "irc", _ts0(ctx), 0):
+    ts0 = _ts0(ctx)
+    if ts0 is not None and _irc_step(ctx, "irc", ts0, 0):
         _to(ctx.reaction, "confsearch")
 
 
@@ -713,17 +762,19 @@ def _goat_header_id(session: Session, state: MoleculeState) -> int:
     """The species' confsearch header, else the seeded g-xTB GOAT one (P8)."""
     if state.confsearch_header_id is not None:
         return state.confsearch_header_id
-    from autodft.engine.entrypoint_processor import _get_or_create_header
+    from autodft.engine.entrypoint_processor import get_or_create_header
     from autodft.qm.orca.defaults import DEFAULT_HEADER_CONFSEARCH
 
-    return _get_or_create_header(session, DEFAULT_HEADER_CONFSEARCH, live_first=True).id
+    return get_or_create_header(session, DEFAULT_HEADER_CONFSEARCH, live_first=True).id
 
 
 def _stage_confsearch(ctx: _Ctx) -> None:
     tasks = _of(ctx, "confsearch")
     if not tasks:
-        _new_task(ctx, TaskType.ts_confsearch, "confsearch", _goat_header_id(ctx.session, ctx.state),
-                  _ts0(ctx).output_geometry_id, role="confsearch")
+        ts0 = _ts0(ctx)
+        if ts0 is not None:
+            _new_task(ctx, TaskType.ts_confsearch, "confsearch", _goat_header_id(ctx.session, ctx.state),
+                      ts0.output_geometry_id, role="confsearch")
         return
     if not _open(tasks[-1]):
         # A failed GOAT leaves conformer 0 alone.
@@ -748,11 +799,13 @@ def pick_conformers(ts0: str, rows: list, n: int = N_CONFORMERS - 1, window: flo
 def _stage_conf_opt(ctx: _Ctx) -> None:
     tasks = _of(ctx, "conf_opt")
     if not tasks:
-        goat = _of(ctx, "confsearch")[-1]
-        rows = ctx.session.exec(select(MoleculeGeometry).where(MoleculeGeometry.origin_task_id == goat.id)).all() \
-            if goat.status == TaskStatus.successful else []
+        goats = _of(ctx, "confsearch")
         ts0 = _ts0(ctx)
-        options = _options(ctx.reaction)
+        if ts0 is None or (goats and _open(goats[-1])):
+            return
+        rows = ctx.session.exec(select(MoleculeGeometry).where(MoleculeGeometry.origin_task_id == goats[-1].id)).all() \
+            if goats and goats[-1].status == TaskStatus.successful else []
+        options = reaction_options(ctx.reaction)
         picked = pick_conformers(ctx.session.get(MoleculeGeometry, ts0.output_geometry_id).xyz_data, rows,
                                  options.get("n_conformers", N_CONFORMERS) - 1, options.get("window", WINDOW))
         for n, geom in enumerate(picked, 1):
@@ -786,6 +839,8 @@ def dedup(entries: list) -> list:
 def _stage_singlepoint(ctx: _Ctx) -> None:
     tasks = _of(ctx, "singlepoint")
     if not tasks:
+        if _ts0(ctx) is None:
+            return
         opts = dict(_conformer_opts(ctx))
         geoms = {n: ctx.session.get(MoleculeGeometry, t.output_geometry_id) for n, t in opts.items()}
         for n in dedup([(n, geoms[n].xyz_data, geoms[n].energy) for n in sorted(opts)]):
@@ -846,65 +901,3 @@ _STAGE_FNS: dict[str, Callable[[_Ctx], None]] = {
     "irc": _stage_irc, "confsearch": _stage_confsearch, "conf_opt": _stage_conf_opt,
     "singlepoint": _stage_singlepoint, "irc_lowest": _stage_irc_lowest, "done": _stage_done,
 }
-
-
-# -- retry and delete ----------------------------------------------------------
-
-def _settled_or_refuse(session: Session, task_ids: list) -> None:
-    from autodft.api.admin_ops import in_flight_jobs
-
-    if in_flight_jobs(session, task_ids):
-        raise ReactionRefused("the reaction still has jobs queued or running; cancel them first", 409)
-
-
-def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:
-    """Restart a failed reaction at the stage it failed: that stage's and later tasks and geometries go."""
-    from autodft.api.admin_ops import _delete_task_rows
-
-    if reaction.status != "failed":
-        raise ReactionRefused(f"reaction {reaction.id} has not failed", 409)
-    state = session.exec(select(MoleculeState).where(MoleculeState.molecule_id == reaction.host_molecule_id)).first()
-    stage = reaction.stage
-    tasks = _host_tasks(session, state) if state is not None else []
-    later = set(STAGES[STAGES.index(stage):])
-    gone = [t for t, i in tasks if i.get("stage") in later]
-    task_ids = [t.id for t in gone]
-    _settled_or_refuse(session, task_ids)
-    # Up to the endpoints every geometry goes; later only the dropped tasks' and the CI restart's.
-    early = STAGES.index(stage) <= STAGES.index("endpoints")
-    ci = STAGES.index(stage) <= STAGES.index("ts_opt")
-    geometry_ids = list(session.exec(select(MoleculeGeometry.id).where(
-        MoleculeGeometry.state_id == state.id,
-        true() if early else (col(MoleculeGeometry.origin_task_id).in_(task_ids)
-                              | ((MoleculeGeometry.label == "ts_ci") if ci else false())),
-    )).all()) if state is not None else []
-    job_ids = list(session.exec(select(ComputationJob.id).where(col(ComputationJob.task_id).in_(task_ids))).all()) \
-        if task_ids else []
-    _delete_task_rows(session, task_ids, geometry_ids, job_ids)
-    if stage == "mapping":
-        reaction.mapping_json = reaction.active_bonds_json = None
-    if STAGES.index(stage) <= STAGES.index("neb"):
-        reaction.neb_level = _options(reaction).get("neb_level", "gxtb")
-    if STAGES.index(stage) <= STAGES.index("irc"):
-        reaction.flag = None
-    reaction.status = "created" if stage == "mapping" else "running"
-    reaction.error = None
-    _touch(reaction)
-    session.add(reaction)
-    session.flush()
-    logger.info("Reaction %d restarted at %s", reaction.id, stage)
-    return reaction
-
-
-def delete_reaction(session: Session, reaction: TsReaction) -> dict:
-    """Delete *reaction* with its host molecule, tasks, jobs and geometries; row counts by table."""
-    from autodft.api.admin_ops import _delete_molecule_rows, _descendants
-
-    _, task_ids, _, _ = _descendants(session, [reaction.host_molecule_id])
-    _settled_or_refuse(session, task_ids)
-    host_id = reaction.host_molecule_id
-    session.delete(reaction)
-    session.flush()
-    counts = _delete_molecule_rows(session, [host_id])
-    logger.info("Reaction %d deleted with host molecule %d", reaction.id, host_id)
-    return {"ts_reactions": 1, **counts}

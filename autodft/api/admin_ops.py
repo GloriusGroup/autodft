@@ -885,12 +885,18 @@ def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str
     """Delete molecules and everything hanging off them. Returns row counts."""
     state_ids, task_ids, geometry_ids, job_ids = _descendants(session, molecule_ids)
     result_count = _delete_task_rows(session, task_ids, geometry_ids, job_ids)
+    # The reactions these molecules host go with them (the key only when there are any).
+    reactions = session.exec(
+        select(TsReaction.id).where(col(TsReaction.host_molecule_id).in_(molecule_ids))
+    ).all() if molecule_ids else []
+    if reactions:
+        session.exec(delete(TsReaction).where(col(TsReaction.id).in_(reactions)))
     if state_ids:
         session.exec(delete(MoleculeState).where(col(MoleculeState.id).in_(state_ids)))
     if molecule_ids:
         session.exec(delete(Molecule).where(col(Molecule.id).in_(molecule_ids)))
 
-    return {
+    counts = {
         "molecules": len(molecule_ids),
         "states": len(state_ids),
         "tasks": len(task_ids),
@@ -898,6 +904,7 @@ def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str
         "jobs": len(job_ids),
         "job_results": result_count,
     }
+    return {**counts, "ts_reactions": len(reactions)} if reactions else counts
 
 
 def _delete_task_rows(

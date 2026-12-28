@@ -129,9 +129,9 @@ def _process_entrypoint_body(
     )
 
     for_user = by_user and not metadata.get("extend")
-    cs_header = _get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
-    opt_header = _get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
-    sp_header = _get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
+    cs_header = get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
+    opt_header = get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
+    sp_header = get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
     header_ids = {
         "confsearch": cs_header.id if cs_header else None,
         "optimization": opt_header.id if opt_header else None,
@@ -759,7 +759,7 @@ def _deleted_header_error(session: Session, headers) -> Optional[str]:
     return None
 
 
-def _get_or_create_header(
+def get_or_create_header(
     session: Session, header_text: Optional[str], *, live_first: bool = False,
 ) -> Optional[ComputationHeader]:
     """Find or create a ``ComputationHeader``.  Returns ``None`` if
