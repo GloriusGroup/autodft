@@ -175,6 +175,10 @@ def test_the_payload_follows_the_reaction_and_its_tasks(session, project, tmp_pa
     [conf0] = _payload_of(reaction)["conformers"]
     assert conf0["imaginary_cm"] < -100 and conf0["ts_character"] == pytest.approx(0.999, abs=1e-3)
     assert conf0["rmsd"] == 0.0 and [b["kind"] for b in conf0["active_bonds"]] == ["formed", "broken"]
+    # The most negative mode, rounded, from the stored record: the page animates it after archive too.
+    stored = results.for_task(session, opt)["imaginary_modes"][0]
+    assert conf0["mode"] == [[round(x, 4) for x in row] for row in stored]
+    assert len(conf0["mode"]) == len(conf0["xyz"].strip().splitlines()) - 2
     assert conf0["active_bonds"][0]["label"].startswith(("C", "N", "H"))
     assert conf0["irc"]["status"] == "created" and conf0["irc"]["verdict"] is None
     files = {t["task_id"]: t["files"] for t in _payload_of(reaction)["tasks"]}

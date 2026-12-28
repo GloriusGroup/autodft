@@ -215,6 +215,7 @@ def _conformers(session: Session, reaction: TsReaction, tasks: list) -> list:
         if n == 0:
             xyz0 = xyz
         imaginary = record.get("imaginary") or []
+        modes = record.get("imaginary_modes") or []
         e_sp, correction = sp_record.get("energy"), record.get("free_energy_correction")
         rmsd = None
         if xyz and xyz0:
@@ -230,6 +231,7 @@ def _conformers(session: Session, reaction: TsReaction, tasks: list) -> list:
             "e_sp": e_sp, "g": e_sp + correction if e_sp is not None and correction is not None else None,
             "imaginary_cm": min(imaginary) if imaginary else None, "imaginary": imaginary,
             "ts_character": record.get("ts_character"), "active_bonds": _bond_lengths(xyz, bonds),
+            "mode": [[round(x, 4) for x in row] for row in modes[0]] if modes else None,
             "rmsd": rmsd, "duplicate": ok and bool(sps) and sp is None,
             "irc": _irc(session, ircs[n], m) if n in ircs else None, "xyz": xyz,
         })
