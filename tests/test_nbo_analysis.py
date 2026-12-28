@@ -10,8 +10,7 @@ from sqlmodel import select
 from autodft import categories
 from autodft.analysis import nbo
 from autodft.analysis.spectroscopy import analyze_spectra, boltzmann_weights
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.extraction import results
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType,
@@ -77,16 +76,6 @@ def _state(session, project, description="S0", multiplicity=1, metadata=None, mo
     session.add(state)
     session.commit()
     return mol, state
-
-
-@pytest.fixture()
-def db(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    yield tmp_path
-    reset_engine()
 
 
 class TestMoleculeNbo:

@@ -11,8 +11,7 @@ from sqlmodel import select
 from autodft import categories
 from autodft.analysis import nmr
 from autodft.analysis.spectroscopy import analyze_spectra
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.engine import nmr_references
 from autodft.extraction import results
 from autodft.models import (
@@ -106,16 +105,6 @@ def _state(session, smiles, project, metadata):
 
 
 SP_HEADER_ID = 99
-
-
-@pytest.fixture()
-def db(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    yield tmp_path
-    reset_engine()
 
 
 def _glyoxal(session, tmp_path, method=None, inp=B3LYP_NMR, reference="tms", failed_first=False):

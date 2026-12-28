@@ -29,6 +29,7 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+from tests.conftest import init_test_db
 from tests.test_engine import _StubScheduler
 
 
@@ -38,7 +39,7 @@ def env(tmp_path):
     settings.storage.data_path = str(tmp_path)
     settings.ensure_directories()
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     with get_session(settings) as session:
         admin_key = accounts.rotate_api_key(session, accounts.get_user_by_username(session, "admin"))
         keys = {"admin": admin_key}

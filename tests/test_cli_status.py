@@ -9,11 +9,12 @@ from typer.testing import CliRunner
 
 from autodft.cli.main import app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models import (
     CalculationEntrypoint, ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus,
     TaskType,
 )
+from tests.conftest import init_test_db
 
 runner = CliRunner()
 
@@ -24,7 +25,7 @@ def db(tmp_path, monkeypatch):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     yield
     reset_engine()
 

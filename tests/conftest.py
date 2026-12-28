@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Callable, Optional
 
 import pytest
@@ -20,6 +22,49 @@ from autodft.models import (
 )
 
 
+_DB_TEMPLATE: Optional[Path] = None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _db_template(tmp_path_factory):
+    """One database through a first-boot init_db, for init_test_db to copy."""
+    global _DB_TEMPLATE
+    from autodft.config import Settings
+    from autodft.db import init_db, reset_engine
+
+    settings = Settings()
+    settings.storage.data_path = str(tmp_path_factory.mktemp("db_template"))
+    reset_engine()
+    init_db(settings)
+    reset_engine()
+    _DB_TEMPLATE = settings.data_path / "autodft.db"
+
+
+def init_test_db(settings) -> None:
+    """init_db on a copy of the template: the same rows as a first boot without its schema DDL."""
+    from autodft.db import init_db
+
+    target = settings.data_path / "autodft.db"
+    if settings.database_url == f"sqlite:///{target}" and not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_DB_TEMPLATE, target)
+    init_db(settings)
+
+
+@pytest.fixture()
+def db(tmp_path):
+    """A fresh file database in *tmp_path*, which it yields."""
+    from autodft.config import Settings
+    from autodft.db import reset_engine
+
+    settings = Settings()
+    settings.storage.data_path = str(tmp_path)
+    reset_engine()
+    init_test_db(settings)
+    yield tmp_path
+    reset_engine()
+
+
 @contextmanager
 def api_client(
     tmp_path, user: Optional[str] = None, project: Optional[str] = None,
@@ -34,14 +79,14 @@ def api_client(
     from autodft import accounts
     from autodft.api.app import create_app
     from autodft.config import Settings
-    from autodft.db import get_session, init_db, reset_engine
+    from autodft.db import get_session, reset_engine
 
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     if nbo_exe is not None:
         settings.orca.nbo_exe = nbo_exe
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     try:
         with get_session(settings) as session:
             if user is None:

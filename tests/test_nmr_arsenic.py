@@ -14,7 +14,7 @@ from autodft.models import ComputationTask, MoleculeGeometry, TaskStatus, TaskTy
 from autodft.qm.orca import blocks
 from autodft.qm.orca.input_generator import render_orca_input
 from autodft.qm.orca.spectra_parser import Efg, parse_efg
-from tests.test_nmr_analysis import B3LYP_NMR, FIXTURES, _detail, _job, _state, _task, _tms, db  # noqa: F401
+from tests.test_nmr_analysis import B3LYP_NMR, FIXTURES, _detail, _job, _state, _task, _tms
 from tests.test_uvvis_tasks import _s0_with_opt
 
 ASME3 = (FIXTURES / "nmr_efg_asme3.out").read_text()

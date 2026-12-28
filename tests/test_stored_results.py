@@ -30,6 +30,7 @@ from autodft.qm.orca import esd_parser
 from autodft.qm.orca.esd_inputs import StateData
 from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.spectra_parser import parse_absorption, parse_ir, parse_natural_charges, parse_shieldings
+from tests.conftest import init_test_db
 
 from tests.test_admin_ops import project  # noqa: F401 - fixture
 
@@ -525,7 +526,7 @@ class TestBackfill:
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         yield settings
         reset_engine()
 
@@ -721,7 +722,7 @@ class TestExtractorAndStateAnalysisParity:
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         with get_session() as session:
             header = ComputationHeader(header_text=self.HEADER)
             session.add(header)
@@ -826,7 +827,7 @@ class TestParityGaps:
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
 
     def _opt_task_id(self, session) -> int:
         header = ComputationHeader(header_text="!B3LYP def2-SVP Opt Freq\n")

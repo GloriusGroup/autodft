@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from autodft import categories
 from autodft.cli.submit import app as cli_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.engine.state_machine import _check_type, process_finished_jobs
 from autodft.extraction import results
@@ -20,7 +20,7 @@ from autodft.models import ComputationJob, ComputationTask, MoleculeState, TaskS
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.qm.orca.parser import OrcaParser
 from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, build_strategies
-from tests.conftest import api_client
+from tests.conftest import api_client, init_test_db
 from tests.test_esd_states import _expand
 from tests.test_extend import _finish_s0, _queue
 from tests.test_orca_parser import (
@@ -336,7 +336,7 @@ def cli_db(tmp_path, monkeypatch):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     yield tmp_path
     reset_engine()
 

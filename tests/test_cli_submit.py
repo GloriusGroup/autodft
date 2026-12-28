@@ -10,9 +10,10 @@ from typer.testing import CliRunner
 
 from autodft.cli.submit import _read_smiles, app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT
+from tests.conftest import init_test_db
 
 runner = CliRunner()
 
@@ -25,7 +26,7 @@ def db(tmp_path, monkeypatch):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     yield
     reset_engine()
 

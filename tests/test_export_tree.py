@@ -15,13 +15,14 @@ from sqlmodel import select
 from autodft import categories
 from autodft.api import admin_ops, project_jobs
 from autodft.config import Settings, set_active_settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.extraction import results
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import (
     ComputationJob, ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType,
 )
 from autodft.models.result import JobResult
+from tests.conftest import init_test_db
 from tests.test_authorization import app_env  # noqa: F401 - fixture
 from tests.test_dashboard import dashboard_source
 from tests.test_spectroscopy_analysis import project  # noqa: F401 - fixture
@@ -35,7 +36,7 @@ def db(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     set_active_settings(settings)
     yield settings
     project_jobs.join_all(timeout=10)

@@ -14,7 +14,7 @@ from autodft.api import project_jobs
 from autodft.api.routes import submit
 from autodft.cli.main import app as cli_app
 from autodft.config import Settings, set_active_settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor, photophysics, s0_seed, state_machine
 from autodft.extraction import results
 from autodft.extraction.extractor import PipelineExtractor
@@ -23,6 +23,7 @@ from autodft.models import (
     MoleculeState, TaskStatus, TaskType,
 )
 from autodft.models.result import JobResult
+from tests.conftest import init_test_db
 from tests.test_export_tree import PROJECT, _standard
 
 URL = PROJECT.replace("/", ":")
@@ -34,7 +35,7 @@ def env(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path / "data")
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     set_active_settings(settings)
     with get_session() as session:
         nho = accounts.create_user(session, "nho")[0]

@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlmodel import select
 
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.engine import state_machine
 from autodft.engine.state_machine import create_retry_jobs, process_finished_jobs, start_new_tasks
 from autodft.extraction import results
@@ -26,6 +26,7 @@ from autodft.models import (
 )
 from autodft.models.result import JobResult
 from autodft.qm.base import QMResult
+from tests.conftest import init_test_db
 
 XYZ = "2\n\nC 0.0 0.0 0.0\nH 1.0 0.0 0.0\n"
 
@@ -39,7 +40,7 @@ def settings(tmp_path):
     s = Settings()
     s.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(s)
+    init_test_db(s)
     yield s
     reset_engine()
 

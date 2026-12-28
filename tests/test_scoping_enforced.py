@@ -22,7 +22,7 @@ from sqlmodel import select
 from autodft import accounts
 from autodft.api.app import create_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models import (
     CalculationEntrypoint,
     ComputationHeader,
@@ -33,6 +33,7 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+from tests.conftest import init_test_db
 
 # Every SCOPED route that takes no path parameter, so it can be called
 # blind. The ones with {name} are covered by the ownership tests in
@@ -60,7 +61,7 @@ def two_users(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
 
     keys = {}
     with get_session(settings) as session:

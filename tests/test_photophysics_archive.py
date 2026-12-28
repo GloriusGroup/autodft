@@ -12,9 +12,10 @@ from autodft import accounts, categories
 from autodft.analysis import spectroscopy
 from autodft.api import admin_ops, project_jobs
 from autodft.config import Settings, set_active_settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.engine import nmr_references
 from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
+from tests.conftest import init_test_db
 from tests.test_nbo_analysis import _conformer as _nbo_conformer, _state as _nbo_state  # noqa: F401 - helpers
 from tests.test_nmr_analysis import _glyoxal, _state, _tms  # noqa: F401 - helpers
 from tests.test_spectroscopy_analysis import project  # noqa: F401 - fixture
@@ -179,7 +180,7 @@ def nmr_api(tmp_path):
     active = Settings()
     active.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(active)
+    init_test_db(active)
     set_active_settings(active)
     with get_session() as session:
         admin = accounts.get_user_by_username(session, "admin")

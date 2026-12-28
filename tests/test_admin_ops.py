@@ -29,6 +29,7 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+from tests.conftest import init_test_db
 
 
 class _StubScheduler:
@@ -705,14 +706,14 @@ class TestReassign:
         from autodft import config as autodft_config
         from autodft.api import project_jobs
         from autodft.config import Settings
-        from autodft.db import get_session, init_db, reset_engine
+        from autodft.db import get_session, reset_engine
         from autodft.models import ProjectJob, ProjectJobKind, ProjectJobStatus
         from tests.test_spectroscopy_analysis import _conformer
 
         settings = Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         autodft_config.set_active_settings(settings)
         with get_session() as session:
             nho, _ = accounts.create_user(session, "nho")
@@ -917,13 +918,13 @@ class TestStartupCleanup:
     @pytest.fixture()
     def live(self, tmp_path):
         from autodft.config import Settings
-        from autodft.db import init_db, reset_engine
+        from autodft.db import reset_engine
 
         settings = Settings()
         settings.storage.data_path = str(tmp_path / "data")
         settings.api.enabled = False
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         yield settings
         reset_engine()
 
