@@ -55,6 +55,7 @@ ECP_MIN_Z = 37
 NMR_METHODS = ("singlepoint", "dh")
 NMR_DH_MAX_Z = 36
 _RELATIVISTIC_RE = re.compile(r"^\s*!.*\b(?:ZORA|DKH2?|X2C)\b", re.IGNORECASE | re.MULTILINE)
+_OPT_TOKEN = r"\w*Opt(?:TS|H)?"
 _SP_CONFLICTS = (
     (re.compile(r"%tddft\b", re.IGNORECASE), "%tddft"),
     (re.compile(r"%cis\b", re.IGNORECASE), "%cis"),
@@ -63,7 +64,7 @@ _SP_CONFLICTS = (
     (re.compile(r"^\s*!.*\bNMR\b", re.IGNORECASE | re.MULTILINE), "the NMR keyword"),
     (re.compile(r"^\s*!.*\bESD\b", re.IGNORECASE | re.MULTILINE), "the ESD keyword"),
     (_FREQ_RE, "a frequency keyword (Freq, NumFreq, AnFreq)"),
-    (re.compile(r"^\s*!.*\b\w*Opt(?:TS|H)?\b", re.IGNORECASE | re.MULTILINE), "an optimisation keyword"),
+    (re.compile(rf"^\s*!.*\b{_OPT_TOKEN}\b", re.IGNORECASE | re.MULTILINE), "an optimisation keyword"),
 )
 # Densities and NBO add their own %plots / %nbo block to the singlepoint
 # header; checked only against the category that would collide with it.
@@ -198,7 +199,7 @@ def rejection(
 
     wanted = requested(metadata)
     if check.get("single_atom"):
-        reason = _atom_rejection(metadata, wanted)
+        reason = _atom_rejection(check, metadata, wanted, header_optimization)
         if reason:
             return reason
     if not wanted:
@@ -237,11 +238,25 @@ def rejection(
 _NEEDS_VIBRATIONS = (ESD, IR)
 
 
-def _atom_rejection(metadata: dict, wanted: set[str]) -> Optional[str]:
+# Job types ORCA aborts on one atom that the frequency job does not strip (blocks.frequency_of).
+_ATOM_OPT_RE = re.compile(rf"\b(?:{_OPT_TOKEN}|ScanTS)\b", re.IGNORECASE)
+
+
+def _atom_rejection(check: dict, metadata: dict, wanted: set[str],
+                    header_optimization: Optional[str]) -> Optional[str]:
     """Why a single atom cannot run *metadata*'s request, or None."""
+    from autodft.qm.orca.blocks import frequency_of, keyword_lines
+
     if not metadata.get("request_optimization", True):
         return ("A single atom has no conformer search; its optimisation stage (a frequency job) "
                 "is what gives it a geometry, so it cannot be turned off.")
+    found = [m.group(0) for line in keyword_lines(frequency_of(header_optimization or ""))
+             if (m := _ATOM_OPT_RE.search(line))]
+    if found:
+        return (f"The optimisation header has {found[0]}, which ORCA cannot run on a single atom; "
+                f"its optimisation stage runs as Freq alone.")
+    if metadata.get("request_ox") and (check.get("max_atomic_number") or 0) - (check.get("charge") or 0) == 1:
+        return "Oxidising a one-electron atom leaves no electrons to calculate."
     refused = sorted(LABELS[key] for key in wanted if key in _NEEDS_VIBRATIONS)
     if refused:
         return f"{', '.join(refused)} needs molecular vibrations, which a single atom does not have."

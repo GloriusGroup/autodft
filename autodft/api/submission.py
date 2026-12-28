@@ -148,6 +148,7 @@ def category_flags(body: SubmitRequest) -> dict:
         **{name: getattr(body, name) for settings in categories.OPTIONS.values() for name in settings},
         "request_optimization": body.request_optimization,
         "request_singlepoint": body.request_singlepoint,
+        "request_ox": body.request_ox,
     }
 
 

@@ -59,7 +59,8 @@ RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
 
 # Consecutive raising job builds after which the task fails.
 MAX_BUILD_FAILURES = 10
-# On every state of a one-atom molecule: its optimisation runs as a frequency job (ORCA aborts an Opt of one atom).
+# On every state of a one-atom molecule, its atomic number: its optimisation runs as a frequency job (ORCA aborts
+# an Opt of one atom), and its ox/red spin follows Hund's rule.
 SINGLE_ATOM = "single_atom"
 
 # Why an MP2 response retry at its %maxcore cap fails its task instead of rerunning unchanged.
@@ -703,6 +704,10 @@ def create_verticals(
                 "State %d (S0, multiplicity %d) is open-shell; skipping the "
                 "vertical spin-change singlepoint", state.id, state.multiplicity,
             )
+    atom = state_metadata(state).get(SINGLE_ATOM)
+    if atom and atom - state.charge <= 1 and TaskType.singlepoint_vert_ox in task_types:
+        # Oxidising a one-electron atom leaves no electrons.
+        task_types.remove(TaskType.singlepoint_vert_ox)
     for task_type in task_types:
         create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, task_type)
 
@@ -1661,10 +1666,11 @@ def get_job_charge_multiplicity(
     multiplicity = state.multiplicity
 
     if task_type in (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red):
-        from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
+        from autodft.engine.entrypoint_processor import altered_multiplicity
 
         new_charge = charge + (1 if task_type == TaskType.singlepoint_vert_ox else -1)
-        return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
+        return new_charge, altered_multiplicity(multiplicity, charge, new_charge,
+                                                state_metadata(state).get(SINGLE_ATOM))
 
     elif task_type == TaskType.singlepoint_vert_spin_change:
         # Singlet <-> triplet only; creation is gated the same way, so anything else is a stray task.

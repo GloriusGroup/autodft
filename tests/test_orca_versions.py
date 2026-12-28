@@ -234,9 +234,12 @@ def test_closed_shell_spin_density_is_no_missing_cube(version, tmp_path):
     assert result.success and OrcaParser.missing_cubes(work) == []
     for check_type in ("singlepoint", "singlepoint_reactivity"):
         assert OrcaParser().check_output(work, check_type).checks["No Error Banner"]
-    # Open shell, the same empty cube is missing.
+    # A broken-symmetry UKS singlet, or an open shell: the same empty cube is missing.
     inp = work / "input.inp"
-    inp.write_text(inp.read_text().replace("*xyzfile 0 1", "*xyzfile 0 3"))
+    closed = inp.read_text()
+    inp.write_text(closed.replace("KeepDens", "KeepDens UKS"))
+    assert OrcaParser.missing_cubes(work) == ["input.spindens.cube"]
+    inp.write_text(closed.replace("*xyzfile 0 1", "*xyzfile 0 3"))
     assert OrcaParser.missing_cubes(work) == ["input.spindens.cube"]
 
 

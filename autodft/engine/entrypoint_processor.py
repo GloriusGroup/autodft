@@ -212,18 +212,19 @@ def _checked_request(
 
     # Checked here as well as at the API: the CLI and direct inserts skip the API.
     check = validate_smiles(smiles)
-    if not check["valid"]:
+    atom = _lone_atom(smiles)
+    if atom is not None and not check["valid"]:
         raise ValueError(f"{check['error']} Nothing was submitted for this molecule.")
     reason = categories.rejection(
         {"multiplicity": multiplicity, "max_atomic_number": check["max_atomic_number"],
-         "single_atom": check["single_atom"]}, metadata,
+         "charge": check["charge"], "single_atom": check["single_atom"]}, metadata,
         entrypoint.header_optimization, entrypoint.header_singlepoint, metadata.get("advanced"),
     )
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
     if check["single_atom"]:
         # No conformer search: the optimisation, run as a frequency job, starts from the atom itself.
-        metadata = {**metadata, "request_confsearch": False, SINGLE_ATOM: True}
+        metadata = {**metadata, "request_confsearch": False, SINGLE_ATOM: atom.GetAtomicNum()}
     project = metadata.get("project_name", "default")
     wanted = categories.requested(metadata)
     requested_options = {**categories.options(metadata), categories.ESD_HT: bool(metadata.get(categories.ESD_HT))}
@@ -291,7 +292,7 @@ def _create_states(
             new_charge = charge + delta
             _create_state(
                 session, molecule, description,
-                calculate_altered_multiplicity(multiplicity, charge, new_charge), new_charge,
+                altered_multiplicity(multiplicity, charge, new_charge, metadata.get(SINGLE_ATOM)), new_charge,
                 metadata, header_ids, base_path, initial_xyz, **seeded,
             )
 
@@ -502,6 +503,13 @@ def calculate_altered_multiplicity(
     return multiplicity
 
 
+def altered_multiplicity(multiplicity: int, charge: int, new_charge: int, atom: Optional[int] = None) -> int:
+    """The multiplicity at *new_charge*: Hund's rule for a lone main-group atom of element *atom*, else
+    :func:`calculate_altered_multiplicity`."""
+    hund = atom_multiplicity(atom, atom - new_charge) if atom else None
+    return hund if hund is not None else calculate_altered_multiplicity(multiplicity, charge, new_charge)
+
+
 # ======================================================================
 # Internal helpers
 # ======================================================================
@@ -703,6 +711,25 @@ _CLOSED_D_F = frozenset({18, 36, 54, 86, 30, 48, 80})
 _CLOSED_D10_CATION = frozenset({28, 46, 78})
 
 
+# Main-group core electrons by the last atomic number of each run: noble-gas core, plus d10 (and f14) past Ca.
+_CORES = ((2, 0), (10, 2), (18, 10), (20, 18), (36, 28), (38, 36), (54, 46), (56, 54), (86, 78), (88, 86), (118, 110))
+
+
+def atom_multiplicity(z: int, electrons: int) -> Optional[int]:
+    """Hund's-rule multiplicity of a main-group atom or ion of element *z* with *electrons*; None for the
+    d- and f-block, or when they leave its valence s and p shells."""
+    if z in _D_F_BLOCK:
+        return None
+    core = next(c for last, c in _CORES if z <= last)
+    valence = electrons - core
+    if not 0 <= valence <= (2 if z <= 2 else 8):
+        return None
+    if valence <= 2:
+        return 1 + valence % 2
+    p = valence - 2
+    return min(p, 6 - p) + 1
+
+
 def _atom_error(z: int, charge: int, multiplicity: int) -> Optional[str]:
     """Why a lone atom of element *z* cannot run with this charge and multiplicity, or None."""
     electrons = z - charge
@@ -710,11 +737,30 @@ def _atom_error(z: int, charge: int, multiplicity: int) -> Optional[str]:
         return "A bare nucleus has no electrons to calculate."
     if (electrons - multiplicity + 1) % 2:
         return f"{electrons} electrons cannot have multiplicity {multiplicity}."
-    if z in _D_F_BLOCK and not (electrons in _CLOSED_D_F or (charge > 0 and electrons in _CLOSED_D10_CATION)):
+    if z in _D_F_BLOCK:
+        if electrons in _CLOSED_D_F or (charge > 0 and electrons in _CLOSED_D10_CATION):
+            return None
         # SMILES carries no spin for a metal: Fe2+ would run as a singlet, not its quintet ground state.
         return ("The spin of a lone open-shell d- or f-block atom or ion cannot be read from SMILES; "
                 "only closed-shell ones (d0, d10) are taken.")
+    hund = atom_multiplicity(z, electrons)
+    if hund is None:
+        return f"{electrons} electrons do not fit the valence shell of a lone atom of element {z}."
+    if hund != multiplicity:
+        return (f"By Hund's rule this atom is multiplicity {hund}, the SMILES gives {multiplicity}; "
+                f"SMILES cannot write that spin.")
     return None
+
+
+def _lone_atom(smiles: str):
+    """The atom of a one-atom SMILES (hydrogens added by the radical rule count), else None."""
+    from rdkit import Chem
+
+    mol = mol_from_smiles(smiles)
+    if mol is None:
+        return None
+    mol = Chem.AddHs(mol)
+    return mol.GetAtomWithIdx(0) if mol.GetNumAtoms() == 1 else None
 
 
 def canonicalize_smiles(smiles: str) -> str:
@@ -900,7 +946,7 @@ def _new_state_metadata(description: str, metadata: dict, extra_metadata: Option
     if "advanced" in metadata:
         state_meta["advanced"] = metadata["advanced"]
     if metadata.get(SINGLE_ATOM):
-        state_meta[SINGLE_ATOM] = True
+        state_meta[SINGLE_ATOM] = metadata[SINGLE_ATOM]
     if versions.METADATA_KEY in metadata:
         state_meta[versions.METADATA_KEY] = metadata[versions.METADATA_KEY]
     if extra_metadata:

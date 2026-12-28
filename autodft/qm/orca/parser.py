@@ -411,8 +411,10 @@ class OrcaParser:
         """The cube files input.inp's ``%plots`` block asks for that are missing or empty."""
         text = _input_text(job_path) or ""
         found = _MULTIPLICITY_RE.search(text)
-        # orca_plot writes an empty spin density of a closed shell (a hand-written SpinDens): nothing is missing.
-        closed_shell = found is not None and found.group(1) == "1"
+        # orca_plot writes an empty spin density of a closed shell (a hand-written SpinDens): nothing is missing;
+        # a broken-symmetry UKS singlet has a real one.
+        closed_shell = (found is not None and found.group(1) == "1"
+                        and not (has_keyword(text, "UKS") or has_keyword(text, "UHF")))
         names = [name for block in _PLOTS_RE.findall(text) for kind, name in _CUBE_FILE_RE.findall(block)
                  if not (closed_shell and kind.lower() == "spindens")]
         missing = []

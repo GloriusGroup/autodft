@@ -17,7 +17,8 @@ from autodft import categories
 from autodft.config import Settings
 from autodft.engine import entrypoint_processor as ep
 from autodft.engine.state_machine import (
-    SINGLE_ATOM, _check_type, process_finished_jobs, render_job_input, start_followup_tasks, update_task_statuses,
+    SINGLE_ATOM, _check_type, create_verticals, get_job_charge_multiplicity, process_finished_jobs, render_job_input,
+    start_followup_tasks, update_task_statuses,
 )
 from autodft.extraction import connectivity
 from autodft.models import (
@@ -35,7 +36,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 @pytest.mark.parametrize("smiles,charge,multiplicity", [
     ("[F-]", -1, 1), ("[Cl-]", -1, 1), ("[Br-]", -1, 1), ("[Na+]", 1, 1), ("[H]", 0, 2), ("[H-]", -1, 1),
-    ("[Ar]", 0, 1), ("[Cl]", 0, 2), ("[Na]", 0, 2), ("[Zn+2]", 2, 1), ("[Ag+]", 1, 1),
+    ("[Ar]", 0, 1), ("[Cl]", 0, 2), ("[Na]", 0, 2), ("[Zn+2]", 2, 1), ("[Ag+]", 1, 1), ("[O-]", -1, 2),
+    ("[Ga+3]", 3, 1), ("[Tl+]", 1, 1),
 ])
 def test_atoms_are_valid(smiles, charge, multiplicity):
     result = ep.validate_smiles(smiles)
@@ -48,6 +50,10 @@ def test_atoms_are_valid(smiles, charge, multiplicity):
     ("[H+]", "no electrons"),
     ("[Fe+2]", "d- or f-block"),
     ("[Ni]", "d- or f-block"),
+    # 6p2, 6p3, 6p4: triplet, quartet, triplet by Hund's rule; SMILES gives 1, 2, 1.
+    ("[Tl-]", "Hund's rule this atom is multiplicity 3"),
+    ("[Tl-2]", "Hund's rule this atom is multiplicity 4"),
+    ("[Tl-3]", "Hund's rule this atom is multiplicity 3"),
 ])
 def test_atoms_that_cannot_run_are_refused(smiles, error):
     result = ep.validate_smiles(smiles)
@@ -92,6 +98,35 @@ def test_singlepoint_categories_run_on_an_atom(key):
                                 {}) is None
 
 
+@pytest.mark.parametrize("z,electrons,multiplicity", [
+    (17, 16, 3), (17, 17, 2), (17, 18, 1), (8, 8, 3), (8, 9, 2), (7, 7, 4), (1, 1, 2), (1, 2, 1), (2, 1, 2),
+    (11, 10, 1), (11, 11, 2), (31, 28, 1), (81, 80, 1), (81, 82, 3), (9, 11, None), (26, 24, None),
+])
+def test_hunds_rule(z, electrons, multiplicity):
+    assert ep.atom_multiplicity(z, electrons) == multiplicity
+
+
+def test_an_atoms_ox_and_red_follow_hunds_rule():
+    assert ep.altered_multiplicity(2, 0, 1, 17) == 3  # Cl+ 3P
+    assert ep.altered_multiplicity(2, -1, 0, 8) == 3  # O 3P
+    assert ep.altered_multiplicity(1, -1, 0, 9) == 2  # F
+    assert ep.altered_multiplicity(1, 2, 3, 30) == 2  # Zn3+ d9: the molecule rule
+    assert ep.altered_multiplicity(2, 0, 1) == 1  # a molecule keeps its rule
+
+
+def test_a_one_electron_atom_cannot_be_oxidised():
+    check = {"multiplicity": 2, "max_atomic_number": 1, "charge": 0, "single_atom": True}
+    assert "no electrons" in categories.rejection(check, {"request_ox": True}, None, None)
+    assert categories.rejection(check, {"request_red": True}, None, None) is None
+
+
+@pytest.mark.parametrize("token", ["COpt", "L-Opt", "OptTS", "ScanTS", "OptH"])
+def test_an_opt_job_type_freq_cannot_strip_is_refused(token):
+    reason = categories.rejection(ATOM, {}, f"!B3LYP {token} Freq\n", DEFAULT_HEADER_SINGLEPOINT)
+    assert reason.startswith("The optimisation header has ") and "single atom" in reason
+    assert categories.rejection(ATOM, {}, "!B3LYP TightOpt Freq # COpt in a comment\n", None) is None
+
+
 def test_an_atom_needs_its_optimisation_stage():
     reason = categories.rejection(ATOM, {"request_optimization": False}, None, None)
     assert "cannot be turned off" in reason
@@ -130,7 +165,7 @@ def test_states_skip_the_conformer_search(engine, tmp_path):
         assert {s.description: (s.charge, s.multiplicity) for s in states} == {
             "S0": (-1, 1), "T1": (-1, 3), "ox": (0, 2), "red": (-2, 2)}
         for state in states:
-            assert json.loads(state.metadata_json)[SINGLE_ATOM] is True
+            assert json.loads(state.metadata_json)[SINGLE_ATOM] == 9
             [task] = session.exec(select(ComputationTask).where(ComputationTask.state_id == state.id)).all()
             assert task.task_type == TaskType.optimization
             geometry = session.get(MoleculeGeometry, task.input_geometry_id)
@@ -152,6 +187,50 @@ def test_an_open_shell_metal_is_refused_at_expansion(engine, tmp_path):
         ep.process_next_entrypoint(session, _settings(tmp_path))
         session.commit()
         assert "d- or f-block" in session.get(CalculationEntrypoint, entry.id).processing_error
+
+
+def test_ox_and_red_states_of_an_atom_follow_hunds_rule(engine, tmp_path):
+    with Session(engine) as session:
+        _queue(session, "[Cl]", request_ox=True, request_red=True)
+        _queue(session, "[O-]", request_ox=True)
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        found = {(s.molecule_id, s.description): (s.charge, s.multiplicity)
+                 for s in session.exec(select(MoleculeState)).all()}
+        assert sorted(found.values()) == sorted([(0, 2), (1, 3), (-1, 1), (-1, 2), (0, 3)])
+        cl = session.exec(select(MoleculeState).where(MoleculeState.description == "S0",
+                                                      MoleculeState.charge == 0)).one()
+        assert get_job_charge_multiplicity(TaskType.singlepoint_vert_ox, cl) == (1, 3)
+        assert get_job_charge_multiplicity(TaskType.singlepoint_vert_red, cl) == (-1, 1)
+
+
+def test_a_one_electron_atom_gets_no_vertical_oxidation(engine, tmp_path):
+    with Session(engine) as session:
+        entry = _queue(session, "[H]", request_ox=True)
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        assert "no electrons" in session.get(CalculationEntrypoint, entry.id).processing_error
+        _queue(session, "[H]")
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        state, opt = _s0(session)
+        create_verticals(session, state, state.singlepoint_header_id, opt.input_geometry_id, opt.id)
+        session.commit()
+        made = session.exec(select(ComputationTask).where(ComputationTask.depends_on_task_id == opt.id)).all()
+        assert [t.task_type for t in made] == [TaskType.singlepoint_vert_red]
+
+
+def test_h2_from_the_cli_expands_as_before(engine, tmp_path, monkeypatch):
+    # validate_smiles refuses it ("no atoms"); only an atom's own error stops expansion.
+    monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "2\n\nH 0 0 0\nH 0.74 0 0\n")
+    with Session(engine) as session:
+        entry = _queue(session, "[H][H]")
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        assert session.get(CalculationEntrypoint, entry.id).processing_error is None
+        state = session.exec(select(MoleculeState)).one()
+        assert SINGLE_ATOM not in json.loads(state.metadata_json)
 
 
 def _s0(session) -> tuple[MoleculeState, ComputationTask]:
@@ -181,7 +260,12 @@ def test_the_optimisation_runs_as_a_frequency_job(engine, tmp_path):
 def test_a_legacy_header_loses_its_opt_and_geom_block():
     header = "!B3LYP def2-SVP TightOpt Freq # opt\n%geom\n  MaxIter 50\nend\n%pal nprocs 4 end\n"
     assert frequency_of(header) == "!B3LYP def2-SVP Freq # opt\n%pal nprocs 4 end\n"
-    assert frequency_of("!B3LYP COpt Opt\n") == "!B3LYP COpt\n"
+    # A key line ending in end closes %geom; the next block stays.
+    header = "!B3LYP Opt Freq\n%geom\n  MaxIter 100 end\n%scf\n  maxiter 200\nend\n%pal nprocs 4 end\n"
+    assert frequency_of(header) == "!B3LYP Freq\n%scf\n  maxiter 200\nend\n%pal nprocs 4 end\n"
+    # A braced list's own end does not.
+    header = "!B3LYP Opt\n%geom\n  TS_Mode {B 0 1} end\n  MaxIter 5\nend\n%pal nprocs 4 end\n"
+    assert frequency_of(header) == "!B3LYP\n%pal nprocs 4 end\n"
 
 
 def test_a_molecules_optimisation_is_untouched(engine, tmp_path):

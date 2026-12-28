@@ -153,7 +153,8 @@ _GEOMETRY_RE = re.compile(r"(?m)^(?=\s*\*\s*xyz)")
 def _block_lines(text: str, name: str) -> list[list[tuple[int, int]]]:
     """Per ``%name`` block of *text*: (line index, sub-block depth) of its lines, ``%name`` and ``end`` included.
 
-    A sub-block (``Constraints ... end``, ``Shift ... end``) does not close it; comments are ignored.
+    A sub-block (``Constraints ... end``, ``Shift ... end``) or a braced list (``TS_Mode {B 0 1} end``) does not
+    close it, a key line ending in ``end`` (``MaxIter 100 end``) does; comments are ignored.
     """
     lines = text.splitlines()
     opener = re.compile(rf"^\s*%{name}\b", re.IGNORECASE)
@@ -173,12 +174,15 @@ def _block_lines(text: str, name: str) -> list[list[tuple[int, int]]]:
                 if not words:
                     continue
                 first = words[0].lower()
+                last = words[-1].lower()
                 if first == "end":
                     if depth == 0:
                         break
                     depth -= 1
-                elif first in _SUBBLOCKS and words[-1].lower() != "end":
+                elif first in _SUBBLOCKS and last != "end":
                     depth += 1
+                elif depth == 0 and last == "end" and first not in _SUBBLOCKS and not re.search(r"[{}]", lines[j]):
+                    break
         blocks.append(block)
         i = block[-1][0] + 1
     return blocks
