@@ -65,6 +65,11 @@ class Identity:
     user_id: Optional[int] = None
 
 
+def local_admin() -> Identity:
+    """The admin, for a caller with a shell on the controller (CLI, examples)."""
+    return Identity(username=accounts.ADMIN_USERNAME, is_admin=True)
+
+
 def _bearer_key(request: Request) -> str:
     header = request.headers.get("Authorization", "")
     scheme, _, value = header.partition(" ")

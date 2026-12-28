@@ -24,8 +24,8 @@ def required_config_option():
 
 
 def cli_settings(config: Optional[str]):
-    """Settings of *config*; exit 1 when controller.lock names another host (SQLite on NFS: one host only)."""
-    from autodft.config import load_cli_settings
+    """Settings of *config*, registered; exit 1 when controller.lock names another host (SQLite on NFS: one host only)."""
+    from autodft.config import load_cli_settings, set_active_settings
     from autodft.controller_lock import describe, other_host
 
     settings = load_cli_settings(config)
@@ -36,6 +36,7 @@ def cli_settings(config: Optional[str]):
             "run this there, as the database may be opened from one host only."
         )
         raise typer.Exit(code=1)
+    set_active_settings(settings)  # the library's verbs read these
     return settings
 
 

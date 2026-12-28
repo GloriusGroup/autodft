@@ -25,7 +25,7 @@ from urllib import error, request
 from _database import open_database
 
 from autodft import service
-from autodft.api.identity import Identity
+from autodft.api.identity import local_admin
 from autodft.models.user import qualify
 
 
@@ -59,7 +59,7 @@ def snapshot_via_db(project: str | None = None, user: str = USER) -> dict:
     pipeline-wide. The project is qualified with *user* (``owner/project``).
     """
     open_database()
-    caller = Identity(username="admin", is_admin=True)
+    caller = local_admin()
     overview = service.status(caller)
     snap: dict = {
         "overview": {k: v for k, v in overview.items() if k != "cluster"},

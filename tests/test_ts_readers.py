@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from autodft import accounts, categories, service
 from autodft.analysis import methods, reactivity, spectroscopy, state_analysis
 from autodft.api import project_jobs
-from autodft.api.identity import Identity
+from autodft.api.identity import local_admin
 from autodft.api.routes import submit
 from autodft.cli.main import app as cli_app
 from autodft.config import Settings, set_active_settings
@@ -144,7 +144,7 @@ def _cli(env, *args: str) -> str:
     return result.output
 
 
-ADMIN = Identity(username="admin", is_admin=True)
+ADMIN = local_admin()
 
 READERS = {
     "state analysis": lambda env: _dump(state_analysis.analyze_project(PROJECT, use_cache=False)),

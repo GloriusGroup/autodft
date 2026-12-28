@@ -9,6 +9,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from sqlmodel import col, select
 
 from autodft.cli.options import (
@@ -411,11 +412,16 @@ def progress(
     from rich.table import Table
 
     from autodft import service
-    from autodft.api.identity import Identity
+    from autodft.api.identity import local_admin
+    from autodft.refusals import Refused
 
     get_engine(cli_settings(config))  # bind the session to --config before the first query
     require_known_project(project)
-    found = service.status(Identity(username="admin", is_admin=True), project=project)
+    try:
+        found = service.status(local_admin(), project=project)
+    except Refused as exc:
+        console.print(f"[red]{escape(exc.detail)}[/red]")
+        raise typer.Exit(code=1)
 
     table = Table(title=f"Project: {project}")
     table.add_column("Metric", style="bold")

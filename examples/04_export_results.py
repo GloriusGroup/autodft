@@ -36,7 +36,7 @@ from sqlmodel import col, func, select
 from autodft import service
 from autodft.analysis import spectroscopy
 from autodft.api.admin_ops import is_protected
-from autodft.api.identity import Identity
+from autodft.api.identity import local_admin
 from autodft.config import Settings
 from autodft.controller_lock import lock_path
 from autodft.db import get_session
@@ -88,7 +88,7 @@ def qualified(project: str = PROJECT, user: str = USER) -> str:
 def project_progress(project: str = PROJECT, user: str = USER) -> dict:
     """Submission progress + success rate, from the project detail the dashboard shows."""
     settings()
-    found = service.status(Identity(username="admin", is_admin=True), project=qualified(project, user))
+    found = service.status(local_admin(), project=qualified(project, user))
     return {key: found[key] for key in ("submission_progress", "success_rate")}
 
 

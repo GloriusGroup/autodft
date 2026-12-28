@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 
 import pytest
 from pydantic import ValidationError
@@ -11,7 +13,7 @@ from sqlmodel import select
 from autodft import accounts, paths, schemas, service
 from autodft.analysis import densities
 from autodft.api import admin_ops, project_jobs, submission
-from autodft.api.identity import Identity
+from autodft.api.identity import local_admin
 from autodft.api.submission import SubmitBatchRequest, plan_batch, queue_entries
 from autodft.controller_lock import LockHeld
 from autodft.db import get_session
@@ -21,7 +23,7 @@ from autodft.models import Molecule, ProjectJob, ProjectJobKind, ProjectJobStatu
 from autodft.refusals import CODES, Refused, confirmation_mismatch
 from tests.fakes import BUTANONE_XYZ, fake_cluster, run_until_idle
 
-ADMIN = Identity(username="admin", is_admin=True)
+ADMIN = local_admin()
 
 
 @pytest.fixture()
@@ -128,3 +130,28 @@ def test_search_pages_and_refuses_what_it_cannot_list(finished):
     for kind in ("operations", "nothing"):
         with pytest.raises(Refused):
             service.search(ADMIN, kind)
+    for bad in ({"limit": -1}, {"offset": -1}, {"status": "failed"}):
+        with pytest.raises(Refused):
+            service.search(ADMIN, "queue", **bad)
+
+
+@pytest.mark.parametrize("call", [
+    lambda: service.status(ADMIN, view="nothing"),
+    lambda: service.status(ADMIN, view="molecules"),
+    lambda: service.status(ADMIN, molecule_id=1, project="admin/p"),
+    lambda: service.results(ADMIN, "admin/p", "nothing"),
+    lambda: service.results(ADMIN, "admin/p", "energies", molecule_id=1),
+    lambda: service.results(ADMIN, "admin/p", "file", task_id=1),
+])
+def test_the_verbs_refuse_arguments_they_do_not_take(finished, call):
+    with pytest.raises(Refused):
+        call()
+
+
+def test_the_library_imports_no_web_stack():
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import sys, autodft.service; "
+         "print(sorted({m.split('.')[0] for m in sys.modules} & {'fastapi', 'starlette'}))"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert loaded == "[]"

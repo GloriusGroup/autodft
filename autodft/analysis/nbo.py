@@ -15,9 +15,7 @@ from autodft import categories
 from autodft.analysis.spectroscopy import Conformer, conformer_pool, ensemble, follow_up_status, split_pool
 from autodft.extraction import results
 from autodft.models import MoleculeState, TaskType
-from autodft.models.state import state_metadata
-
-_STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
+from autodft.models.state import state_metadata, state_order
 
 
 def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
@@ -32,7 +30,7 @@ def molecule_nbo(session: Session, s0: MoleculeState, detail: bool) -> dict:
     to weigh, so it is left out even when NBO's flag reached its metadata.
     """
     states = session.exec(select(MoleculeState).where(*results.same_family(s0))).all()
-    states = sorted(states, key=lambda s: (_STATE_ORDER.get(s.description, 99), s.description))
+    states = sorted(states, key=state_order)
 
     out_states = []
     for state in states:

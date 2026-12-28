@@ -1,7 +1,8 @@
 """The library surface every interface calls; the read verbs status, search and results.
 
 Each verb takes the caller's Identity, opens its own session, returns JSON-serialisable data
-and raises only refusals (autodft.refusals.Refused).
+and raises refusals (autodft.refusals.Refused); only ``results(view="file")`` may also raise
+``densities.CubeError``, a fault (500), when orca_plot cannot build a cube.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from autodft.models import (
 )
 from autodft.models.enums import SLURM_STATUS_GROUPS
 from autodft.models.molecule import project_is_archived, species
-from autodft.models.state import state_metadata
+from autodft.models.state import state_metadata, state_order
 from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import versions
 from autodft.qm.orca.parser import failed_checks
@@ -42,7 +43,6 @@ from autodft.refusals import Refused
 # The workflow markers the reconcilers write into a state's metadata (engine.photophysics.mark).
 PROGRESS = ("esd_seed", "esd_done", "esd_skipped", "s0_seed", "s0_verticals")
 _OPEN = (TaskStatus.created, TaskStatus.pending)
-_STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
 # What a task offers as a file: its output, an optimisation also its final geometry.
 _TASK_FILES = {"out": "output.out", "xyz": "input.xyz"}
 
@@ -63,6 +63,12 @@ def status(caller: Identity, *, project: Optional[str] = None, molecule_id: Opti
            view: Literal["summary", "molecules"] = "summary") -> dict:
     """No target: overview with ``cluster``. project: its detail, or per-conformer task status (view="molecules").
     molecule_id: ``{"molecule": Molecule, "tasks": [Task]}``."""
+    if view not in ("summary", "molecules"):
+        raise Refused("view must be one of: summary, molecules.")
+    if molecule_id is not None and (project is not None or view != "summary"):
+        raise Refused("molecule_id takes no project or view.")
+    if project is None and view != "summary":
+        raise Refused(f"view={view!r} needs a project.")
     if molecule_id is not None:
         return _molecule(caller, molecule_id)
     if project is None:
@@ -122,7 +128,9 @@ def _project(name: str) -> dict:
         ).all():
             by_mol.setdefault(molecule_id, {})[TaskStatus(task_status).value] = count
         # Entrypoints have no project column: matched on their metadata.
-        entries = [e for e in session.exec(select(CalculationEntrypoint)).all() if accounts.entry_project(e) == name]
+        entries = [started for metadata, started in session.exec(
+            select(CalculationEntrypoint.request_metadata, CalculationEntrypoint.time_started)).all()
+            if accounts.metadata_project(metadata) == name]
         archived = bool(mols) and bool(project_is_archived(session, name))
         reactions = _reactions(session, name)
 
@@ -134,7 +142,7 @@ def _project(name: str) -> dict:
             "id": m.id, "smiles": m.smiles, "states": states.get(m.id, 0), "tasks": n_tasks,
             "successful": counts.get(TaskStatus.successful.value, 0), "failed": counts.get(TaskStatus.failed.value, 0),
             "in_flight": in_flight, "done": in_flight == 0 and n_tasks > 0,
-            "created_at": m.created_at.isoformat() if m.created_at else None,
+            "created_at": _iso(m.created_at),
         })
     # Done = every task terminal, successful or failed.
     in_flight_molecules = sum(1 for m in rows if not m["done"])
@@ -153,7 +161,7 @@ def _project(name: str) -> dict:
         "in_flight_tasks": sum(m["in_flight"] for m in rows),
         "completed_molecules": len(rows) - in_flight_molecules,
         "total_molecules": len(rows),
-        "submission_progress": {"total": len(entries), "started": sum(e.time_started is not None for e in entries)},
+        "submission_progress": {"total": len(entries), "started": sum(s is not None for s in entries)},
         # Successful: has tasks, and all of them succeeded.
         "success_rate": {"total_molecules": len(rows),
                          "successful_molecules": sum(set(by_mol.get(m.id, {})) == {"successful"} for m in mols)},
@@ -224,8 +232,7 @@ def _conformer_status(name: str) -> dict:
     out_mols = []
     for m in mols:
         out_states = []
-        for st in sorted(states_by_mol.get(m.id, []), key=lambda s: (_STATE_ORDER.get(s.description, 99),
-                                                                        s.description)):
+        for st in sorted(states_by_mol.get(m.id, []), key=state_order):
             opt_tasks = sorted((t for t in tasks_by_state.get(st.id, []) if t.task_type == TaskType.optimization),
                                key=lambda t: t.id)
             # Only successful optimisations are numbered, as in the exports.
@@ -257,8 +264,7 @@ def _conformer_status(name: str) -> dict:
                 "id": st.id, "description": st.description, "charge": st.charge, "multiplicity": st.multiplicity,
                 "confsearch": _status_of(cs), "conformers": conformers,
             })
-        out_mols.append({"id": m.id, "smiles": m.smiles,
-                         "created_at": m.created_at.isoformat() if m.created_at else None, "states": out_states})
+        out_mols.append({"id": m.id, "smiles": m.smiles, "created_at": _iso(m.created_at), "states": out_states})
     return {"name": name, "molecules": out_mols}
 
 
@@ -335,6 +341,11 @@ def search(caller: Identity, kind: SearchKind, *, project: Optional[str] = None,
     *total* counts every match, *limit* None lists them all. operations need *project*."""
     if kind not in _SEARCHES:
         raise Refused(f"kind must be one of: {', '.join(_SEARCHES)}.")
+    if (limit is not None and limit < 1) or offset < 0:
+        raise Refused("limit must be at least 1 (or None for all) and offset at least 0.")
+    extra = {k for k, v in (("project", project), ("status", status), ("type", type)) if v} - _FILTERS[kind]
+    if extra:
+        raise Refused(f"{kind} takes no {', '.join(sorted(extra))} filter.")
     name = project_name(caller, project) if project else None
     with get_session() as session:
         items, total = _SEARCHES[kind](session, caller, name, status, type, limit, offset)
@@ -468,6 +479,10 @@ def _operations(session, caller, name, status, type, limit, offset):
     return _page([project_jobs.serialize(j) for j in project_jobs.list_jobs(session, name)], limit, offset)
 
 
+# The filters each kind takes.
+_FILTERS = {"projects": set(), "molecules": {"project"}, "tasks": {"project", "status", "type"},
+            "jobs": {"project", "status"}, "queue": {"project"}, "failed_submissions": {"project"},
+            "operations": {"project"}}
 _SEARCHES = {"projects": _projects, "molecules": _molecules, "tasks": _tasks, "jobs": _jobs, "queue": _queue,
              "failed_submissions": _failed_submissions, "operations": _operations}
 
@@ -476,6 +491,10 @@ _SEARCHES = {"projects": _projects, "molecules": _molecules, "tasks": _tasks, "j
 # results
 # ======================================================================
 
+# The arguments each view takes.
+_RESULT_ARGS = {"conformers": {"molecule_id", "task_id"}, "energies": set(), "densities": set(),
+                "state_analysis": set(), "photophysics": {"molecule_id"}, "methods": set(),
+                "file": {"task_id", "file"}}
 ResultView = Literal["conformers", "energies", "densities", "state_analysis", "photophysics", "methods", "file"]
 
 
@@ -484,7 +503,14 @@ def results(caller: Identity, project: str, view: ResultView, *, molecule_id: Op
             file: Optional[Literal["out", "xyz", "eldens", "spindens"]] = None) -> dict:
     """conformers: the Result of every successful task (of *molecule_id*/*task_id* if given); energies, densities,
     state_analysis, photophysics (of *molecule_id* if given), methods: the dashboard's payloads;
-    file: ``{"path", "filename", "bytes"}`` of task *task_id*'s *file*, building a density cube first if needed."""
+    file: ``{"path", "filename", "bytes"}`` of task *task_id*'s *file*, building a density cube first if needed;
+    ``path`` is absolute on the server (an MCP tool should send the content, not the path)."""
+    if view not in _RESULT_ARGS:
+        raise Refused(f"view must be one of: {', '.join(_RESULT_ARGS)}.")
+    extra = ({k for k, v in (("molecule_id", molecule_id), ("task_id", task_id), ("file", file)) if v is not None}
+             - _RESULT_ARGS[view])
+    if extra:
+        raise Refused(f"view {view!r} takes no {', '.join(sorted(extra))}.")
     name = project_name(caller, project)
     settings = get_active_settings()
     if view == "conformers":
