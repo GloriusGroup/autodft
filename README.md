@@ -63,6 +63,7 @@ versions (the controller's frozen list is below). Fastest path is `uv`:
 # from the project root
 uv venv .venv
 uv pip install -e ".[dev]"   # dev extras bring webapp, pytest + httpx
+# ".[dev,mcp]" also runs tests/test_mcp.py, which skips without the mcp extra
 source .venv/bin/activate
 ```
 
@@ -763,7 +764,7 @@ The top level is the seven verbs of `autodft.service` (see [Python](#python));
 | `submit` | above; `--reactions`, `--reactants`, `--products`, `--mult`, `--mapped-smiles` for TS, `--dry-run` |
 | `status` | none (overview), `--project` (progress), `--molecule <id>`, `--reaction <id>`, `--operation <id>`, `--view summary\|molecules\|extend` |
 | `search <kind>` | kind `projects`, `molecules`, `tasks`, `jobs`, `queue`, `failed_submissions`, `operations`, `reactions` or `headers`; `--project`, `--status`, `--type`, `--task` (jobs), `--limit` (20), `--offset` |
-| `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` |
+| `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` (of `--task`) or `out\|mep\|irc\|interp` (of `--reaction`), `--operation` (an export's file) |
 | `export` | `--project`, `--format csv\|json\|files\|xlsx\|photophysics\|reactivity`, `--output`/`-o` (csv, json: the file; files: the root), `--all-conformers`, `--keep-gbw` (files) |
 | `rerun` | `--task <id>` [`--force`], `--project`, `--reaction <id>` or `--all`; `--dry-run` |
 | `cancel` | `--molecule <id>`, `--project` or `--reaction <id>`; `--confirm`, `--delete-exports` |
@@ -1035,7 +1036,9 @@ mcp = true
 ```
 
 Every request carries an API key (`X-AutoDFT-API-Key` or `Authorization: Bearer`);
-the session cookie is not accepted there. The key's user is the caller of every tool
+the session cookie is not accepted there, and a request with a foreign `Origin` header
+is refused (403). A missing key is a plain 401 without `WWW-Authenticate`: there is no
+OAuth, so configure the client with the key header rather than letting it discover a login. The key's user is the caller of every tool
 and is never a tool argument, so a user sees only their own projects and admin-only
 arguments stay admin's. For example, with Claude Code:
 
@@ -1049,13 +1052,14 @@ claude mcp add --transport http autodft http://<controller>:<port>/mcp \
 | `submit(spec, dry_run, atomic)` | write | `spec` is the `Submission` (molecules, Extend or reactions) |
 | `status(project, molecule_id, reaction_id, operation_id, view)` | read-only | poll an export or archive with `operation_id` |
 | `search(kind, project, status, type, task_id, limit, offset)` | read-only | `status` and `type` are enums; `limit` 1-500 |
-| `results(project, view, ..., offset, max_bytes)` | read-only | `view="file"` returns the content (up to 1 MiB per call, an xlsx base64), not a server path |
+| `results(project, view, ..., offset, max_bytes)` | read-only | `view="file"` returns the content (256 KiB per call by default, up to 1 MiB, an xlsx base64), not a server path; a text page ends on a whole character, so `offset + length` is the next |
 | `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; fetch the file with `results(view="file", operation_id=)` |
 | `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | tasks are admin's |
 | `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
 
 A refusal is an error result whose structured content is `{"detail", "code", "status"}`;
-any other failure has code `internal`. There is no stdio server: one would be a second
+any other failure has code `internal`; invalid arguments (a bad enum, `max_bytes` over
+the cap) are the SDK's plain-text error results. There is no stdio server: one would be a second
 process on the database, outside the controller's locks, so local clients connect to
 `/mcp` as well.
 

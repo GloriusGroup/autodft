@@ -69,11 +69,12 @@ def _webapp_installed() -> bool:
 
 
 def _mcp_installed() -> bool:
+    """Whether the mcp extra's SDK (2.x, with MCPServer) imports."""
     from importlib.util import find_spec
 
     try:
-        return find_spec("mcp") is not None
-    except ImportError:
+        return find_spec("mcp.server.mcpserver") is not None
+    except ImportError:  # ModuleNotFoundError too: find_spec imports the parent packages
         return False
 
 

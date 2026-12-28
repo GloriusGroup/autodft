@@ -1,7 +1,8 @@
 """The MCP endpoint: the seven verbs of :mod:`autodft.service` as tools, served at ``/mcp`` by the dashboard's app.
 
 Needs the ``mcp`` extra. The caller is the API key's user, never a tool argument; a refusal is an error result
-whose structured content is ``{"detail", "code", "status", ...}``, any other failure one with code ``internal``.
+whose structured content is ``{"detail", "code", "status", ...}``, any other failure one with code ``internal``;
+invalid arguments are the SDK's plain-text error results.
 The verbs are synchronous; the SDK runs a sync tool on a worker thread, off the event loop.
 """
 
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 PATH = "/mcp"
 # The most a results file call returns, before base64.
 MAX_BYTES = 1024 * 1024
+_PAGE = 256 * 1024
 _BINARY = (".xlsx",)
 
 # search's filters as enums: task statuses, SLURM states and groups, and "all" (headers); task types and header kinds.
@@ -115,12 +117,28 @@ def _call(verb: Callable[[], dict]) -> CallToolResult:
         return _result({"detail": f"{type(exc).__name__}: {exc}", "code": "internal", "status": 500}, error=True)
 
 
+def _whole_utf8(chunk: bytes) -> bytes:
+    """*chunk* without a trailing incomplete UTF-8 character (unless that is all it holds)."""
+    for back in range(1, min(4, len(chunk)) + 1):
+        byte = chunk[-back]
+        if byte & 0xC0 != 0x80:  # the lead byte of the last character
+            size = 1 if byte < 0x80 else 2 if byte < 0xE0 else 3 if byte < 0xF0 else 4
+            return chunk[:-back] if size > back and back < len(chunk) else chunk
+    return chunk
+
+
 def _content(found: dict, offset: int, max_bytes: int) -> dict:
-    """*max_bytes* of the file *found* names from *offset*, as text or (a workbook) base64."""
-    with open(found["path"], "rb") as fh:
-        fh.seek(offset)
-        chunk = fh.read(max_bytes)
+    """*max_bytes* of the file *found* names from *offset*, as text or (a workbook) base64; a text page ends on a
+    whole character, so ``offset + length`` is the next page's offset."""
+    try:
+        with open(found["path"], "rb") as fh:
+            fh.seek(offset)
+            chunk = fh.read(max_bytes)
+    except OSError:
+        raise Refused("The file is no longer on disk.", 404) from None
     binary = found["filename"].endswith(_BINARY)
+    if not binary and offset + len(chunk) < found["bytes"]:
+        chunk = _whole_utf8(chunk)
     return {"filename": found["filename"], "bytes": found["bytes"], "offset": offset, "length": len(chunk),
             "truncated": offset + len(chunk) < found["bytes"], "encoding": "base64" if binary else "utf-8",
             "content": base64.b64encode(chunk).decode() if binary else chunk.decode("utf-8", errors="replace")}
@@ -175,16 +193,20 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
     def results(ctx: Context, project: str, view: service.ResultView, molecule_id: Optional[int] = None,
                 task_id: Optional[int] = None, file: Optional[service.FileKind] = None,
                 reaction_id: Optional[int] = None, operation_id: Optional[int] = None,
-                offset: Annotated[int, Field(ge=0)] = 0,
-                max_bytes: Annotated[int, Field(ge=1, le=MAX_BYTES)] = 256 * 1024,
+                offset: Optional[Annotated[int, Field(ge=0)]] = None,
+                max_bytes: Optional[Annotated[int, Field(ge=1, le=MAX_BYTES)]] = None,
                 ) -> Annotated[CallToolResult, Results]:
         """conformers: the Result of every successful task (of molecule_id/task_id if given); energies,
         densities, state_analysis, photophysics (of molecule_id if given), methods: the dashboard's payloads.
         file: max_bytes of a file from offset: task task_id's out, xyz, eldens or spindens (a density cube is
         built first if needed); reaction reaction_id's out, mep, irc or interp (of host task task_id if given);
-        or the file of the successful export operation_id (an xlsx comes base64)."""
+        or the file of the successful export operation_id (an xlsx comes base64). offset and max_bytes (default
+        256 KiB) are for view="file"; a text page ends on a whole character, so offset + length is the next."""
         def run() -> dict:
             identity = who(ctx)
+            if view != "file" and (offset is not None or max_bytes is not None):
+                raise Refused(f"view {view!r} takes no offset or max_bytes.")
+            page = (offset or 0, max_bytes or _PAGE)
             if view == "file" and operation_id is None:
                 # A read of job folders, which the project's archive waits for.
                 name = service.project_name(identity, project)
@@ -192,12 +214,12 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                 try:
                     found = service.results(identity, project, view, molecule_id=molecule_id, task_id=task_id,
                                             file=file, reaction_id=reaction_id)
-                    return _content(found, offset, max_bytes)
+                    return _content(found, *page)
                 finally:
                     project_jobs.end_read(name)
             found = service.results(identity, project, view, molecule_id=molecule_id, task_id=task_id, file=file,
                                     reaction_id=reaction_id, operation_id=operation_id)
-            return _content(found, offset, max_bytes) if view == "file" else found
+            return _content(found, *page) if view == "file" else found
         return _call(run)
 
     @server.tool(annotations=_DESTRUCTIVE)

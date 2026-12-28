@@ -39,7 +39,9 @@ def test_the_dashboard_works_without_the_mcp_extra(tmp_path):
         init_db(settings)
         client = TestClient(create_app(settings))
         assert client.get("/login").status_code == 200
-        assert client.post("/mcp", json={{}}).status_code == 401
+        # Off, /mcp is a path like any other: to the sign-in page.
+        response = client.post("/mcp", json={{}}, follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == "/login?next=/mcp"
         assert "mcp" not in sys.modules
         print("ok")
     """, tmp_path)
@@ -58,3 +60,12 @@ def test_run_needs_the_extra_only_for_mcp(tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("1 ") and "mcp extra" in result.stdout
     assert not (tmp_path / "data" / "autodft.db").exists()
+
+
+def test_an_mcp_without_mcpserver_is_not_the_extra(tmp_path):
+    (tmp_path / "fake" / "mcp").mkdir(parents=True)
+    (tmp_path / "fake" / "mcp" / "__init__.py").write_text("")
+    code = "from autodft.cli.run import _mcp_installed; print(_mcp_installed())"
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=300,
+                            env={"PATH": "/usr/bin:/bin", "PYTHONPATH": f"{tmp_path / 'fake'}:{REPO}"})
+    assert result.returncode == 0 and result.stdout.strip() == "False", result.stderr

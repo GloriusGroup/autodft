@@ -144,7 +144,8 @@ def test_the_seven_verbs_are_the_tools_with_their_hints_and_no_caller():
     assert {"failed", "COMPLETED", "running", "all"} <= set(status["enum"])
     assert {"optimization", "ts_neb", "singlepoint"} <= set(kind["enum"])
     assert set(Operation.model_fields) <= set(tools["export"].output_schema["properties"])
-    assert tools["results"].input_schema["properties"]["max_bytes"]["maximum"] == MAX_BYTES
+    [max_bytes] = [s for s in tools["results"].input_schema["properties"]["max_bytes"]["anyOf"] if "maximum" in s]
+    assert max_bytes["maximum"] == MAX_BYTES
 
 
 # -- each tool round-trips ---------------------------------------------------------
@@ -228,6 +229,36 @@ def test_file_content_is_capped_and_pages(seeded, nho):
     assert not rest["truncated"] and (first["content"] + rest["content"]).encode() == whole
     assert (past["length"], past["content"], past["truncated"]) == (0, "", False)
     assert _one(nho, "results", {**args, "max_bytes": MAX_BYTES + 1}).is_error
+
+
+def test_a_text_page_ends_on_a_whole_character(seeded, nho, tmp_path, monkeypatch):
+    path = tmp_path / "output.out"
+    path.write_bytes("aé€😀b".encode())  # 1 + 2 + 3 + 4 + 1 bytes
+    found = {"path": str(path), "filename": "x.out", "bytes": path.stat().st_size}
+    monkeypatch.setattr(service, "results", lambda *args, **kwargs: found)
+    args = {"project": "nho:p", "view": "file", "task_id": seeded.ids["s0_optimization"], "file": "out"}
+    text, offset = "", 0
+    while True:
+        page = _ok(_one(nho, "results", {**args, "offset": offset, "max_bytes": 4}))
+        text, offset = text + page["content"], offset + page["length"]
+        if not page["truncated"]:
+            break
+    assert text == "aé€😀b"
+    first = _ok(_one(nho, "results", {**args, "max_bytes": 2}))
+    assert (first["content"], first["length"]) == ("a", 1)
+
+
+def test_a_file_gone_before_it_is_read_is_not_found(seeded, nho, tmp_path, monkeypatch):
+    gone = {"path": str(tmp_path / "gone" / "output.out"), "filename": "x.out", "bytes": 5}
+    monkeypatch.setattr(service, "results", lambda *args, **kwargs: gone)
+    body = _refused(_one(nho, "results", {"project": "nho:p", "view": "file", "task_id": 1, "file": "out"}),
+                    404, "not_found")
+    assert body["detail"] == "The file is no longer on disk." and str(tmp_path) not in json.dumps(body)
+
+
+def test_paging_is_for_the_file_view(seeded, nho):
+    for extra in ({"offset": 0}, {"max_bytes": 10}):
+        _refused(_one(nho, "results", {"project": "nho:p", "view": "energies", **extra}), 400, "invalid_request")
 
 
 def test_a_reaction_file_is_reachable(seeded, nho):
@@ -356,6 +387,13 @@ def test_over_http_without_a_key_is_refused(seeded, app):
     assert keyed.status_code == 200 and {t["name"] for t in keyed.json()["result"]["tools"]} == set(VERBS)
 
 
+def test_a_foreign_origin_is_refused(seeded, app):
+    foreign, own = _raw(app, {**seeded.keys["nho"], "Origin": "http://evil.example"},
+                        {**seeded.keys["nho"], "Origin": "http://testserver"})
+    assert foreign.status_code == 403 and foreign.json()["code"] == "forbidden"
+    assert own.status_code == 200
+
+
 def test_the_endpoint_is_off_by_default(seeded):
     from autodft.api.app import create_app
     from autodft.config import Settings, get_active_settings
@@ -365,6 +403,10 @@ def test_the_endpoint_is_off_by_default(seeded):
     assert not any(getattr(r, "path", None) == "/mcp" for r in app.routes)
     [response] = _raw(app, seeded.keys["nho"])
     assert response.status_code == 404
+    # Without a key, /mcp is a path like any other: to the sign-in page.
+    seeded.client.cookies.clear()
+    response = seeded.client.post("/mcp", json={}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/login?next=/mcp"
 
 
 # -- the event loop ----------------------------------------------------------------
