@@ -121,8 +121,8 @@ class TestValidateSmiles:
     def test_an_invalid_result_has_the_validators_shape(self):
         assert invalid_smiles("SMILES too long (>512).") == {**validate_smiles(""), "error": "SMILES too long (>512)."}
 
-    def test_rejects_single_atoms(self):
-        # GOAT cannot run on a monomer.
+    def test_rejects_an_open_shell_metal_atom(self):
+        # Its spin cannot be read from SMILES.
         assert validate_smiles("[Fe+2]")["valid"] is False
 
     def test_chemdraw_style_radical_is_a_doublet(self):

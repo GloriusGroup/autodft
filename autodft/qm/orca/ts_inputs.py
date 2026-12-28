@@ -105,15 +105,9 @@ def ts_opt_header(header: str, active_atoms: Iterable[int]) -> str:
     return text.rstrip("\n") + "\n"
 
 
-def _without_block(text: str, name: str) -> str:
-    """*text* without its ``%name`` blocks."""
-    dropped = {index for block in blocks._block_lines(text, name) for index, _ in block}
-    return "".join(line for i, line in enumerate(text.splitlines(keepends=True)) if i not in dropped)
-
-
 def irc_header(header: str) -> str:
     """IRC (stage 5) at the rendered optimisation *header*'s method, from the stage-4 Hessian."""
-    text = blocks.singlepoint_of(_without_block(header, "geom"))
+    text = blocks.singlepoint_of(blocks.without_block(header, "geom"))
     if blocks.has_keyword(text, "IRC"):
         raise blocks.HeaderConflict("The optimisation header already has the IRC keyword; the job adds it itself.")
     lines = text.splitlines(keepends=True)

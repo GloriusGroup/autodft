@@ -6,6 +6,7 @@ only what their calculation needs, always on lines of their own.
 
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Optional
 
@@ -24,6 +25,7 @@ _KEEPDENS_RE = re.compile(r"\s*\bKeepDens\b", re.IGNORECASE)
 _JOB_TYPE_RE = re.compile(
     r"\s*(?<![\w-])(?:(?:Tight|VeryTight|Loose|Normal|Sloppy)?Opt|Freq|NumFreq|AnFreq)(?![\w-])", re.IGNORECASE,
 )
+_OPT_KEYWORD_RE = re.compile(r"\s*(?<![\w-])(?:Tight|VeryTight|Loose|Normal|Sloppy)?Opt(?![\w-])", re.IGNORECASE)
 # High-accuracy NMR (ORCA 6.1 NMR tutorial): NoFrozenCore, as core electrons shape shieldings.
 NMR_DH_ROUTE = "!revDSD-PBEP86-D4/2021 PCSSEG-3 AUTOAUX NMR NOFROZENCORE TightSCF"
 _SOLVENT_TOKEN_RE = re.compile(r"(?:CPCMC?|SMD)(?:\(.*\))?", re.IGNORECASE)
@@ -120,6 +122,17 @@ def singlepoint_of(header: str) -> str:
     return _on_keyword_lines(header, lambda body: _JOB_TYPE_RE.sub("", body))
 
 
+def frequency_of(header: str) -> str:
+    """*header* without its optimisation keywords and ``%geom`` blocks: ORCA aborts an Opt of a single atom."""
+    return _on_keyword_lines(without_block(header, "geom"), lambda body: _OPT_KEYWORD_RE.sub("", body))
+
+
+def without_block(text: str, name: str) -> str:
+    """*text* without its ``%name`` blocks."""
+    dropped = {index for block in _block_lines(text, name) for index, _ in block}
+    return "".join(line for i, line in enumerate(text.splitlines(keepends=True)) if i not in dropped)
+
+
 def rate_header(header: str) -> str:
     """*header* for an ESD rate job: DEFGRID2 and no KeepDens (written per displacement)."""
     header = _on_keyword_lines(header, lambda body: _KEEPDENS_RE.sub("", body))
@@ -133,15 +146,18 @@ def keyword_lines(header: str) -> list[str]:
     return [line.partition("#")[0] for line in header.splitlines() if line.lstrip().startswith("!")]
 
 
-# Sub-blocks of %geom and %scf that close with an "end" of their own.
-_SUBBLOCKS = frozenset({"constraints", "scan", "modify_internal", "hybrid_hess", "hess_internal", "shift"})
+# Sub-blocks that close with an "end" of their own: of %geom and %scf, and %basis / %method's per-element lines.
+_SUBBLOCKS = frozenset({"constraints", "scan", "modify_internal", "hybrid_hess", "hess_internal", "shift",
+                        "newgto", "newecp", "newauxjgto", "newauxcgto", "newauxjkgto", "newncore"})
 _GEOMETRY_RE = re.compile(r"(?m)^(?=\s*\*\s*xyz)")
 
 
 def _block_lines(text: str, name: str) -> list[list[tuple[int, int]]]:
     """Per ``%name`` block of *text*: (line index, sub-block depth) of its lines, ``%name`` and ``end`` included.
 
-    A sub-block (``Constraints ... end``, ``Shift ... end``) does not close it; comments are ignored.
+    A sub-block (``Constraints ... end``, ``Shift ... end``) or a braced list (``TS_Mode {B 0 1} end``) takes the
+    first ``end`` after it; any further ``end`` on the line, or one ending a key line (``MaxIter 100 end``), closes
+    the block. A line starting with ``%`` at the top level is the next block. Comments are ignored.
     """
     lines = text.splitlines()
     opener = re.compile(rf"^\s*%{name}\b", re.IGNORECASE)
@@ -156,17 +172,29 @@ def _block_lines(text: str, name: str) -> list[list[tuple[int, int]]]:
         if code.split()[-1].lower() != "end":
             depth = 0
             for j in range(i + 1, len(lines)):
+                code = lines[j].partition("#")[0]
+                words = code.split()
+                if depth == 0 and words and words[0].startswith("%"):
+                    break
                 block.append((j, depth))
-                words = lines[j].partition("#")[0].split()
                 if not words:
                     continue
+                ends = len(words) - len(list(itertools.dropwhile(lambda w: w.lower() == "end", reversed(words))))
                 first = words[0].lower()
-                if first == "end":
+                if first in _SUBBLOCKS or re.search(r"[{}]", code):
+                    if first in _SUBBLOCKS and not ends:
+                        depth += 1
+                    ends = max(ends - 1, 0)
+                elif first != "end" and depth > 0:
+                    ends = 0
+                closed = False
+                for _ in range(ends):
                     if depth == 0:
+                        closed = True
                         break
                     depth -= 1
-                elif first in _SUBBLOCKS and words[-1].lower() != "end":
-                    depth += 1
+                if closed:
+                    break
         blocks.append(block)
         i = block[-1][0] + 1
     return blocks
@@ -266,8 +294,8 @@ def with_stability(header: str) -> str:
     last = found[-1][-1][0]
     code, hash_, comment = lines[last].partition("#")
     words = code.split()
-    if len(found[-1]) == 1:
-        # One-line block: "%scf MaxIter 100 end".
+    if len(found[-1]) == 1 or (words and words[0].lower() != "end" and words[-1].lower() == "end"):
+        # One-line block "%scf MaxIter 100 end", or a last key line "  MaxIter 100 end".
         at = code.lower().rindex("end")
         lines[last] = code[:at] + "STABPerform true " + code[at:] + hash_ + comment
     elif words and words[0].lower() == "end":

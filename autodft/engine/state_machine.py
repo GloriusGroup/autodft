@@ -42,8 +42,8 @@ from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
 from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
-    COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_FLAT, NEB_INTERMEDIATE,
-    TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
+    ATOM_FREQUENCY, COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_FLAT,
+    NEB_INTERMEDIATE, TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
 )
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,9 @@ NO_UNCHANGED_RERUN = frozenset({TS_MODE_SOFT})
 
 # Consecutive raising job builds after which the task fails.
 MAX_BUILD_FAILURES = 10
+# On every state of a one-atom molecule, its atomic number: its optimisation runs as a frequency job (ORCA aborts
+# an Opt of one atom), and its ox/red spin follows Hund's rule.
+SINGLE_ATOM = "single_atom"
 
 # Why an MP2 response retry at its %maxcore cap fails its task instead of rerunning unchanged.
 MP2_CAP_REACHED = "MP2 response memory cap reached"
@@ -703,6 +706,16 @@ def create_verticals(
                 "State %d (S0, multiplicity %d) is open-shell; skipping the "
                 "vertical spin-change singlepoint", state.id, state.multiplicity,
             )
+    atom = state_metadata(state).get(SINGLE_ATOM)
+    if atom and atom - state.charge <= 1 and TaskType.singlepoint_vert_ox in task_types:
+        # Oxidising a one-electron atom leaves no electrons.
+        task_types.remove(TaskType.singlepoint_vert_ox)
+    if atom and TaskType.singlepoint_vert_red in task_types:
+        from autodft.engine.entrypoint_processor import full_shell
+
+        if full_shell(atom, state.charge):
+            # F- + e, Ar + e: the electron goes into the next shell, unbound.
+            task_types.remove(TaskType.singlepoint_vert_red)
     for task_type in task_types:
         create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, task_type)
 
@@ -1521,6 +1534,11 @@ def _render_job(
         except HeaderConflict as exc:
             raise TaskCannotRun(str(exc)) from exc
 
+    if _is_atom_frequency(state, task):
+        from autodft.qm.orca.blocks import frequency_of
+
+        header_text = frequency_of(header_text)
+
     trailer = ""
     if task.task_type == TaskType.singlepoint_nmr:
         from autodft.qm.orca.blocks import nmr_trailer
@@ -1656,10 +1674,11 @@ def get_job_charge_multiplicity(
     multiplicity = state.multiplicity
 
     if task_type in (TaskType.singlepoint_vert_ox, TaskType.singlepoint_vert_red):
-        from autodft.engine.entrypoint_processor import calculate_altered_multiplicity
+        from autodft.engine.entrypoint_processor import altered_multiplicity
 
         new_charge = charge + (1 if task_type == TaskType.singlepoint_vert_ox else -1)
-        return new_charge, calculate_altered_multiplicity(multiplicity, charge, new_charge)
+        return new_charge, altered_multiplicity(multiplicity, charge, new_charge,
+                                                state_metadata(state).get(SINGLE_ATOM))
 
     elif task_type == TaskType.singlepoint_vert_spin_change:
         # Singlet <-> triplet only; creation is gated the same way, so anything else is a stray task.
@@ -1835,6 +1854,8 @@ def _check_type(session: Session, task: ComputationTask) -> str:
         state = session.get(MoleculeState, task.state_id)
         if state is not None and esd_role(state) == "S1":
             return "optimization_excited"
+        if state is not None and _is_atom_frequency(state, task):
+            return ATOM_FREQUENCY
     if task.task_type.value in categories.REACTIVITY_TYPES:
         state = session.get(MoleculeState, task.state_id)
         if state is not None and _is_reactivity(state, task):
@@ -1844,6 +1865,11 @@ def _check_type(session: Session, task: ComputationTask) -> str:
         if state is not None and _keeps_cubes(state, task):
             return "singlepoint_densities"
     return task.task_type.value
+
+
+def _is_atom_frequency(state: MoleculeState, task: ComputationTask) -> bool:
+    """Whether *task* is a single atom's optimisation, run as a frequency job."""
+    return task.task_type == TaskType.optimization and bool(state_metadata(state).get(SINGLE_ATOM))
 
 
 def _imag_freq_tolerance(session: Session, task: ComputationTask) -> Optional[float]:

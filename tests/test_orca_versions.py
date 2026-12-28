@@ -55,13 +55,16 @@ CHECK_TYPES = {
     "ts_opt_verytight": "ts_opt",
     "ts_irc": "ts_irc",
     "ts_goat": "confsearch",
+    "atom_freq": "frequency_atom",
+    "atom_opt": "optimization",
+    "closed_shell_spindens": "singlepoint_densities",
 }
 # Outputs only ORCA 7.0.0's own xtb (no g-xTB) produces, and the pilot's flat GFN2 NEB (7.0.0 only).
 ORCA7_ONLY = ("goat_gfn2_fallback", "ts_neb_fallback", "ts_neb_flat")
 SUCCEEDS = ("opt_freq", "sp_reactivity", "vert_ox_stability", "uvvis", "uvvis_open_shell", "nmr", "nmr_efg",
             "nmr_dh", "soc", "s1_opt", "stability_h2", "densities", "goat_gxtb", "esd_fluor_fc", "esd_fluor_ht",
             "esd_phosp_fc", "esd_isc_fc", "esd_isc_ht", "esd_ic", "ts_endpoints", "ts_neb", "ts_neb_gfn2", "ts_opt",
-            "ts_opt_verytight", "ts_irc", "ts_goat")
+            "ts_opt_verytight", "ts_irc", "ts_goat", "atom_freq", "closed_shell_spindens")
 
 
 @pytest.fixture(params=sorted(RELEASES))
@@ -218,6 +221,48 @@ def test_densities_check_the_cubes(version, tmp_path):
     assert judged(version, "densities", tmp_path).success
     missing = judged(version, "densities", tmp_path / "bare", cubes=False)
     assert {k for k, v in missing.checks.items() if not v} == {DENSITY_CUBES}
+
+
+def test_closed_shell_spin_density_is_no_missing_cube(version, tmp_path):
+    # A hand-written SpinDens of a closed shell: orca_plot fails ("error termination in PLOT") and leaves it empty.
+    work = tmp_path / "j"
+    shutil.copytree(job(version, "closed_shell_spindens"), work)
+    (work / "input.eldens.cube").write_text("cube\n")
+    (work / "input.spindens.cube").write_text("")
+    assert "error termination in PLOT" in output(version, "closed_shell_spindens")
+    result = OrcaParser().check_output(work, "singlepoint_densities")
+    assert result.success and OrcaParser.missing_cubes(work) == []
+    for check_type in ("singlepoint", "singlepoint_reactivity"):
+        assert OrcaParser().check_output(work, check_type).checks["No Error Banner"]
+    # A broken-symmetry UKS singlet, or an open shell: the same empty cube is missing.
+    inp = work / "input.inp"
+    closed = inp.read_text()
+    inp.write_text(closed.replace("KeepDens", "KeepDens UKS"))
+    assert OrcaParser.missing_cubes(work) == ["input.spindens.cube"]
+    inp.write_text(closed.replace("*xyzfile 0 1", "*xyzfile 0 3"))
+    assert OrcaParser.missing_cubes(work) == ["input.spindens.cube"]
+
+
+# -- single atoms ---------------------------------------------------------------------
+
+def test_an_atom_cannot_be_optimised(version, tmp_path):
+    # ORCA stops right after reading the input; exit 0, no termination banner, no energy.
+    assert "WARNING: Geometry optimization for a single atom requested!" in output(version, "atom_opt")
+    result = judged(version, "atom_opt", tmp_path)
+    assert not result.checks["Termination"] and result.energy is None
+
+
+def test_an_atoms_frequency_job_gives_its_free_energy(version, tmp_path):
+    # A Cl doublet: translational entropy and R ln 2 of electronic entropy, no vibrations or rotations.
+    content = output(version, "atom_freq")
+    result = judged(version, "atom_freq", tmp_path)
+    assert result.success and "Optimization Convergence" in result.checks
+    assert result.energy == pytest.approx(-459.991146, abs=1e-5)
+    assert result.free_energy_correction == pytest.approx(-0.0156966, abs=1e-7)
+    assert result.electron_count == pytest.approx(17.0, abs=1e-6)
+    assert OrcaParser.extract_imaginary_frequencies(content) == []
+    assert "Electronic entropy                ...      0.00065446 Eh" in content
+    assert not OrcaParser._check_for_optimization_convergence(content, "optimization")
 
 
 # -- excited states, SOC, ESD ---------------------------------------------------------

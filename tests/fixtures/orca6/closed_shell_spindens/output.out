@@ -1,0 +1,328 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 65 lines trimmed]
+  DOCKER, DRACO, updates on ESD, Fragmentator, GOAT, IRC, LR-CPCM, L-BFGS, MBIS, meta-GGA TD-DFT gradient, ML-optimized integration grids, 
+[fixture: 20 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+with the zero-damping scheme (D30)
+
+
+XCFun DFT library Copyright 2009-2010 Ulf Ekstrom and contributors.
+See http://admol.org/xcfun for more information.
+This is free software; see the source code for copying conditions.
+There is ABSOLUTELY NO WARRANTY; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+For details see the documentation.
+Scientific users of this library should cite U. Ekstrom, L. Visscher, R. Bast, A. J. Thorvaldsen and K. Ruud;
+J.Chem.Theor.Comp. 2010, DOI: 10.1021/ct100117s
+XCFun Version 0.99 
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-TZVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !wB97X-D3 def2-TZVP KeepDens
+|  2> ! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)
+|  3> %maxcore 1500
+|  4> %pal nprocs 2 end
+|  5> %scf
+|  6>   Convergence Tight
+|  7> end
+|  8> %plots
+|  9>   dim1 40
+| 10>   dim2 40
+| 11>   dim3 40
+| 12>   Format Gaussian_Cube
+| 13>   ElDens("input.eldens.cube");
+| 14>   SpinDens("input.spindens.cube");
+| 15> end
+| 16> 
+| 17> *xyzfile 0 1 input.xyz
+| 18> 
+| 19> 
+| 20>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.000000    0.000000    0.117300
+  H      0.000000    0.757200   -0.469200
+  H      0.000000   -0.757200   -0.469200
+
+[fixture: 79 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 49 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 43 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 13.8 MB
+[fixture: 104 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.0 sec)
+Making the grid                                    ... done (   0.0 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =      9.999211467
+     EX              =     -8.731527436
+     EC              =     -0.316273546
+     EX+EC           =     -9.047800981
+Transforming the Hamiltonian                       ... done (   0.0 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.0 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   0.0 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   0.1 sec
+Maximum memory used throughout the entire GUESS-calculation: 7.0 MB
+
+
+           ************************************************************
+           *        Program running with 2 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+[fixture: 49 lines trimmed]
+               *           SCF CONVERGED AFTER  10 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -76.44965508866227 Eh           -2080.30088 eV
+
+Components:
+Nuclear Repulsion  :          9.18953371743676 Eh             250.05993 eV
+Electronic Energy  :        -85.62720960724644 Eh           -2330.03483 eV
+One Electron Energy:       -123.15317454122064 Eh           -3351.16825 eV
+Two Electron Energy:         37.52596493397419 Eh            1021.13342 eV
+CPCM Dielectric    :         -0.01198007564751 Eh              -0.32599 eV
+
+Virial components:
+Potential Energy   :       -152.61955859075141 Eh           -4152.98932 eV
+Kinetic Energy     :         76.16990350208914 Eh            2072.68845 eV
+Virial Ratio       :          2.00367273127194
+
+DFT components:
+N(Alpha)           :        5.000000583065 electrons
+N(Beta)            :        5.000000583065 electrons
+N(Total)           :       10.000001166130 electrons
+E(XC)              :       -6.493630469234 Eh       
+
+CPCM Solvation Model Properties:
+Surface-charge          :         -0.00728178937995
+Corrected charge        :         -0.00000000000000
+Outlying charge corr.   :          0.00000716329862 Eh               0.00019 eV
+Free-energy (cav+disp)  :  This term is not implemented in the current solvation scheme
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    4.4041e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    3.6183e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    5.5490e-07  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    8.7383e-04  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    2.0724e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    2.6005e-06  Tolerance :   1.0000e-05
+
+
+[fixture: 160 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.8 MB
+[fixture: 35 lines trimmed]
+FINAL SINGLE POINT ENERGY       -76.449656347489
+[fixture: 3 lines trimmed]
+---------------
+PLOT GENERATION
+---------------
+choosing x-range =    -7.000000 ..     7.000000
+choosing y-range =    -8.430901 ..     8.430901
+choosing z-range =    -7.886660 ..     7.221665
+
+
+           ************************************************************
+           *        Program running with 2 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+GBW-File       ... input.gbw
+PlotType       ... DENSITY-PLOT
+ElDens File    ... input.scfp
+Output file    ... input.eldens.cube
+Format         ... Gaussian-Cube
+Resolution     ... 40 40 40
+Boundaries     ...    -7.000000     7.000000 (x direction)
+                      -8.430901     8.430901 (y direction)
+                      -7.886660     7.221665 (z direction)
+choosing x-range =    -7.000000 ..     7.000000
+choosing y-range =    -8.430901 ..     8.430901
+choosing z-range =    -7.886660 ..     7.221665
+
+
+           ************************************************************
+           *        Program running with 2 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+Waning (ORCA_PLOT): Did not find input.scfr - will try to calculate it
+
+GBW-File       ... input.gbw
+PlotType       ... SPIN-DENSITY-PLOT
+SpinDens File  ... input.scfr
+Output file    ... input.spindens.cube
+Format         ... Gaussian-Cube
+Resolution     ... 40 40 40
+Boundaries     ...    -7.000000     7.000000 (x direction)
+                      -8.430901     8.430901 (y direction)
+                      -7.886660     7.221665 (z direction)
+
+ORCA finished by error termination in PLOT
+Calling Command: mpirun -np 2 --bind-to none /mnt/share/public/software/orca-6.1.1-gxtb/orca_plot_mpi input.gbw input.plot.tmp input 
+  .... trying to continue anyways
+
+
+           ************************************************************
+           *        Program running with 2 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     43
+Max core memory                         ...   1500 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     0.000000     0.000000     0.097636
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ...  NO
+IR spectrum                             ...  NO
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :   -76.4496550886622686 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:     -0.000000001       0.000000002       0.024249620
+Nuclear contribution   :      0.000000000       0.000000000      -0.976359027
+                        -----------------------------------------
+Total Dipole Moment    :     -0.000000001       0.000000002      -0.952109407
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.952109407
+Magnitude (Debye)      :      2.420069785
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:            27.372306            14.584273             9.514722 
+Rotational constants in MHz :        820601.097515        437225.504702        285244.188975 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.000000    -0.952109    -0.000000 
+x,y,z [Debye]:     0.000000    -2.420070    -0.000000 
+
+ 
+
+Dipole moment calculation done in   0.0 sec 
+
+Maximum memory used throughout the entire PROP-calculation: 3.6 MB
+
+[fixture: 111 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]
