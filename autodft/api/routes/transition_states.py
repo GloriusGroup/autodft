@@ -28,14 +28,13 @@ from autodft.db import get_session
 from autodft.engine import transition_states as engine
 from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
 from autodft.models.molecule import project_is_archived
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.ts import endpoints, mapping, species
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_LIVE = ("created", "running")
 POLICY = "all-or-nothing: the first refused reaction creates none"
 WARN_OPEN_SHELL = "open-shell singlet side: barriers from restricted references are unreliable"
 WARN_TRUNCATED = "the mapping scored only the first atom matches: equivalent H may be assigned arbitrarily"
@@ -246,7 +245,7 @@ def _row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -> dict:
         "reactant_state_ids": reactant_ids, "product_state_ids": product_ids,
         "charge": reaction.charge, "multiplicity": reaction.multiplicity, "orca_version": reaction.orca_version,
         "neb_level": reaction.neb_level, "stage": reaction.stage,
-        "status": "archived" if archived and reaction.status in _LIVE else reaction.status,
+        "status": "archived" if archived and reaction.status in LIVE else reaction.status,
         "archived": archived, "flag": reaction.flag, "error": reaction.error,
         "tasks": {"total": sum(by_status.values()),
                   "successful": by_status.get(TaskStatus.successful.value, 0),

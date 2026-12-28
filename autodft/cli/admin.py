@@ -21,7 +21,7 @@ from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -438,8 +438,8 @@ def progress(
                             .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
                             .where(TsReaction.project_name == project)).all()
     if rows:  # only for projects with transition-state reactions; a live one with an archived host is archived
-        statuses = ["archived" if archived and s in ("created", "running") else s for s, archived in rows]
-        running = sum(s in ("created", "running") for s in statuses)
+        statuses = ["archived" if archived and s in LIVE else s for s, archived in rows]
+        running = sum(s in LIVE for s in statuses)
         table.add_row("Transition-state reactions",
                       f"{running} running, {statuses.count('successful')} successful, "
                       f"{statuses.count('failed')} failed of {len(statuses)}")

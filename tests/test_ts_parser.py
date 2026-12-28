@@ -60,15 +60,13 @@ def edit_output(work: Path, old: str, new: str) -> None:
 
 def test_neb_summary(version):
     summary = ts_parser.neb_summary(output(version, "ts_neb"))
-    assert summary.ci == (pytest.approx(-153.69876), pytest.approx(72.19))
-    assert summary.ts == (pytest.approx(-153.69918), pytest.approx(71.94))
     assert summary.neb_converged and summary.ts_converged and not summary.intermediate_found
     gfn2 = ts_parser.neb_summary(output(version, "ts_neb_gfn2"))
-    assert gfn2.ts == (pytest.approx(-10.23358), pytest.approx(67.93))
+    assert gfn2.neb_converged and gfn2.ts_converged
 
 
 def test_neb_summary_without_a_neb():
-    assert ts_parser.neb_summary("") == (None, None, False, False, False)
+    assert ts_parser.neb_summary("") == (False, False, False)
 
 
 def test_intermediate_marker_pure_function():
@@ -95,12 +93,6 @@ def test_read_interp_keeps_the_last_iteration(tmp_path):
     assert profile.images == [(0.0, 0.0, 0.0), (0.5, 2.0, 0.1), (1.0, 4.0, -0.1)]
     assert profile.interp == [(0.0, 0.0, 0.0)]
     assert ts_parser.read_interp(tmp_path / "missing.interp") is None
-
-
-def test_read_trj(version, tmp_path):
-    frames = ts_parser.read_trj(FIXTURES / version / "ts_neb" / "input_MEP_trj.xyz")
-    assert len(frames) == 14 and all(len(f.splitlines()) == 9 and f.startswith("7\n") for f in frames)
-    assert ts_parser.read_trj(tmp_path / "missing.xyz") == []
 
 
 # -- active-bond character and the TS mode gate -------------------------------------------

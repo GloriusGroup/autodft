@@ -22,7 +22,7 @@ from autodft.config import set_active_settings
 from autodft.db import get_engine, get_session, init_db
 from autodft.engine.transition_states import ReactionRefused
 from autodft.models.molecule import Molecule
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -128,7 +128,7 @@ def list_reactions(
                             .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
                             .where(TsReaction.project_name == project).order_by(col(TsReaction.id))).all()
         for reaction, host in rows:
-            status = "archived" if host.archived and reaction.status in ("created", "running") else reaction.status
+            status = "archived" if host.archived and reaction.status in LIVE else reaction.status
             table.add_row(str(reaction.id), escape(host.smiles), str(reaction.multiplicity), reaction.stage,
                           status, reaction.neb_level, _barrier(reaction, "forward"), _barrier(reaction, "reverse"),
                           escape(reaction.error or reaction.flag or ""))

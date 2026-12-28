@@ -29,7 +29,7 @@ from autodft.extraction import results as stored
 from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor
 from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
 from autodft.models.state import state_metadata
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ def _ts_progress(session, name: str) -> Optional[dict]:
     ).all()
     if not rows:
         return None
-    live = [host_id for status, archived, host_id in rows if status in ("created", "running") and not archived]
+    live = [host_id for status, archived, host_id in rows if status in LIVE and not archived]
     open_tasks = session.exec(
         select(func.count()).select_from(ComputationTask)
         .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
@@ -210,7 +210,7 @@ def _ts_progress(session, name: str) -> Optional[dict]:
         "in_flight_tasks": open_tasks,
         "successful": sum(1 for status, _, _ in rows if status == "successful"),
         "failed": sum(1 for status, _, _ in rows if status == "failed"),
-        "archived": sum(1 for status, archived, _ in rows if status in ("created", "running") and archived),
+        "archived": sum(1 for status, archived, _ in rows if status in LIVE and archived),
     }
 
 

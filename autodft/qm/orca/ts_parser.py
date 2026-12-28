@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Iterable, NamedTuple, Optional, Sequence
 
@@ -21,22 +20,11 @@ IRC_ENDPOINTS = "IRC Endpoints"
 
 _NEB_CONVERGED = "THE NEB OPTIMIZATION HAS CONVERGED"
 _TS_CONVERGED = "THE TS OPTIMIZATION HAS CONVERGED"
-_NEB_TS_SUMMARY = "PATH SUMMARY FOR NEB-TS"
 # ORCA's NEB warning (6.1.1 and 7.0.0 binaries); no fixture prints it.
 _INTERMEDIATE = "Possible intermediate minimum found at image(s)"
-# " TS    -153.69918    71.94       0.00021   0.00010 <= TS", optionally with a distance column
-_PATH_ROW_RE = re.compile(r"^\s*(?:\d+|TS)\s+(?:\S+\s+)?(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+\S+\s+\S+\s+<= (CI|TS)\s*$",
-                          re.MULTILINE)
-
-
-class PathPoint(NamedTuple):
-    energy: float  # Eh
-    delta: float  # kcal/mol above the reactant end
 
 
 class NebSummary(NamedTuple):
-    ci: Optional[PathPoint]
-    ts: Optional[PathPoint]
     neb_converged: bool
     ts_converged: bool
     intermediate_found: bool
@@ -50,14 +38,8 @@ class Profile(NamedTuple):
 
 
 def neb_summary(content: str) -> NebSummary:
-    """CI and TS rows of the NEB-TS path summary and the run's convergence markers."""
-    rows = {}
-    start = content.rfind(_NEB_TS_SUMMARY)
-    if start >= 0:
-        for match in _PATH_ROW_RE.finditer(content, start):
-            rows[match.group(3)] = PathPoint(float(match.group(1)), float(match.group(2)))
-    return NebSummary(rows.get("CI"), rows.get("TS"), _NEB_CONVERGED in content, _TS_CONVERGED in content,
-                      intermediate_found(content))
+    """The NEB-TS run's convergence and intermediate markers."""
+    return NebSummary(_NEB_CONVERGED in content, _TS_CONVERGED in content, intermediate_found(content))
 
 
 def intermediate_found(content: str) -> bool:
@@ -85,21 +67,6 @@ def read_interp(path: Path) -> Optional[Profile]:
             if len(parts) == 3:
                 rows.append(tuple(float(p) for p in parts))
     return Profile(images, interp) if images else None
-
-
-def read_trj(path: Path) -> list[str]:
-    """The XYZ blocks of a multi-frame trajectory; empty when unreadable."""
-    try:
-        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    except OSError:
-        return []
-    frames = []
-    i = 0
-    while i < len(lines) and lines[i].strip().isdigit():
-        n = int(lines[i])
-        frames.append("".join(lines[i:i + n + 2]))
-        i += n + 2
-    return frames
 
 
 def read_xyz(path: Path) -> Optional[np.ndarray]:

@@ -32,7 +32,7 @@ from autodft.models import (
     ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType,
 )
 from autodft.models.state import state_metadata
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import ts_inputs, ts_parser, versions
 from autodft.qm.orca.parser import failed_checks
 from autodft.ts import endpoints, mapping, species
@@ -205,9 +205,7 @@ WINDOW = 3.0  # kcal/mol (D15)
 SKIP_RMSD = 0.25  # Å: a GOAT row this close to conformer 0 is not re-optimised (P7)
 DEDUP_RMSD = 0.1  # Å and
 DEDUP_KCAL = 0.1  # kcal/mol: an OptTS result this close to a kept one is a duplicate (design 1.8)
-HARTREE_KCAL = HARTREE_TO_KCAL
 NEB_CI_XYZ = "input_NEB-CI_converged.xyz"
-_LIVE = ("created", "running")
 _SETTLED = (TaskStatus.successful, TaskStatus.failed)
 _COPIED_METADATA = ("advanced", "imag_freq_tolerance", "electron_count_tolerance")
 
@@ -356,7 +354,7 @@ def _ms(multiplicities: list) -> list:
 
 def advance_transition_states(session: Session, settings: Settings) -> None:
     """Move every live reaction on as far as its finished tasks allow."""
-    live = session.exec(select(TsReaction).where(col(TsReaction.status).in_(_LIVE))
+    live = session.exec(select(TsReaction).where(col(TsReaction.status).in_(LIVE))
                         .order_by(col(TsReaction.id))).all()
     if not live:
         return
@@ -391,7 +389,7 @@ def advance_transition_states(session: Session, settings: Settings) -> None:
     # Rows read before the lock may be stale: an API delete or retry can land between the passes.
     session.expire_all()
     current = session.exec(select(TsReaction).where(col(TsReaction.id).in_(list(prepared)),
-                                                    col(TsReaction.status).in_(_LIVE))
+                                                    col(TsReaction.status).in_(LIVE))
                            .order_by(col(TsReaction.id))).all()
     host_ids = [r.host_molecule_id for r in current]
     alive = {m.id: m for m in session.exec(select(Molecule).where(col(Molecule.id).in_(host_ids))).all()}
@@ -445,7 +443,7 @@ def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], p
     if state is None:
         _fail(reaction, "the host molecule or its state is gone")
     pre = {} if pre is None else pre
-    while reaction.status in _LIVE:
+    while reaction.status in LIVE:
         stage = reaction.stage
         _STAGE_FNS[stage](_Ctx(session, reaction, state, host_tasks(session, state), pre))
         if reaction.stage == stage:
@@ -987,9 +985,8 @@ def _stage_conf_opt(ctx: _Ctx) -> None:
             return
         rows = ctx.session.exec(select(MoleculeGeometry).where(MoleculeGeometry.origin_task_id == goats[-1].id)).all() \
             if goats and goats[-1].status == TaskStatus.successful else []
-        options = reaction_options(ctx.reaction)
         picked = pick_conformers(ctx.session.get(MoleculeGeometry, ts0.output_geometry_id).xyz_data, rows,
-                                 options.get("n_conformers", N_CONFORMERS) - 1, options.get("window", WINDOW))
+                                 N_CONFORMERS - 1, WINDOW)
         for n, geom in enumerate(picked, 1):
             _new_task(ctx, TaskType.ts_opt, "conf_opt", ctx.state.optimization_header_id, geom.id,
                       role="ts", conformer=n)
@@ -1012,7 +1009,7 @@ def dedup(entries: list) -> list:
     """*entries* ``(key, xyz, energy Eh)`` without those within DEDUP_RMSD and DEDUP_KCAL of an earlier kept one."""
     kept = []
     for key, xyz, energy in entries:
-        if not any(energy is not None and e is not None and abs(energy - e) * HARTREE_KCAL < DEDUP_KCAL
+        if not any(energy is not None and e is not None and abs(energy - e) * HARTREE_TO_KCAL < DEDUP_KCAL
                    and _rmsd(xyz, x) < DEDUP_RMSD for _, x, e in kept):
             kept.append((key, xyz, energy))
     return [key for key, _, _ in kept]

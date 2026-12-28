@@ -32,7 +32,6 @@ from autodft.qm.orca.advanced import effective_header
 from autodft.qm.orca.blocks import _SOLVATION_RE
 from autodft.ts import mapping
 
-HARTREE_KCAL = HARTREE_TO_KCAL
 TEMPERATURE = 298.15  # K
 # 1 atm -> 1 M: RT ln(24.46) per species (D17); 24.46 L/mol is an ideal gas at 1 atm and 298.15 K.
 STANDARD_STATE_KCAL = R_KCAL * TEMPERATURE * math.log(24.46)
@@ -64,11 +63,11 @@ def _diff(top: Optional[float], bottom: Optional[float]) -> Optional[float]:
 def _entry(de: Optional[float], dg: Optional[float], extra: int, solvated: bool) -> dict:
     """One direction: ΔE, raw ΔG and ΔG with *extra* species' standard-state term (solvated only)."""
     correction = -extra * STANDARD_STATE_KCAL if solvated and extra else 0.0
-    kcal = (lambda v: v * HARTREE_KCAL if v is not None else None)
+    kcal = (lambda v: v * HARTREE_TO_KCAL if v is not None else None)
     return {
         "dE_eh": de, "dE_kcal": kcal(de),
         "dG_raw_eh": dg, "dG_raw_kcal": kcal(dg),
-        "dG_eh": dg + correction / HARTREE_KCAL if dg is not None else None,
+        "dG_eh": dg + correction / HARTREE_TO_KCAL if dg is not None else None,
         "dG_kcal": kcal(dg) + correction if dg is not None else None,
         "correction_kcal": correction,
     }
@@ -179,11 +178,11 @@ def _neb(session: Session, tasks: list) -> Optional[dict]:
     profile = ts_parser.read_interp(Path(job.job_path) / NEB_INTERP) if job is not None and job.job_path else None
     if profile is None:
         return None
-    images = [[round(f, 4), round(e * HARTREE_KCAL, 3)] for f, _, e in profile.images]
+    images = [[round(f, 4), round(e * HARTREE_TO_KCAL, 3)] for f, _, e in profile.images]
     top = max(e for _, e in images)
     return {"task_id": done[-1].id, "level": engine._inputs(done[-1]).get("level"),
             "barrier_kcal": top, "reverse_kcal": top - images[-1][1], "images": images,
-            "interp": [[round(f, 4), round(e * HARTREE_KCAL, 3)] for f, _, e in profile.interp]}
+            "interp": [[round(f, 4), round(e * HARTREE_TO_KCAL, 3)] for f, _, e in profile.interp]}
 
 
 def _irc(session: Session, task: ComputationTask, m: Optional[dict]) -> dict:

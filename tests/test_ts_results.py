@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from sqlmodel import select
 
 from autodft.analysis import transition_states as tsr
+from autodft.analysis.units import HARTREE_TO_KCAL
 from autodft.db import get_session
 from autodft.extraction import results
 from autodft.extraction.extractor import PipelineExtractor, write_transition_states
@@ -39,7 +40,7 @@ def test_the_standard_state_term_is_rt_ln_24_46():
 
 
 def _kcal(eh):
-    return eh / tsr.HARTREE_KCAL
+    return eh / HARTREE_TO_KCAL
 
 
 def test_two_to_one_solvated_corrects_the_forward_barrier_only():
@@ -295,7 +296,7 @@ def test_the_workbook_has_a_row_per_reaction_and_a_conformer_sheet():
     header = rows[0]
     assert [r[0] for r in rows[1:]] == [7, 8]
     assert rows[1][header.index("reported_conformer")] == 1
-    assert rows[1][header.index("dE_fwd_kcal")] == pytest.approx(0.05 * tsr.HARTREE_KCAL)
+    assert rows[1][header.index("dE_fwd_kcal")] == pytest.approx(0.05 * HARTREE_TO_KCAL)
     assert rows[1][header.index("neb_barrier_kcal")] == 12.0
     conformers = [list(r) for r in book["TS conformers"].iter_rows(values_only=True)]
     assert len(conformers) == 5 and conformers[1][11] == "C1-H2 formed 1.300"
