@@ -261,6 +261,10 @@ class PipelineExtractor:
             plans = [self._plan_molecule(session, m, all_conformers, keep_gbw, by_state)
                      for m in molecules if not m.archived]
             archived = [m.id for m in molecules if m.archived]
+            hosts = session.exec(select(Molecule.id).where(
+                Molecule.project_name == self.project_name, Molecule.kind == "ts", col(Molecule.archived).is_(True),
+            )).all()
+            archived += hosts
         root.mkdir(parents=True, exist_ok=True)
         planned: list[tuple[dict, list[_TreeJob], Path]] = []
         kept = []
@@ -285,6 +289,8 @@ class PipelineExtractor:
         (root / f"{stem}_state_analysis.xlsx").write_bytes(build_xlsx_bytes(analysis))
         write_photophysics(self.project_name, root, stem, settings=self.settings)
         write_reactivity(self.project_name, root, stem, all_conformers)
+        # Their host molecules are archived with the species.
+        exported += write_transition_states(self.project_name, root, stem)[1]
 
         copied = 0
         for manifest, jobs, folder in planned:
@@ -420,15 +426,17 @@ class PipelineExtractor:
         summary, exported, archived, kept = self._export_tree(export_root, all_conformers, keep_gbw)
         # Kept: its export folder is already the only copy.
         exported += kept
+        hosts = _freeze_reactions(self.project_name)
         # A molecule already archived may have a folder left by a run killed mid-delete.
-        for mol_id in sorted([*archived, *exported]):
+        # Reaction hosts first: a run killed between them never leaves the species archived alone.
+        for mol_id in sorted([*archived, *exported], key=lambda i: (i not in hosts, i)):
             if mol_id in exported:
                 # Flagged before the delete: from here nothing can add results to it.
                 self._mark_archived([mol_id])
             mol_dir = Path(comp_root) / f"mol_{mol_id}"
             if mol_dir.is_dir():
                 shutil.rmtree(mol_dir)
-        summary["archived"] = len(archived) + len(exported)
+        summary["archived"] = len({*archived, *exported} - hosts)
         logger.info("Archived project %r: %d molecules, %d files kept",
                     self.project_name, len(exported), summary["files_copied"])
         return summary
@@ -649,9 +657,69 @@ def write_reactivity(
     return [workbook, data]
 
 
-# Per-project files of an export; the photophysics and reactivity ones only when the project asks for them.
+def write_transition_states(project_name: str, root: Path, stem: str) -> tuple[list[Path], list[int]]:
+    """The reactions' workbook, JSON and ``transition_states/<id>/`` job files; the unarchived hosts exported.
+
+    Nothing without reactions. An archived host's reaction is written from its cached payload and its
+    folder kept, as is the folder of one whose raw data is gone.
+    """
+    from autodft.analysis import transition_states as ts_results
+    from autodft.engine import transition_states as ts_engine
+
+    payloads, copies, hosts = [], [], []
+    with get_session() as session:
+        for reaction, host in ts_results.project_reactions(session, project_name):
+            if host is None or host.archived:
+                cached = json.loads(reaction.results_json) if reaction.results_json else None
+                if cached:
+                    payloads.append(cached)
+                continue
+            payloads.append(ts_results.reaction_payload(session, reaction))
+            hosts.append(host.id)
+            folder = root / "transition_states" / str(reaction.id)
+            jobs = []
+            state = ts_engine.host_state(session, reaction)
+            for task, inputs in ts_engine.host_tasks(session, state) if state is not None else []:
+                job = ts_results.export_job(session, task)
+                if job is not None and job.job_path:
+                    jobs.append((f"{inputs.get('stage') or task.task_type.value}_{task.id}", Path(job.job_path)))
+            if jobs and folder.is_dir() and not any(path.is_dir() for _, path in jobs):
+                logger.warning("Kept the export folder of reaction %d: its raw data is gone", reaction.id)
+                continue
+            copies.append((folder, jobs))
+    if not payloads and not copies:
+        return [], hosts
+    files = []
+    for folder, jobs in copies:
+        if folder.is_dir():
+            shutil.rmtree(folder)
+        for name, path in jobs:
+            for file in ts_results.job_files(str(path)):
+                (folder / name).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path / file, folder / name / file)
+                files.append(folder / name / file)
+    data = root / f"{stem}_transition_states.json"
+    data.write_text(json.dumps({"project": project_name, "reactions": payloads}, indent=1))
+    workbook = root / f"{stem}_transition_states.xlsx"
+    workbook.write_bytes(ts_results.build_xlsx(payloads))
+    return [workbook, data, *files], hosts
+
+
+def _freeze_reactions(project_name: str) -> set[int]:
+    """Cache a fresh payload in each unarchived reaction before its files go; the project's host ids."""
+    from autodft.analysis import transition_states as ts_results
+
+    with get_session() as session:
+        ts_results.freeze(session, project_name)
+        session.commit()
+        return set(session.exec(select(Molecule.id).where(
+            Molecule.project_name == project_name, Molecule.kind == "ts")).all())
+
+
+# Per-project files of an export; the photophysics, reactivity and TS ones only when the project has them.
 _SUMMARY_SUFFIXES = (".csv", "_all_conformers.csv", "_state_analysis.xlsx",
-                     "_photophysics.xlsx", "_photophysics.json", "_reactivity.xlsx", "_reactivity.json")
+                     "_photophysics.xlsx", "_photophysics.json", "_reactivity.xlsx", "_reactivity.json",
+                     "_transition_states.xlsx", "_transition_states.json")
 
 
 def _clear_export(root: Path, stem: str, folders: list[Path]) -> None:

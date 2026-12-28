@@ -51,10 +51,9 @@ def api_projects(identity: Identity = Depends(current_identity)):
         molecules = dict(session.exec(
             select(Molecule.project_name, func.count()).where(species()).group_by(Molecule.project_name)
         ).all())
-        archived = dict(session.exec(
-            select(Molecule.project_name, func.count())
-            .where(Molecule.archived == True, species())  # noqa: E712
-            .group_by(Molecule.project_name)
+        # Archived as project_is_archived reads it: every molecule, reaction hosts included.
+        unarchived = set(session.exec(
+            select(Molecule.project_name).where(col(Molecule.archived).is_not(True)).distinct()
         ).all())
         tasks: dict[str, dict] = {}
         for project_name, status, count in session.exec(
@@ -76,7 +75,7 @@ def api_projects(identity: Identity = Depends(current_identity)):
             "tasks_total": sum(by_status.values()),
             "tasks_failed": by_status.get(TaskStatus.failed, 0),
             "tasks_successful": by_status.get(TaskStatus.successful, 0),
-            "archived": archived.get(name, 0) == n_mol and n_mol > 0,
+            "archived": name not in unarchived and n_mol > 0,
             "protected": admin_ops.is_protected(name),
         })
     return out
@@ -160,7 +159,8 @@ def api_project_detail(name: ProjectName):
         status = "running"
 
     # Project-wide archive / protection flags.
-    archived_project = total_mols > 0 and all(bool(getattr(m, "archived", False)) for m in mols)
+    with get_session() as session:
+        archived_project = total_mols > 0 and bool(project_is_archived(session, name))
     return {
         "name": name,
         "status": status,

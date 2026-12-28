@@ -374,7 +374,11 @@ def test_a_one_to_one_reaction_walks_to_done(session, project, tmp_path):
     _finish(session, sps[1], tmp_path, record={"energy": -93.4})
     _tick(session)
     # Conformer 0 is the lowest: no second IRC.
-    assert (reaction.stage, reaction.status, reaction.results_json) == ("done", "successful", "{}")
+    assert (reaction.stage, reaction.status) == ("done", "successful")
+    payload = json.loads(reaction.results_json)
+    assert (payload["stage"], payload["status"], payload["reported_conformer"]) == ("done", "successful", 0)
+    assert payload["irc"]["verdict"] == "ok" and payload["barriers"] is not None
+    assert [t["task_id"] for t in payload["tasks"]] == [t.id for t in _tasks(session, reaction)]
     assert _tasks(session, reaction, "irc_lowest") == []
     _ticks_idle(session, reaction)
 

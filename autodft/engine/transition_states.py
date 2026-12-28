@@ -382,7 +382,24 @@ def _advance(session: Session, reaction: TsReaction, host: Optional[Molecule], p
         _STAGE_FNS[stage](_Ctx(session, reaction, state, host_tasks(session, state), pre))
         if reaction.stage == stage:
             break
+    _refresh(session, reaction, pre)
     session.add(reaction)
+
+
+def _refresh(session: Session, reaction: TsReaction, pre: dict) -> None:
+    """results_json: pass 1's payload (else the cached one) finished with the row as it now is."""
+    from autodft.analysis import transition_states as analysis
+
+    base = pre.get("payload")
+    if base is None and reaction.results_json:
+        base = json.loads(reaction.results_json) or None
+    if base is None and reaction.status == "successful":
+        base = analysis.collect(session, reaction)
+    if base is None:
+        return
+    text = json.dumps(analysis.finish(base, reaction))
+    if text != reaction.results_json:
+        reaction.results_json = text
 
 
 def _prepare(session: Session, reaction: TsReaction) -> dict:
@@ -409,7 +426,21 @@ def _prepare(session: Session, reaction: TsReaction) -> dict:
         sps = _of(ctx, "singlepoint")
         if stage == "irc_lowest" or (sps and not any(_open(t) for t in sps)):
             pre["lowest"] = lowest_conformer(ctx)
+    _prepare_payload(ctx)
     return pre
+
+
+def _prepare_payload(ctx: _Ctx) -> None:
+    """The results payload, collected again when a task of the reaction was created or changed status."""
+    from autodft.analysis import transition_states as analysis
+
+    try:
+        if analysis.stale(ctx.reaction, ctx.tasks):
+            ctx.pre["payload"] = analysis.collect(ctx.session, ctx.reaction)
+    except SQLAlchemyError:
+        raise
+    except Exception:  # noqa: BLE001 - a results bug must not move the stage work under the lock
+        logger.exception("TS results failed for reaction %d", ctx.reaction.id)
 
 
 def _prepare_endpoints(ctx: _Ctx) -> None:
@@ -965,14 +996,9 @@ def _stage_irc_lowest(ctx: _Ctx) -> None:
         _to(ctx.reaction, "done")
 
 
-def reaction_results(session: Session, reaction: TsReaction) -> dict:
-    """The reaction's cached results (Task 12 fills this in)."""
-    return {}
-
-
 def _stage_done(ctx: _Ctx) -> None:
-    ctx.reaction.results_json = json.dumps(reaction_results(ctx.session, ctx.reaction))
     ctx.reaction.status = "successful"
+    _refresh(ctx.session, ctx.reaction, ctx.pre)
     _touch(ctx.reaction)
     logger.info("Reaction %d done", ctx.reaction.id)
 
