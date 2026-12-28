@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from autodft.models.user import PROJECT_NAME_RE
+from autodft.refusals import Refused
 
 __all__ = [
     "InvalidProjectName",
@@ -36,8 +37,10 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-class InvalidProjectName(ValueError):
+class InvalidProjectName(Refused, ValueError):
     """Raised when a name cannot be used as a directory name."""
+
+    code = "invalid_name"
 
 
 def _validate_segment(segment: str, name: str) -> str:

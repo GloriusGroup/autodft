@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel import select
 
@@ -17,6 +16,7 @@ from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
+from autodft.refusals import Refused
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -33,18 +33,10 @@ def _category_default(name: str):
     return next(settings[name] for settings in categories.OPTIONS.values() if name in settings)
 
 
-class SubmissionRefused(Exception):
-    """A submission the checks refuse: an HTTP status, a detail, and the SMILES check if there was one."""
+class SubmissionRefused(Refused):
+    """A submission the checks refuse; ``validation`` (extra) is the SMILES check if there was one."""
 
-    def __init__(self, detail: str, status: int = 400, validation: Optional[dict] = None):
-        super().__init__(detail)
-        self.detail, self.status, self.validation = detail, status, validation
-
-    def response(self) -> JSONResponse:
-        content = {"detail": self.detail}
-        if self.validation is not None:
-            content["validation"] = self.validation
-        return JSONResponse(status_code=self.status, content=content)
+    code = "invalid_option"
 
 
 class SubmitRequest(BaseModel):
@@ -202,7 +194,7 @@ def check_header_access(session, admin: bool, body: SubmitRequest) -> None:
             raise SubmissionRefused(f"header_{slot}: header #{rows[0].id} with this text was deleted; pick another.")
         raise SubmissionRefused(
             f"header_{slot}: only the admin account adds header text; pick a saved header (header_{slot}_id).",
-            status=403,
+            status=403, code="forbidden",
         )
 
 
@@ -310,6 +302,11 @@ def reject_reason(body: SubmitRequest, smiles: str, headers,
     return categories.rejection(check, category_flags(body), headers[1], headers[2], advanced), check
 
 
+def rejection_code(check: dict) -> str:
+    """The code of a :func:`reject_reason` refusal: the SMILES itself, or an option it cannot take."""
+    return "invalid_option" if check["valid"] else "invalid_smiles"
+
+
 def conflict_reason(session, body: SubmitRequest, project: str, canonical: str, headers,
                     advanced: Optional[dict], orca_version: str) -> Optional[str]:
     """Why *canonical* already in *project* conflicts with *body*'s categories or settings, or None."""
@@ -323,10 +320,11 @@ def check_molecule(session, body: SubmitRequest, smiles: str, project: str, head
                    advanced: Optional[dict], orca_version: str) -> dict:
     """The SMILES check of *smiles*, or SubmissionRefused when it cannot join *project* under *body*."""
     detail, check = reject_reason(body, smiles, headers, advanced)
-    if detail is None:
-        detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
     if detail is not None:
-        raise SubmissionRefused(detail, validation=check)
+        raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
+    detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
+    if detail is not None:
+        raise SubmissionRefused(detail, code="conflict", validation=check)
     return check
 
 
@@ -363,10 +361,7 @@ def queue_entries(session, project: str, entries: list[CalculationEntrypoint], o
     Under ``project_jobs.creation_lock()``: a wipe cannot start between the check and the commit.
     """
     with project_jobs.creation_lock():
-        try:
-            project_jobs.refuse_while_busy(session, project)
-        except project_jobs.JobInProgress as exc:
-            raise SubmissionRefused(str(exc), status=409) from None
+        project_jobs.refuse_while_busy(session, project)
         if owner is not None and entries:
             user = accounts.get_user_by_username(session, owner)
             accounts.get_or_create_project(session, user, project.split("/", 1)[1])

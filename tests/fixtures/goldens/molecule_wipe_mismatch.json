@@ -2,6 +2,7 @@
  "status": 400,
  "content_type": "application/json",
  "body": {
-  "detail": "Confirmation mismatch. Type exactly 'CCC(C)=O' to proceed (received 'C'). Nothing was deleted."
+  "detail": "Confirmation mismatch. Type exactly 'CCC(C)=O' to proceed (received 'C'). Nothing was deleted.",
+  "code": "confirmation_required"
  }
 }

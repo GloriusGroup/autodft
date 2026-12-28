@@ -8,11 +8,15 @@ import socket
 from datetime import datetime, timezone
 from pathlib import Path
 
+from autodft.refusals import Refused
+
 LOCK_NAME = "controller.lock"
 
 
-class LockHeld(RuntimeError):
+class LockHeld(Refused, RuntimeError):
     """Another controller holds the lock."""
+
+    status = 409
 
 
 def lock_path(settings) -> Path:

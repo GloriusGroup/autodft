@@ -2,6 +2,7 @@
  "status": 404,
  "content_type": "application/json",
  "body": {
-  "detail": "Densities were not requested for this molecule."
+  "detail": "Densities were not requested for this molecule.",
+  "code": "not_found"
  }
 }

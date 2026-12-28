@@ -34,10 +34,7 @@ def _refuse_unscancellable(session: Session, task_ids: list) -> None:
 
 def refuse_write(session: Session, project: str) -> None:
     """409 while *project* is wiped, has a background job or is archived (call under ``creation_lock``)."""
-    try:
-        project_jobs.refuse_while_busy(session, project)
-    except project_jobs.JobInProgress as exc:
-        raise ReactionRefused(str(exc), 409) from exc
+    project_jobs.refuse_while_busy(session, project)
     if project_is_archived(session, project):
         raise ReactionRefused(f"project {project} is archived", 409)
 
@@ -60,7 +57,7 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
             except ReactionRefused as exc:
                 session.rollback()
                 if len(specs) > 1:
-                    raise ReactionRefused(f"reaction {n}: {exc.reason}; none was created", exc.status) from exc
+                    raise ReactionRefused(f"reaction {n}: {exc.detail}; none was created", exc.status) from exc
                 raise
             ids.append(reaction.id)
         session.commit()

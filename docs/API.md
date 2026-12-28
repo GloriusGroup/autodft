@@ -3,7 +3,12 @@
 The FastAPI controller exposes a JSON API on the same port as the
 dashboard (`api.port`, default `8085`). All endpoints return JSON
 unless noted. Errors come back as HTTP 4xx/5xx with a JSON body
-`{"detail": "...", ...}`.
+`{"detail": "...", ...}`. A refusal (4xx, and 503 while a resource is
+busy; not FastAPI's 422 for a malformed body) also carries a
+machine-readable `code`: `invalid_request`, `invalid_option`,
+`invalid_smiles`, `invalid_name`, `confirmation_required`,
+`unauthenticated`, `forbidden`, `not_found`, `conflict`, `project_busy`
+or `unavailable`.
 
 For interactive exploration, the controller also serves the OpenAPI
 schema at `GET /docs` and `GET /openapi.json` — both behind the same
@@ -318,7 +323,7 @@ CLI (`autodft submit submit` / `submit-batch`; the README has every flag):
   ```
 * `400 Bad Request` (invalid SMILES) →
   ```json
-  { "detail": "RDKit could not parse 'xxx'.",
+  { "detail": "RDKit could not parse 'xxx'.", "code": "invalid_smiles",
     "validation": { "valid": false, "error": "...", ... } }
   ```
 

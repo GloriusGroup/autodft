@@ -10,19 +10,19 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import col, func, select
 
 from autodft import accounts
 from autodft.api import admin_ops, project_jobs
 from autodft.api.identity import Identity, current_identity, require_admin, require_molecule
-from autodft.api.routes.common import ProjectName, confirmation_error
+from autodft.api.routes.common import ProjectName
 from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole
 from autodft.models.molecule import species
+from autodft.refusals import Refused, confirmation_mismatch
 
 logger = logging.getLogger(__name__)
 
@@ -98,25 +98,16 @@ def api_project_wipe(name: ProjectName, body: WipeRequest):
     404 exactly as it does for a read.
     """
     if body.confirm != name:
-        return confirmation_error(name, body.confirm)
+        raise confirmation_mismatch(name, body.confirm)
 
     settings = get_active_settings()
-    try:
-        with admin_ops.exclusive(f"wipe of project {name!r}"), project_jobs.wiping(name):
-            with get_session() as session:
-                return admin_ops.wipe_project(
-                    session, name, settings.comp_data_path, settings.export_data_path,
-                    delete_exports=body.delete_exports,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Wipe failed for project %r", name)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Wipe failed: {type(exc).__name__}: {exc}"},
-        )
+    with admin_ops.exclusive(f"wipe of project {name!r}"), project_jobs.wiping(name):
+        with get_session() as session:
+            return admin_ops.wipe_project(
+                session, name, settings.comp_data_path, settings.export_data_path,
+                delete_exports=body.delete_exports,
+                scheduler=_admin_scheduler(settings),
+            )
 
 
 @router.get("/api/molecules/{molecule_id}/wipe-preview")
@@ -131,7 +122,7 @@ def api_molecule_wipe_preview(
             session, molecule_id, settings.comp_data_path,
         )
     if preview is None:
-        return JSONResponse(status_code=404, content={"detail": f"Molecule {molecule_id} not found"})
+        raise Refused(f"Molecule {molecule_id} not found", 404)
     return preview
 
 
@@ -146,26 +137,17 @@ def api_molecule_wipe(
     may wipe their own molecules; someone else's answers 404.
     """
     settings = get_active_settings()
-    try:
-        with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
-            with get_session() as session:
-                mol = require_molecule(session, identity, molecule_id)
-                if body.confirm != mol.smiles:
-                    return confirmation_error(mol.smiles, body.confirm)
-                project = mol.project_name
-            with project_jobs.wiping(project), get_session() as session:
-                return admin_ops.wipe_molecule(
-                    session, molecule_id, settings.comp_data_path,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Wipe failed for molecule %d", molecule_id)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Wipe failed: {type(exc).__name__}: {exc}"},
-        )
+    with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
+        with get_session() as session:
+            mol = require_molecule(session, identity, molecule_id)
+            if body.confirm != mol.smiles:
+                raise confirmation_mismatch(mol.smiles, body.confirm)
+            project = mol.project_name
+        with project_jobs.wiping(project), get_session() as session:
+            return admin_ops.wipe_molecule(
+                session, molecule_id, settings.comp_data_path,
+                scheduler=_admin_scheduler(settings),
+            )
 
 
 class CreateUserRequest(BaseModel):
@@ -234,18 +216,10 @@ def api_create_user(
     try:
         role = UserRole(body.role)
     except ValueError:
-        return JSONResponse(
-            status_code=400,
-            content={"detail": f"Unknown role {body.role!r}. Use 'admin' or 'user'."},
-        )
+        raise Refused(f"Unknown role {body.role!r}. Use 'admin' or 'user'.") from None
 
     with get_session() as session:
-        try:
-            user, key = accounts.create_user(
-                session, body.username, display_name=body.display_name, role=role,
-            )
-        except (accounts.AccountError, ValueError) as exc:
-            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        user, key = accounts.create_user(session, body.username, display_name=body.display_name, role=role)
         summary = _user_summary(session, user)
 
     summary["api_key"] = key
@@ -264,9 +238,7 @@ def api_rotate_key(username: str, identity: Identity = Depends(current_identity)
     with get_session() as session:
         user = accounts.get_user_by_username(session, username)
         if user is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {username!r}."},
-            )
+            raise Refused(f"No user named {username!r}.", 404)
         key = accounts.rotate_api_key(session, user)
         summary = _user_summary(session, user)
     summary["api_key"] = key
@@ -294,14 +266,9 @@ def api_update_user(
     with get_session() as session:
         user = accounts.get_user_by_username(session, username)
         if user is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {username!r}."},
-            )
+            raise Refused(f"No user named {username!r}.", 404)
         if user.username == accounts.ADMIN_USERNAME and body.active is False:
-            return JSONResponse(
-                status_code=400,
-                content={"detail": "The admin account cannot be deactivated."},
-            )
+            raise Refused("The admin account cannot be deactivated.")
         if body.active is not None:
             user.active = body.active
             session.add(user)
@@ -322,22 +289,14 @@ def api_reassign_project(
     with project_jobs.creation_lock(), get_session() as session:
 
         if nmr_references.is_reference_project(name):
-            return JSONResponse(
-                status_code=409,
-                content={"detail": "The NMR reference project is managed by the pipeline and cannot be reassigned."},
-            )
+            raise Refused("The NMR reference project is managed by the pipeline and cannot be reassigned.", 409)
         new_owner = accounts.get_user_by_username(session, body.owner)
         if new_owner is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {body.owner!r}."},
-            )
-        try:
-            project_jobs.assert_no_active_job(session, name)
-            project = accounts.reassign_project(
-                session, name, new_owner, export_root=get_active_settings().export_data_path,
-            )
-        except (accounts.AccountError, project_jobs.JobInProgress) as exc:
-            return JSONResponse(status_code=409, content={"detail": str(exc)})
+            raise Refused(f"No user named {body.owner!r}.", 404)
+        project_jobs.assert_no_active_job(session, name)
+        project = accounts.reassign_project(
+            session, name, new_owner, export_root=get_active_settings().export_data_path,
+        )
         return {"project": project.qualified_name, "owner": new_owner.username}
 
 
@@ -393,7 +352,7 @@ def api_circuit_breaker_reset(
         with get_session() as session:
             cleared = circuit_breaker.reset(session, settings.data_path, body.owner if body else None)
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        raise Refused(str(exc)) from None
     return {"reset": cleared, "tripped": sorted(circuit_breaker.tripped_owners(settings.data_path))}
 
 
@@ -483,23 +442,14 @@ def api_reset_database(
     require_admin(identity)
 
     if body.confirm != admin_ops.RESET_CONFIRMATION:
-        return confirmation_error(admin_ops.RESET_CONFIRMATION, body.confirm)
+        raise confirmation_mismatch(admin_ops.RESET_CONFIRMATION, body.confirm)
 
     settings = get_active_settings()
-    try:
-        # A reset empties every project: refused while any has an archive/export running.
-        with admin_ops.exclusive("database reset"), project_jobs.wiping(None):
-            with get_session() as session:
-                return admin_ops.reset_database(
-                    session, settings.comp_data_path, settings.export_data_path,
-                    data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Database reset failed")
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Reset failed: {type(exc).__name__}: {exc}"},
-        )
+    # A reset empties every project: refused while any has an archive/export running.
+    with admin_ops.exclusive("database reset"), project_jobs.wiping(None):
+        with get_session() as session:
+            return admin_ops.reset_database(
+                session, settings.comp_data_path, settings.export_data_path,
+                data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
+                scheduler=_admin_scheduler(settings),
+            )

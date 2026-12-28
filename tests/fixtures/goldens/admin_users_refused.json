@@ -2,6 +2,7 @@
  "status": 403,
  "content_type": "application/json",
  "body": {
-  "detail": "This operation requires the admin account."
+  "detail": "This operation requires the admin account.",
+  "code": "forbidden"
  }
 }

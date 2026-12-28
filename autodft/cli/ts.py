@@ -20,9 +20,9 @@ from autodft.cli.options import (
 )
 from autodft.config import set_active_settings
 from autodft.db import get_engine, get_session, init_db
-from autodft.engine.transition_states import ReactionRefused
 from autodft.models.molecule import Molecule
 from autodft.models.ts_reaction import LIVE, TsReaction
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -97,8 +97,8 @@ def create(
     with get_session() as session:
         try:
             ids = create_reactions(session, settings, qualified, specs)
-        except ReactionRefused as exc:
-            console.print(f"[red]{escape(exc.reason)}[/red]")
+        except Refused as exc:
+            console.print(f"[red]{escape(exc.detail)}[/red]")
             console.print("[red]Nothing created.[/red]")
             raise typer.Exit(code=1)
     console.print(f"[green]Created[/green] {len(ids)} reaction(s) in {escape(qualified)}: "

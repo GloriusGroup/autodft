@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Response
-from fastapi.responses import JSONResponse
 from sqlmodel import col, func, select
 
 from autodft.api.identity import (
@@ -33,6 +32,7 @@ from autodft.models import (
 )
 from autodft.models.enums import SLURM_STATUS_GROUPS
 from autodft.models.molecule import species
+from autodft.refusals import Refused
 
 router = APIRouter()
 
@@ -195,8 +195,7 @@ def api_tasks(
     """List tasks with optional status and type filters."""
     for name, value, enum in (("status", status, TaskStatus), ("type", type, TaskType)):
         if value and value not in {e.value for e in enum}:
-            return JSONResponse(status_code=400, content={
-                "detail": f"{name} must be one of: {', '.join(e.value for e in enum)}."})
+            raise Refused(f"{name} must be one of: {', '.join(e.value for e in enum)}.")
     with get_session() as session:
         stmt = select(ComputationTask).order_by(
             col(ComputationTask.updated_at).desc()

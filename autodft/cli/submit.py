@@ -17,7 +17,6 @@ from rich.markup import escape
 
 from autodft import accounts
 from autodft.api.submission import (
-    SubmissionRefused,
     SubmitRequest,
     plan_batch,
     queue_entries,
@@ -26,6 +25,7 @@ from autodft.cli.options import cli_settings, required_config_option
 from autodft.config import set_active_settings
 from autodft.db import get_session, init_db
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -264,7 +264,7 @@ def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[i
             entries = [entry for _, entry, _ in accepted]
             queue_entries(session, qualified, entries, owner=opts["user"])
             return [entry.id for entry in entries]
-        except SubmissionRefused as exc:
+        except Refused as exc:
             console.print(f"[red]{escape(exc.detail)}[/red]")
             raise typer.Exit(code=1)
 

@@ -71,14 +71,13 @@ class TestDestructiveRoutesRejectTraversal:
         return settings, tmp_path
 
     def test_project_routes_reject_traversal(self, wired, admin_identity):
-        from fastapi import HTTPException
-
         from autodft.api.routes import common
+        from autodft.refusals import Refused
 
         _, tmp_path = wired
-        with pytest.raises(HTTPException) as caught:
+        with pytest.raises(Refused) as caught:
             common.project_param("..", admin_identity)
-        assert caught.value.status_code == 400
+        assert caught.value.status == 400
         assert (tmp_path / "CANARY").exists()
 
     def test_every_name_route_validates_through_project_param(self):
@@ -294,7 +293,11 @@ class TestBatchSubmission:
             assert json.loads(row.request_metadata)["request_confsearch"] is False
 
     def test_an_empty_list_is_a_400(self, db, _submit):
-        assert _submit(smiles_list=[], project="p").status_code == 400
+        from autodft.refusals import Refused
+
+        with pytest.raises(Refused) as refused:
+            _submit(smiles_list=[], project="p")
+        assert refused.value.status == 400
 
     def test_overlong_smiles_is_rejected_not_parsed(self, db, _submit):
         """RDKit overflows the C stack on very long input, and it runs in a

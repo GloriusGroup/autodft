@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import case, col, func, select
 
@@ -25,6 +24,7 @@ from autodft.api.submission import (
     plan_batch,
     queue_entries,
     reject_reason,
+    rejection_code,
     resolved_headers,
     submission_advanced,
     submission_orca_version,
@@ -91,39 +91,36 @@ def api_submit(
     is doing. Whether the work can start now is the controller's problem, not
     the caller's.
     """
-    try:
-        check_options(body, identity.is_admin)
-        with get_session() as session:
-            check_header_access(session, identity.is_admin, body)
-            headers = resolved_headers(session, body)
-            project = target_project(identity.username, body)
-            advanced = submission_advanced(session, body, project, headers)
-            orca_version = submission_orca_version(body)
-            detail, check = reject_reason(body, body.smiles, headers, advanced)
-            if detail is not None:
-                raise SubmissionRefused(detail, validation=check)
-            try:
-                check_nbo(body)
-            except SubmissionRefused as exc:
-                exc.validation = check
-                raise
-            conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
-            if conflict is not None:
-                raise SubmissionRefused(conflict, validation=check)
-            entry = new_entrypoint(body, body.smiles, project, identity.username, headers, advanced, orca_version)
-            queue_entries(session, project, [entry], owner=identity.username)
-            session.refresh(entry)
-            return {
-                "id": entry.id,
-                "smiles": entry.smiles,
-                "status": "queued",
-                # The caller sent a bare name: say which namespace it landed in.
-                "project": project,
-                "author": identity.username,
-                "time_created": entry.time_created.isoformat() if entry.time_created else None,
-            }
-    except SubmissionRefused as exc:
-        return exc.response()
+    check_options(body, identity.is_admin)
+    with get_session() as session:
+        check_header_access(session, identity.is_admin, body)
+        headers = resolved_headers(session, body)
+        project = target_project(identity.username, body)
+        advanced = submission_advanced(session, body, project, headers)
+        orca_version = submission_orca_version(body)
+        detail, check = reject_reason(body, body.smiles, headers, advanced)
+        if detail is not None:
+            raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
+        try:
+            check_nbo(body)
+        except SubmissionRefused as exc:
+            exc.extra["validation"] = check
+            raise
+        conflict = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
+        if conflict is not None:
+            raise SubmissionRefused(conflict, code="conflict", validation=check)
+        entry = new_entrypoint(body, body.smiles, project, identity.username, headers, advanced, orca_version)
+        queue_entries(session, project, [entry], owner=identity.username)
+        session.refresh(entry)
+        return {
+            "id": entry.id,
+            "smiles": entry.smiles,
+            "status": "queued",
+            # The caller sent a bare name: say which namespace it landed in.
+            "project": project,
+            "author": identity.username,
+            "time_created": entry.time_created.isoformat() if entry.time_created else None,
+        }
 
 
 def _extend_scope(session, name: str) -> dict:
@@ -219,24 +216,19 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
 
     Runs under the project's own headers; each molecule gains only what it lacks.
     """
-    try:
-        check_options(body, identity.is_admin)
-    except SubmissionRefused as exc:
-        return exc.response()
+    check_options(body, identity.is_admin)
     if body.advanced is not None:
-        return JSONResponse(status_code=400, content={
-            "detail": "An extension runs at the project's own Advanced settings; send no advanced."})
+        raise SubmissionRefused("An extension runs at the project's own Advanced settings; send no advanced.")
     if body.orca_version is not None:
-        return JSONResponse(status_code=400, content={
-            "detail": "An extension runs on each molecule's own ORCA version; send no orca_version."})
+        raise SubmissionRefused("An extension runs on each molecule's own ORCA version; send no orca_version.")
     with get_session() as session:
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
-            return JSONResponse(status_code=400, content={"detail": scope["reason"]})
+            raise SubmissionRefused(scope["reason"], code="conflict")
         if not identity.is_admin and any(
             h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()
         ):
-            return JSONResponse(status_code=400, content={"detail": entrypoint_processor.EXTEND_DELETED_HEADER})
+            raise SubmissionRefused(entrypoint_processor.EXTEND_DELETED_HEADER)
         headers = tuple(h["text"] if h else None for h in (scope["headers"][k] for k in
                                                             ("confsearch", "optimization", "singlepoint")))
         advanced = scope["advanced"]
@@ -265,11 +257,8 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
             entry = new_entrypoint(body, check["canonical"], name, identity.username, headers, advanced)
             entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True})
             accepted.append((smiles, entry))
-        try:
-            # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
-            queue_entries(session, name, [entry for _, entry in accepted])
-        except SubmissionRefused as exc:
-            return exc.response()
+        # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
+        queue_entries(session, name, [entry for _, entry in accepted])
         return {
             "project": name,
             "queued": [{"id": entry.id, "smiles": smiles} for smiles, entry in accepted],
@@ -318,19 +307,12 @@ def api_submit_batch(
     so the caller can log what was refused and keep the rest.
     """
     if not body.smiles_list:
-        return JSONResponse(
-            status_code=400,
-            content={"detail": "smiles_list is empty; nothing to queue."},
-        )
-    try:
-        with get_session() as session:
-            project, accepted, refused = plan_batch(
-                session, body, identity.username, body.smiles_list, identity.is_admin)
-            # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
-            queue_entries(session, project, [entry for _, entry, _ in accepted], owner=identity.username)
-            queued = [{"id": entry.id, "smiles": smiles} for smiles, entry, _ in accepted]
-    except SubmissionRefused as exc:
-        return exc.response()
+        raise SubmissionRefused("smiles_list is empty; nothing to queue.", code="invalid_request")
+    with get_session() as session:
+        project, accepted, refused = plan_batch(session, body, identity.username, body.smiles_list, identity.is_admin)
+        # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
+        queue_entries(session, project, [entry for _, entry, _ in accepted], owner=identity.username)
+        queued = [{"id": entry.id, "smiles": smiles} for smiles, entry, _ in accepted]
     rejected = [_rejection(smiles, detail) for smiles, detail in refused]
     return {
         "queued": queued,

@@ -35,6 +35,7 @@ from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import ts_inputs, ts_parser, versions
 from autodft.qm.orca.parser import failed_checks
+from autodft.refusals import Refused
 from autodft.ts import endpoints, mapping, species
 
 logger = logging.getLogger(__name__)
@@ -210,12 +211,8 @@ _SETTLED = (TaskStatus.successful, TaskStatus.failed)
 _COPIED_METADATA = ("advanced", "imag_freq_tolerance", "electron_count_tolerance")
 
 
-class ReactionRefused(ValueError):
-    """A reaction that cannot be created or changed, with the reason and its HTTP status."""
-
-    def __init__(self, reason: str, status: int = 400):
-        super().__init__(reason)
-        self.reason, self.status = reason, status
+class ReactionRefused(Refused, ValueError):
+    """A reaction that cannot be created or changed."""
 
 
 def _picked(entries: dict, skipped: dict, session: Session, project: str, ids: Sequence[int],

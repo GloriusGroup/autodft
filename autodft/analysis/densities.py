@@ -21,6 +21,7 @@ from typing import Iterable, Optional
 
 from autodft import categories
 from autodft.models import Molecule, MoleculeState, TaskType
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,10 @@ class CubeError(Exception):
     """A cube could not be served or built; the message is shown to the user."""
 
 
-class CubeBusy(CubeError):
+class CubeBusy(Refused, CubeError):
     """No build slot free, or this cube is being built already."""
+
+    status = 503
 
 
 @dataclass(frozen=True)

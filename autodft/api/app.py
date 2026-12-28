@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from autodft import __version__
 from autodft.api.routes import public_router, router
 from autodft.config import Settings, get_active_settings, set_active_settings
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,10 @@ _PUBLIC_PREFIX = "/static/"
 # Methods that change nothing; any other cookie-authenticated request must carry this header.
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "X-Requested-With"
+
+
+def _refusal(exc: Refused) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.body())
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -84,7 +89,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         # Resolve settings lazily so test setups that call create_app()
         # without a settings argument still work.
-        from autodft.api.identity import has_key, resolve_identity
+        from autodft.api.identity import ADMIN_ONLY, has_key, resolve_identity
         from autodft.db import get_session
 
         settings = get_active_settings()
@@ -101,16 +106,15 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             # 401 is for bad credentials only: a lookup error must not sign the user out.
             logger.exception("Could not resolve the caller's identity")
             if path.startswith("/api/"):
-                return JSONResponse(status_code=503, content={
-                    "detail": "Could not check your session; try again shortly."})
+                return _refusal(Refused("Could not check your session; try again shortly.", 503))
             return HTMLResponse(status_code=503, content=_SESSION_CHECK_FAILED_HTML)
 
         if identity is not None:
             # A page on another port of this host is same-site, so SameSite=Lax lets it post with the
             # cookie; a custom header it cannot send without a CORS preflight.
             if request.method not in _SAFE_METHODS and not has_key(request) and not request.headers.get(CSRF_HEADER):
-                return JSONResponse(status_code=403, content={
-                    "detail": f"Cookie-authenticated requests that change data need the {CSRF_HEADER} header."})
+                return _refusal(Refused(
+                    f"Cookie-authenticated requests that change data need the {CSRF_HEADER} header.", 403))
 
             # Stashed here so handlers reach it through a dependency
             # instead of re-parsing headers.
@@ -121,19 +125,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             # missing check is unrecoverable, so they are refused at a
             # single choke point as well as at the handler.
             if path.startswith("/api/admin/") and not identity.is_admin:
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "This operation requires the admin account."},
-                )
+                return _refusal(Refused(ADMIN_ONLY, 403))
             return await call_next(request)
 
         if path.startswith("/api/"):
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required. Send your API key via "
-                                   "the X-AutoDFT-API-Key header, or sign in at "
-                                   "/login first."},
-            )
+            return _refusal(Refused("Authentication required. Send your API key via the X-AutoDFT-API-Key "
+                                    "header, or sign in at /login first.", 401))
         return RedirectResponse(url=f"/login?next={quote(path)}", status_code=303)
 
     # ------------------------------------------------------------------
@@ -146,6 +143,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     # when the controller's cached engine outlives a manual DB wipe.
     # The hint tells the operator what to do (restart the controller).
     # ------------------------------------------------------------------
+
+    @app.exception_handler(Refused)
+    async def _refused(request: Request, exc: Refused):
+        return _refusal(exc)
 
     @app.exception_handler(Exception)
     async def _all_uncaught(request: Request, exc: Exception):

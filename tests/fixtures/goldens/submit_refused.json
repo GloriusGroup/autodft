@@ -3,6 +3,7 @@
  "content_type": "application/json",
  "body": {
   "detail": "RDKit could not parse 'C1CC'.",
+  "code": "invalid_smiles",
   "validation": {
    "valid": false,
    "canonical": null,

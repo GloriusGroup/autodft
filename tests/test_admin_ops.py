@@ -29,6 +29,7 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+from autodft.refusals import Refused
 from tests.conftest import init_test_db
 
 
@@ -634,8 +635,6 @@ class TestConcurrentWipeOverHttp:
         self, admin_identity, tmp_path,
     ):
         """What the user hits: start one wipe, try a second while it runs."""
-        import json
-
         from autodft import config as autodft_config
         from autodft.api.routes.admin import WipeRequest, api_project_wipe
         from autodft.config import Settings
@@ -647,11 +646,11 @@ class TestConcurrentWipeOverHttp:
         init_db(settings)
         autodft_config.set_active_settings(settings)
 
-        with admin_ops.exclusive("wipe of project 'victim'"):
-            response = api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
+        with admin_ops.exclusive("wipe of project 'victim'"), pytest.raises(admin_ops.WipeInProgress) as refused:
+            api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
 
-        assert response.status_code == 409
-        assert "still running" in json.loads(response.body)["detail"]
+        assert refused.value.status == 409
+        assert "still running" in refused.value.detail
         reset_engine()
 
 
@@ -791,17 +790,19 @@ class TestReassign:
                                    status=ProjectJobStatus.running))
             session.commit()
 
-        response = self._reassign(admin_identity)
+        with pytest.raises(Refused) as refused:
+            self._reassign(admin_identity)
 
-        assert response.status_code == 409
+        assert refused.value.status == 409
         self._unmoved(archived)
 
     def test_refused_when_the_target_export_directory_exists(self, archived, admin_identity):
         (archived["export_root"] / "lab" / "p").mkdir(parents=True)
 
-        response = self._reassign(admin_identity)
+        with pytest.raises(Refused) as refused:
+            self._reassign(admin_identity)
 
-        assert response.status_code == 409
+        assert refused.value.status == 409
         self._unmoved(archived)
 
     def test_refused_when_the_target_project_exists(self, archived, admin_identity):
@@ -811,9 +812,10 @@ class TestReassign:
         with get_session() as session:
             accounts.get_or_create_project(session, accounts.get_user_by_username(session, "lab"), "p")
 
-        response = self._reassign(admin_identity)
+        with pytest.raises(Refused) as refused:
+            self._reassign(admin_identity)
 
-        assert response.status_code == 409
+        assert refused.value.status == 409
         self._unmoved(archived)
 
     def test_a_failed_commit_moves_the_files_back(self, archived, monkeypatch):
@@ -909,7 +911,9 @@ class TestReassign:
         response = api_job_download(job_id, as_lab)
         assert response.status_code == 200
         assert str(response.path) == str(archived["export_root"] / "lab" / "p" / "p_state_analysis.xlsx")
-        assert api_job_download(job_id, as_nho).status_code == 404
+        with pytest.raises(Refused) as refused:
+            api_job_download(job_id, as_nho)
+        assert refused.value.status == 404
 
 
 class TestStartupCleanup:

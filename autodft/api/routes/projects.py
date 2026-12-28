@@ -19,10 +19,7 @@ from autodft.analysis.state_analysis import analyze_project
 from autodft.config import get_active_settings
 from autodft.api import admin_ops, project_jobs
 from autodft.api.identity import Identity, current_identity, may_see_project, visible_projects
-from autodft.api.routes.common import (
-    ProjectName,
-    confirmation_error,
-)
+from autodft.api.routes.common import ProjectName
 from autodft.models.molecule import project_is_archived, species
 from autodft.db import get_session
 from autodft.extraction import results as stored
@@ -31,6 +28,7 @@ from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobK
 from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import versions
+from autodft.refusals import Refused, confirmation_mismatch
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +430,7 @@ def api_project_density_cube(name: ProjectName, task_id: int, kind: str):
     take minutes on a fine grid. 503 while no build slot is free.
     """
     if kind not in densities.KINDS:
-        return JSONResponse(status_code=400, content={"detail": f"kind must be one of {', '.join(densities.KINDS)}."})
+        raise Refused(f"kind must be one of {', '.join(densities.KINDS)}.")
     return _while_reading(name, lambda: _density_cube(name, task_id, kind))
 
 
@@ -441,22 +439,22 @@ def _density_cube(name: str, task_id: int, kind: str):
     with get_session() as session:
         task = next(iter(_project_tasks(session, name, densities.SP_TYPES, ComputationTask.id == task_id)), None)
         if task is None:
-            return JSONResponse(status_code=404, content={"detail": f"No successful singlepoint {task_id} in {name}."})
+            raise Refused(f"No successful singlepoint {task_id} in {name}.", 404)
         state = session.get(MoleculeState, task.state_id)
         molecule = session.get(Molecule, state.molecule_id)
         if not densities.requested(molecule, state):
-            return JSONResponse(status_code=404, content={"detail": "Densities were not requested for this molecule."})
+            raise Refused("Densities were not requested for this molecule.", 404)
         if kind == "spindens" and densities.multiplicity(task.task_type, state) == 1:
-            return JSONResponse(status_code=404, content={"detail": "A closed-shell singlepoint has no spin density."})
+            raise Refused("A closed-shell singlepoint has no spin density.", 404)
         opts = densities.options(molecule, state)
         if not opts.wanted[kind]:
-            return JSONResponse(status_code=404, content={"detail": f"density_{kind} was off at submission."})
+            raise Refused(f"density_{kind} was off at submission.", 404)
         job = stored.latest_successful_job(session, task.id)
         version = versions.of(state_metadata(state))
 
     job_dir = Path(job.job_path) if job is not None and job.job_path else None
     if job_dir is None or not job_dir.is_dir():
-        return JSONResponse(status_code=404, content={"detail": "The job folder is no longer on disk."})
+        raise Refused("The job folder is no longer on disk.", 404)
     try:
         # The .gbw is read by the orca_plot of the version that wrote it.
         orca = versions.binary(get_active_settings(), version)
@@ -465,12 +463,12 @@ def _density_cube(name: str, task_id: int, kind: str):
     try:
         path = densities.ensure_cube(job_dir, kind, opts, densities.orca_plot_binary(orca),
                                      versions.dialect(version).plot_menu)
-    except densities.CubeBusy as exc:
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+    except densities.CubeBusy:
+        raise
     except densities.CubeError as exc:
         return JSONResponse(status_code=500, content={"detail": str(exc)})
     if path.resolve().parent != job_dir.resolve():
-        return JSONResponse(status_code=404, content={"detail": "The cube is not inside the job folder."})
+        raise Refused("The cube is not inside the job folder.", 404)
     return _ReadResponse(path, media_type="text/plain", filename=f"{task_id}_{kind}.cube")
 
 
@@ -489,10 +487,7 @@ class _ReadResponse(FileResponse):
 
 def _while_reading(name: str, read: Callable[[], Response]) -> Response:
     """Run *read* as a read the project's archive waits for; 409 while the archive runs."""
-    try:
-        project_jobs.begin_read(name)
-    except project_jobs.JobInProgress as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    project_jobs.begin_read(name)
     try:
         response = read()
     except BaseException:
@@ -516,7 +511,7 @@ def api_project_task_file(name: ProjectName, task_id: int, kind: str):
     Named ``mol<id>_<state>_conf<k>_<stem>``, as in the export tree (``<state>__state<id>`` when shared).
     """
     if kind not in _TASK_FILES:
-        return JSONResponse(status_code=400, content={"detail": f"kind must be one of {', '.join(_TASK_FILES)}."})
+        raise Refused(f"kind must be one of {', '.join(_TASK_FILES)}.")
     return _while_reading(name, lambda: _task_file(name, task_id, kind))
 
 
@@ -527,11 +522,9 @@ def _task_file(name: str, task_id: int, kind: str):
             session, name, densities.SP_TYPES | {TaskType.optimization}, ComputationTask.id == task_id,
         )), None)
         if task is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No successful optimisation or singlepoint {task_id} in {name}."},
-            )
+            raise Refused(f"No successful optimisation or singlepoint {task_id} in {name}.", 404)
         if kind == "xyz" and task.task_type != TaskType.optimization:
-            return JSONResponse(status_code=404, content={"detail": "Only an optimisation has an output geometry."})
+            raise Refused("Only an optimisation has an output geometry.", 404)
         state = session.get(MoleculeState, task.state_id)
         shared = stored.shared_descriptions(session.exec(
             select(MoleculeState).where(MoleculeState.molecule_id == state.molecule_id)
@@ -552,7 +545,7 @@ def _task_file(name: str, task_id: int, kind: str):
     job_dir = Path(job.job_path) if job is not None and job.job_path else None
     path = job_dir / _TASK_FILES[kind] if job_dir is not None else None
     if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
-        return JSONResponse(status_code=404, content={"detail": f"The {kind} file is no longer on disk."})
+        raise Refused(f"The {kind} file is no longer on disk.", 404)
     return _ReadResponse(path, media_type="text/plain", filename=filename)
 
 
@@ -596,7 +589,7 @@ def api_project_state_analysis_export(
     ``GET /api/jobs/{id}/download``. Works on archived projects too (the
     workbook is rebuilt from the frozen archive CSV).
     """
-    return _start_job(name, identity, ProjectJobKind.export_xlsx, {}, "XLSX export")
+    return _start_job(name, identity, ProjectJobKind.export_xlsx, {})
 
 
 @router.get("/api/projects/{name}/photophysics")
@@ -667,25 +660,20 @@ def api_project_archive(
     still pending -- the frozen shift would stay null forever.
     """
     if body.confirm != name:
-        return confirmation_error(name, body.confirm)
+        raise confirmation_mismatch(name, body.confirm)
 
     if admin_ops.is_protected(name):
-        return JSONResponse(
-            status_code=409,
-            content={"detail": f"Project {name!r} is protected and cannot be archived."},
-        )
+        raise Refused(f"Project {name!r} is protected and cannot be archived.", 409)
 
     with get_session() as session:
-        busy = _job_running(session, name)
+        project_jobs.assert_no_active_job(session, name)
         state = project_is_archived(session, name)
-    if busy is not None:
-        return busy
     if state is None:
-        return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
+        raise Refused(f"Project {name!r} has no molecules", 404)
     if state is True:
-        return JSONResponse(status_code=409, content={"detail": f"Project {name!r} is already archived."})
+        raise Refused(f"Project {name!r} is already archived.", 409)
     return _start_job(name, identity, ProjectJobKind.archive,
-                      {"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw}, "Archive")
+                      {"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw})
 
 
 # Export format -> the background-job kind that produces it. `xlsx` is the
@@ -731,48 +719,25 @@ def api_project_export(
     """
     kind = _EXPORT_KINDS.get(format)
     if kind is None:
-        return JSONResponse(status_code=400, content={"detail": f"Unknown format {format!r}"})
+        raise Refused(f"Unknown format {format!r}")
 
     with get_session() as session:
-        busy = _job_running(session, name)
+        project_jobs.assert_no_active_job(session, name)
         state = project_is_archived(session, name)
-    if busy is not None:
-        return busy
     if state is None:
-        return JSONResponse(status_code=404, content={"detail": f"Project {name!r} has no molecules"})
+        raise Refused(f"Project {name!r} has no molecules", 404)
     if state is True and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
-        return JSONResponse(
-            status_code=409,
-            content={"detail": f"Project {name!r} is archived — source files are no longer on disk."},
-        )
+        raise Refused(f"Project {name!r} is archived — source files are no longer on disk.", 409)
     params = {"all_conformers": all_conformers,
               **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})}
-    return _start_job(name, identity, kind, params, "Export")
+    return _start_job(name, identity, kind, params)
 
 
-def _job_running(session, name: str) -> Optional[JSONResponse]:
-    """A 409 while *name* has a background job running, else None."""
-    try:
-        project_jobs.assert_no_active_job(session, name)
-    except project_jobs.JobInProgress as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    return None
-
-
-def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict, what: str) -> JSONResponse:
+def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict) -> JSONResponse:
     """Start *kind* on *name* in the background: 202 with the job, 409 while another runs, 404 once gone."""
-    try:
-        job = project_jobs.start_job(
-            owner_id=identity.user_id, qualified_name=name, kind=kind, params=params,
-            settings=get_active_settings(),
-        )
-    except project_jobs.JobInProgress as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except project_jobs.ProjectGone as exc:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Could not start %s for project %r", what, name)
-        return JSONResponse(status_code=500, content={"detail": f"{what} failed to start: {type(exc).__name__}: {exc}"})
+    job = project_jobs.start_job(
+        owner_id=identity.user_id, qualified_name=name, kind=kind, params=params, settings=get_active_settings(),
+    )
     return JSONResponse(status_code=202, content={"project": name, "job": job})
 
 
@@ -795,7 +760,7 @@ def api_job_detail(job_id: int, identity: Identity = Depends(current_identity)):
     with get_session() as session:
         job = project_jobs.get_job(session, job_id)
         if job is None or not may_see_project(session, identity, job.qualified_name):
-            return JSONResponse(status_code=404, content={"detail": f"Job {job_id} not found"})
+            raise Refused(f"Job {job_id} not found", 404)
         return project_jobs.serialize(job)
 
 
@@ -810,21 +775,18 @@ def api_job_download(job_id: int, identity: Identity = Depends(current_identity)
     with get_session() as session:
         job = project_jobs.get_job(session, job_id)
         if job is None or not may_see_project(session, identity, job.qualified_name):
-            return JSONResponse(status_code=404, content={"detail": f"Job {job_id} not found"})
+            raise Refused(f"Job {job_id} not found", 404)
         result = project_jobs.serialize(job)["result"] or {}
         status = job.status.value
 
     if status != "successful":
-        return JSONResponse(status_code=409, content={"detail": f"Job {job_id} is {status}, not successful."})
+        raise Refused(f"Job {job_id} is {status}, not successful.", 409)
     if not result.get("downloadable") or not result.get("path"):
-        return JSONResponse(
-            status_code=400,
-            content={"detail": "This job did not produce a single downloadable file."},
-        )
+        raise Refused("This job did not produce a single downloadable file.")
     path = Path(result["path"])
     if not path.resolve().is_relative_to(get_active_settings().export_data_path.resolve()):
         logger.error("Job %d names a file outside the export root: %s", job_id, path)
-        return JSONResponse(status_code=404, content={"detail": "The produced file is not in the export folder."})
+        raise Refused("The produced file is not in the export folder.", 404)
     if not path.is_file():
-        return JSONResponse(status_code=404, content={"detail": "The produced file is no longer on disk."})
+        raise Refused("The produced file is no longer on disk.", 404)
     return FileResponse(path, filename=path.name)

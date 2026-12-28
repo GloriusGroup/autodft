@@ -1,0 +1,30 @@
+"""Typed refusals: a request the library declines, with an HTTP status and a machine-readable code."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+# The code of a refusal that names none, by status.
+CODES = {400: "invalid_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found",
+         409: "conflict", 503: "unavailable"}
+
+
+class Refused(Exception):
+    """Rendered as ``{"detail", "code", **extra}`` with HTTP ``status``; subclasses set their own defaults."""
+
+    status = 400
+    code: Optional[str] = None
+
+    def __init__(self, detail: str, status: Optional[int] = None, code: Optional[str] = None, **extra):
+        super().__init__(detail)
+        self.detail, self.extra = detail, extra
+        self.status = status or self.status
+        self.code = code or self.code or CODES[self.status]
+
+    def body(self) -> dict:
+        return {"detail": self.detail, "code": self.code, **self.extra}
+
+
+def confirmation_mismatch(expected: str, got: str) -> Refused:
+    return Refused(f"Confirmation mismatch. Type exactly {expected!r} to proceed (received {got!r}). "
+                   "Nothing was deleted.", code="confirmation_required")

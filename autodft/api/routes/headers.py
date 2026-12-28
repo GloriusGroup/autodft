@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlmodel import col, func, select
 
@@ -13,6 +12,7 @@ from autodft.api.identity import Identity, current_identity, require_admin
 from autodft.db import get_session
 from autodft.models import ComputationHeader, ComputationTask, MoleculeState, TaskStatus
 from autodft.qm.orca.advanced import is_legacy_header
+from autodft.refusals import Refused
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -114,10 +114,7 @@ def api_create_header(
     """
     require_admin(identity)
     if body.kind and body.kind not in {"confsearch", "optimization", "singlepoint"}:
-        return JSONResponse(
-            status_code=400,
-            content={"detail": f"Invalid kind {body.kind!r}"},
-        )
+        raise Refused(f"Invalid kind {body.kind!r}")
     with get_session() as session:
         header = ComputationHeader(
             header_text=body.header_text,
@@ -150,14 +147,11 @@ def api_update_header(
     """
     require_admin(identity)
     if body.kind is not None and body.kind not in {"", "confsearch", "optimization", "singlepoint"}:
-        return JSONResponse(
-            status_code=400,
-            content={"detail": f"Invalid kind {body.kind!r}"},
-        )
+        raise Refused(f"Invalid kind {body.kind!r}")
     with get_session() as session:
         header = session.get(ComputationHeader, header_id)
         if header is None:
-            return JSONResponse(status_code=404, content={"detail": "Header not found"})
+            raise Refused("Header not found", 404)
         changes_method = ((body.header_text is not None and body.header_text != header.header_text)
                           or (body.kind is not None and (body.kind or None) != header.kind))
         copied = changes_method and _header_in_use(session, header_id)
@@ -216,7 +210,7 @@ def api_delete_header(
     with get_session() as session:
         header = session.get(ComputationHeader, header_id)
         if header is None:
-            return JSONResponse(status_code=404, content={"detail": "Header not found"})
+            raise Refused("Header not found", 404)
 
         # 1. Direct references on ComputationTask
         direct_inflight = session.exec(
@@ -245,16 +239,8 @@ def api_delete_header(
 
         blocking = direct_inflight + indirect_inflight
         if blocking:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": (
-                        f"Header is still in use by {blocking} in-flight task(s) "
-                        f"(created/pending). Wait for those to finish or fail, "
-                        f"then delete."
-                    ),
-                },
-            )
+            raise Refused(f"Header is still in use by {blocking} in-flight task(s) (created/pending). "
+                          "Wait for those to finish or fail, then delete.", 409)
 
         if header.deleted:
             return {"id": header_id, "deleted": True, "already": True}

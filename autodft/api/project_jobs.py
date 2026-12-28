@@ -58,16 +58,21 @@ from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
 
-class JobInProgress(RuntimeError):
+class JobInProgress(Refused, RuntimeError):
     """Raised when a project already has an active background job."""
 
+    status, code = 409, "project_busy"
 
-class ProjectGone(LookupError):
+
+class ProjectGone(Refused, LookupError):
     """Raised when a job is started for a project that no longer exists (e.g. reassigned meanwhile)."""
+
+    status = 404
 
 
 NOTHING_TO_EXPORT = "Nothing to export"
