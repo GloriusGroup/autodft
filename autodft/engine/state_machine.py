@@ -1648,9 +1648,8 @@ def _generate_job_files(
             session, job_path, task, previous_failed_job, attempt,
             rendered.charge, rendered.multiplicity, settings, default_maxcore=rendered.mem_per_core,
         )
-        if actions is not None:
-            job.retry_actions = json.dumps(actions)
-            session.add(job)
+        job.retry_actions = json.dumps(actions)
+        session.add(job)
 
 
 def _fail_job(session: Session, job: ComputationJob, reason: str) -> None:
@@ -1759,11 +1758,11 @@ def _apply_retry_modifications(
     multiplicity: int,
     settings: Settings,
     default_maxcore: int = 1000,
-) -> Optional[list[dict]]:
+) -> list[dict]:
     """Rewrite the job's generated input/submit files with the retry strategies of its run's failures.
 
     *default_maxcore* is the %maxcore that sized --mem for an input without one.
-    Returns what each strategy changed, in order; None when the files are missing.
+    Returns what each strategy changed, in order ([] when nothing did or the files are missing).
     Raises :class:`TaskCannotRun` when the result would rerun a failure unchanged again.
     """
     from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, apply_retry_strategies, build_strategies
@@ -1771,7 +1770,7 @@ def _apply_retry_modifications(
     input_file, submit_file = job_path / "input.inp", job_path / "submit.cmd"
     if not input_file.exists() or not submit_file.exists():
         logger.warning("Cannot apply retry strategies: files missing in %s", job_path)
-        return None
+        return []
     input_content = input_file.read_text(encoding="utf-8")
     submit_content = submit_file.read_text(encoding="utf-8")
 

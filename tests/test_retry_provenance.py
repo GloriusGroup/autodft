@@ -74,6 +74,52 @@ def test_a_long_insert_is_summarised():
         "- *xyzfile 0 1 input.xyz", "+ *xyz 0 1", "+ … 11 more lines"]
 
 
+def test_a_pathological_diff_is_fast_and_the_record_is_capped():
+    import time
+
+    from autodft.qm.orca.retry import _changed_lines
+
+    ends = "end\n" * 3000
+    start = time.perf_counter()
+    _changed_lines("! B3LYP\n" + ends + XYZ, "! PBE0\n" + ends + "%scf\nend\n" + XYZ)
+    assert time.perf_counter() - start < 0.5
+    every_7th = "".join(f"x{i}\n" for i in range(2000))
+    edited = "".join(f"y{i}\n" if i % 7 == 0 else f"x{i}\n" for i in range(2000))
+    long = "!" + "A" * 5000 + "\n"
+
+    class Edit:
+        def __init__(self, before, after):
+            self.before, self.after = before, after
+
+        def applies(self, failure, task_type):
+            return True
+
+        def modify(self, inp, sub, failure):
+            return inp.replace(self.before, self.after), sub
+
+    for before, after in ((every_7th, edited), ("! B3LYP\n", long)):
+        actions: list[dict] = []
+        apply_retry_strategies("singlepoint", _failure(["x"]), before + XYZ, SUBMIT, [Edit(before, after)],
+                               actions=actions)
+        [record] = actions
+        assert 0 < len(record["changes"]) <= 20 and all(len(c) <= 200 for c in record["changes"])
+    assert record["changes"][0].endswith("…")
+
+
+def test_a_failing_record_leaves_the_retry_alone(monkeypatch):
+    from autodft.qm.orca import retry
+
+    def broken(*args):
+        raise RuntimeError("boom")
+
+    expected = apply_retry_strategies("singlepoint", _failure(["SCF Convergence"]), SP, SUBMIT, build_strategies())
+    monkeypatch.setattr(retry, "_changed_lines", broken)
+    actions: list[dict] = []
+    assert apply_retry_strategies("singlepoint", _failure(["SCF Convergence"]), SP, SUBMIT, build_strategies(),
+                                  actions=actions) == expected
+    assert actions == [{"strategy": "RecoverSinglepointSCF", "changes": []}]
+
+
 # -- schema ------------------------------------------------------------------------
 
 def test_an_existing_database_gets_the_column(tmp_path):

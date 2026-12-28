@@ -47,7 +47,7 @@ class ConformerResult:
     # The ORCA release(s) of its optimisation and singlepoints, e.g. "7.0.0" ("6.1.1/7.0.0" if mixed).
     orca_version: Optional[str] = None
     # The retry strategies behind its numbers, per task type, e.g. "singlepoint: RecoverSinglepointSCF".
-    retry_actions: Optional[str] = None
+    retry_strategies: Optional[str] = None
 
 
 # ======================================================================
@@ -167,7 +167,7 @@ class PipelineExtractor:
                 # A state that arrived since the states were read has no headers here.
                 state = states.get(r.state_id)
                 row.update(zip(_HEADER_FIELDS, stored.method_family(state) if state else (None, None, None)))
-            row["retry_actions"] = r.retry_actions
+            row["retry_actions"] = r.retry_strategies
             rows.append(row)
         fields = _SUMMARY_FIELDS + (["state_id", *_HEADER_FIELDS] if family else []) + ["retry_actions"]
         return fields, rows
@@ -499,7 +499,7 @@ def _conformer_energies(
         note=stored.record_exclusion(record, state),
         state_id=state.id,
         orca_version="/".join(releases) or None,
-        retry_actions=retried or None,
+        retry_strategies=retried or None,
     )
 
 
