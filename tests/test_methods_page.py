@@ -283,7 +283,8 @@ def test_pipeline_reports_the_current_config(seeded):
     assert pipeline["max_attempts"] == settings.pipeline.max_attempts
     assert list(pipeline["retry"]) == [
         "IncreaseResources", "IncreaseMaxIter", "TightenConvergence", "PerturbImaginaryMode",
-        "RecoverSinglepointSCF", "RaiseOverlapThreshold", "IncreaseMP2ResponseMemory", "IncreaseNBOMemory",
+        "NebLadder", "OptTsLadder", "TightenTsOpt", "RecoverSinglepointSCF", "RaiseOverlapThreshold",
+        "IncreaseMP2ResponseMemory", "IncreaseNBOMemory",
     ]
     assert all(isinstance(v, str) and v for v in pipeline["retry"].values())
     assert "memory failure instead keeps the job's cores and time" in pipeline["retry"]["IncreaseResources"]

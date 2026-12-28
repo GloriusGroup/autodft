@@ -24,6 +24,7 @@ from autodft.qm.orca.parser import (
     ELECTRON_COUNT, MP2_RESPONSE_MEMORY, NBO_RESULTS, OrcaParser, failed_checks, mp2_response_memory_short,
 )
 from autodft.qm.orca.resources import MAX_JOB_MEM_MB, slurm_mem
+from autodft.qm.orca.ts_parser import NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT, read_ts_json
 
 __all__ = [
     "FailureInfo",
@@ -32,6 +33,9 @@ __all__ = [
     "IncreaseMaxIter",
     "TightenConvergence",
     "PerturbImaginaryMode",
+    "NebLadder",
+    "OptTsLadder",
+    "TightenTsOpt",
     "RecoverSinglepointSCF",
     "IncreaseNBOMemory",
     "apply_retry_strategies",
@@ -348,8 +352,8 @@ class TightenConvergence(RetryStrategy):
     """Tighter SCF and geometry convergence, which can remove spurious imaginary modes."""
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """A mode below the state's imaginary-frequency tolerance."""
-        return "Imaginary Frequencies" in failure.checks
+        """A mode below the state's imaginary-frequency tolerance; never a transition-state job."""
+        return "Imaginary Frequencies" in failure.checks and not task_type.startswith("ts_")
 
     def describe(self) -> str:
         return "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened"
@@ -385,8 +389,9 @@ class PerturbImaginaryMode(RetryStrategy):
         self.displacement = displacement
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """A third attempt after imaginary modes."""
-        return failure.attempt >= self.FROM_ATTEMPT and "Imaginary Frequencies" in failure.checks
+        """A third attempt after imaginary modes; never a transition-state job."""
+        return (failure.attempt >= self.FROM_ATTEMPT and "Imaginary Frequencies" in failure.checks
+                and not task_type.startswith("ts_"))
 
     def describe(self) -> str:
         return (f"imaginary frequencies from attempt {self.FROM_ATTEMPT} on: the last attempt's final geometry "
@@ -432,6 +437,107 @@ class PerturbImaginaryMode(RetryStrategy):
             logger.warning("Could not find *xyzfile line to replace.")
 
         return input_content, submit_content
+
+
+class NebLadder(RetryStrategy):
+    """A failed NEB-TS: more images with reparametrisation, then also a GFN2-xTB NEB-TS guess path."""
+
+    NIMAGES = 16
+    REPARAM = 3
+    INTERPOLATION = "XTB2TS"
+    INTERPOLATION_FROM_ATTEMPT = 3
+
+    def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """A ts_neb whose NEB or TS mode failed; a found intermediate is deterministic."""
+        checks = failure.checks
+        return task_type == "ts_neb" and bool({NEB_CONVERGENCE, TS_MODE} & checks) and NEB_INTERMEDIATE not in checks
+
+    def describe(self) -> str:
+        return (f"NEB-TS not converged or no TS mode: %neb NImages {self.NIMAGES} (never fewer) and Reparam "
+                f"{self.REPARAM}; from attempt {self.INTERPOLATION_FROM_ATTEMPT} also Interpolation "
+                f"{self.INTERPOLATION}")
+
+    def modify(
+        self,
+        input_content: str,
+        submit_content: str,
+        failure: FailureInfo,
+    ) -> tuple[str, str]:
+        """Set the ``%neb`` keys of the current rung."""
+        text = blocks.set_block_key(
+            input_content, "neb", "NImages", str(self.NIMAGES),
+            lambda old: str(max(int(old), self.NIMAGES)) if old.isdigit() else str(self.NIMAGES),
+        )
+        text = blocks.set_block_key(text, "neb", "Reparam", str(self.REPARAM))
+        if failure.attempt >= self.INTERPOLATION_FROM_ATTEMPT:
+            text = blocks.set_block_key(text, "neb", "Interpolation", self.INTERPOLATION)
+        return text, submit_content
+
+
+def _mode_bond(job_path: str) -> Optional[tuple[int, int]]:
+    """The failed job's ``ts.json`` mode bond; None when missing or malformed."""
+    gate = read_ts_json(Path(job_path)) if job_path else None
+    bond = gate.get("mode_bond") if isinstance(gate, dict) else None
+    if isinstance(bond, list) and len(bond) == 2 and all(isinstance(i, int) for i in bond):
+        return bond[0], bond[1]
+    return None
+
+
+class OptTsLadder(RetryStrategy):
+    """A failed OptTS: the exact Hessian every 5 cycles, then also following the active bond's mode."""
+
+    RECALC_HESS = 5
+    TS_MODE_FROM_ATTEMPT = 3
+
+    def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """A ts_opt without the TS mode or not converged."""
+        return task_type == "ts_opt" and bool({TS_MODE, "Optimization Convergence"} & failure.checks)
+
+    def describe(self) -> str:
+        return (f"OptTS without the TS mode or not converged: %geom Recalc_Hess {self.RECALC_HESS} (a more frequent "
+                f"one kept); from attempt {self.TS_MODE_FROM_ATTEMPT} also TS_Mode on the active bond changing most "
+                f"between the endpoints")
+
+    def modify(
+        self,
+        input_content: str,
+        submit_content: str,
+        failure: FailureInfo,
+    ) -> tuple[str, str]:
+        """Set ``Recalc_Hess``; add ``TS_Mode {B i j} end`` once from the third attempt."""
+        n = self.RECALC_HESS
+        text = blocks.set_block_key(input_content, "geom", "Recalc_Hess", str(n),
+                                    lambda old: old if old.isdigit() and 0 < int(old) < n else str(n))
+        if failure.attempt < self.TS_MODE_FROM_ATTEMPT or blocks.block_values(text, "geom", "TS_Mode"):
+            return text, submit_content
+        bond = _mode_bond(failure.previous_job_path)
+        if bond is None:
+            logger.warning("OptTsLadder: no mode bond in %s's ts.json; TS_Mode not set", failure.previous_job_path)
+            return text, submit_content
+        return blocks.set_block_key(text, "geom", "TS_Mode", f"{{B {bond[0]} {bond[1]}}} end"), submit_content
+
+
+class TightenTsOpt(RetryStrategy):
+    """A too soft TS mode: Tight geometry convergence, never loosened."""
+
+    def applies(self, failure: FailureInfo, task_type: str) -> bool:
+        """A ts_opt whose TS mode is above the floor."""
+        return task_type == "ts_opt" and TS_MODE_SOFT in failure.checks
+
+    def describe(self) -> str:
+        return "OptTS mode too soft: %geom Convergence Tight, never loosened (VeryTightOpt kept)"
+
+    def modify(
+        self,
+        input_content: str,
+        submit_content: str,
+        failure: FailureInfo,
+    ) -> tuple[str, str]:
+        """Raise ``%geom Convergence`` to Tight unless VeryTightOpt sets it."""
+        # A %geom Convergence would override (loosen) a VeryTightOpt keyword.
+        if _VERYTIGHT_OPT.search(input_content):
+            return input_content, submit_content
+        return blocks.set_block_key(input_content, "geom", "Convergence", "Tight", _at_least_tight), submit_content
 
 
 def _slurm_seconds(limit: str) -> float:
@@ -676,6 +782,9 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
         IncreaseMaxIter(max_iter=opt_cfg.max_iter),
         TightenConvergence(),
         PerturbImaginaryMode(displacement=opt_cfg.displacement),
+        NebLadder(),
+        OptTsLadder(),
+        TightenTsOpt(),
         RecoverSinglepointSCF(),
         RaiseOverlapThreshold(),
         IncreaseMP2ResponseMemory(max_mem_per_job_mb=retry_cfg.max_mem_per_job_mb),
