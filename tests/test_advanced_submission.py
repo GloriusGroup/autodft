@@ -11,11 +11,11 @@ from typer.testing import CliRunner
 from autodft import categories
 from autodft.cli import submit as cli
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.models import CalculationEntrypoint, MoleculeState
 from autodft.qm.orca.advanced import CHOICES, defaults, resolve
-from tests.conftest import api_client
+from tests.conftest import api_client, init_test_db
 from tests.fixtures.advanced.generate import LEGACY_HEADERS
 
 LEGACY = {f"header_{stage}": text for stage, text in LEGACY_HEADERS.items()}
@@ -262,7 +262,7 @@ def cli_db(tmp_path, monkeypatch):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     yield settings
     reset_engine()
 

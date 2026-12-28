@@ -27,7 +27,7 @@ from autodft import accounts
 from autodft.api import project_jobs
 from autodft.api.app import create_app
 from autodft.config import Settings, set_active_settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models import (
     ComputationHeader,
     ComputationJob,
@@ -42,6 +42,7 @@ from autodft.models import (
 )
 from autodft.engine import state_machine
 from autodft.engine.scheduler import Scheduler
+from tests.conftest import init_test_db
 from tests.test_export_paths import _seed_result
 from tests.test_orca_parser import (
     ENERGY_OUTPUT, NORMAL_TERMINATION, OPTIMIZATION_CONVERGED, VIBRATIONAL_FREQUENCIES_CLEAN,
@@ -56,7 +57,7 @@ def env(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     set_active_settings(settings)
     with get_session(settings) as session:
         owner, key = accounts.create_user(session, "owner")

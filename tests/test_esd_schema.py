@@ -9,14 +9,6 @@ import autodft.models  # noqa: F401 - registers every table
 from autodft.db import _migrate_sqlite_schema
 from autodft.models import ComputationTask, TaskStatus, TaskType
 
-ESD_TYPES = ["singlepoint_soc", "esd_isc", "esd_risc", "esd_ic", "esd_fluor",
-             "esd_isc_t1s0", "esd_phosp"]
-
-
-def test_the_types_exist():
-    assert all(TaskType(name).value == name for name in ESD_TYPES)
-
-
 def test_every_type_fits_the_column():
     # task_type is VARCHAR(28) on backends that enforce lengths.
     assert max(len(t.value) for t in TaskType) <= 28

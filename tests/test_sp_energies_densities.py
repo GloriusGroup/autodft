@@ -18,13 +18,14 @@ from autodft import accounts
 from autodft.analysis import densities
 from autodft.api.app import create_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.extraction import results
 from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, ProjectJob, ProjectJobKind,
     ProjectJobStatus, TaskStatus, TaskType,
 )
 from autodft.models.result import JobResult
+from tests.conftest import init_test_db
 
 ORCA = "/opt/orca-6.1.1/orca"
 DENS = {"request_densities": True}
@@ -103,7 +104,7 @@ def env(tmp_path):
     settings.storage.data_path = str(tmp_path / "data")
     settings.orca.versions = {"6.1": ORCA, "7.0": "/opt/orca-7.0.0/orca"}
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     with get_session(settings) as session:
         owner, owner_key = accounts.create_user(session, "owner")
         stranger, stranger_key = accounts.create_user(session, "stranger")

@@ -19,7 +19,7 @@ from autodft.models import ComputationHeader, Molecule, MoleculeState
 from autodft.qm.orca import advanced
 from autodft.qm.orca.advanced import effective_header
 from tests.fixtures.advanced.generate import CASES, ESD_SETTINGS, HT_SETTINGS, render, render_all, render_rates
-from tests.test_nmr_analysis import _detail, _glyoxal, _tms, db  # noqa: F401 - fixture
+from tests.test_nmr_analysis import _detail, _glyoxal, _tms
 
 GOLDEN = Path(__file__).parent / "fixtures" / "advanced"
 METHOD_HEADERS = {

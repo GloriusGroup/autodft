@@ -18,10 +18,11 @@ import autodft
 import autodft.config
 from autodft.cli.main import app
 from autodft.config import load_settings
-from autodft.db import get_engine, init_db, reset_engine
+from autodft.db import get_engine, reset_engine
 from autodft.models import (
     CalculationEntrypoint, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType,
 )
+from tests.conftest import init_test_db
 
 runner = CliRunner()
 PROJECT = "cfg/only"
@@ -86,7 +87,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.chdir(elsewhere)
 
     reset_engine()
-    init_db(load_settings(config))
+    init_test_db(load_settings(config))
     old = datetime.now(timezone.utc) - timedelta(days=60)
     with Session(get_engine()) as session:
         mol = Molecule(smiles=SMILES, project_name=PROJECT)

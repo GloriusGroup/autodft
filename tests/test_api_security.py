@@ -14,7 +14,7 @@ import pytest
 from autodft.api.auth import issue_token, verify_token
 from autodft.config import Settings
 from autodft.paths import InvalidProjectName, safe_subdirectory, validate_qualified_project_name
-from tests.conftest import api_client
+from tests.conftest import api_client, init_test_db
 
 
 class TestProjectNameValidation:
@@ -117,14 +117,6 @@ class TestSubmitRequestBounds:
 
         request = SubmitRequest(smiles="CCO", project="additives_heteroarenes_new")
         assert request.project == "additives_heteroarenes_new"
-
-
-class _Request:
-    """Minimal stand-in for starlette's Request."""
-
-    def __init__(self, headers=None, cookies=None):
-        self.headers = headers or {}
-        self.cookies = cookies or {}
 
 
 class TestAuthDoesNotCrashOnHostileInput:
@@ -237,13 +229,13 @@ class TestBatchSubmission:
 
     @pytest.fixture()
     def db(self, tmp_path, monkeypatch):
-        from autodft.db import init_db, reset_engine
+        from autodft.db import reset_engine
         from autodft.config import Settings as _Settings
 
         settings = _Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         yield settings
         reset_engine()
 
@@ -323,12 +315,12 @@ class TestSubmitEchoesWhereItLanded:
         from autodft.api.identity import Identity
         from autodft.api.routes.submit import SubmitBatchRequest, SubmitRequest, api_submit, api_submit_batch
         from autodft.config import Settings as _Settings
-        from autodft.db import get_session, init_db, reset_engine
+        from autodft.db import get_session, reset_engine
 
         settings = _Settings()
         settings.storage.data_path = str(tmp_path)
         reset_engine()
-        init_db(settings)
+        init_test_db(settings)
         with get_session(settings) as session:
             accounts.create_user(session, "mhoffmann")
         identity = Identity(username="mhoffmann", is_admin=False, user_id=None)

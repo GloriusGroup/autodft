@@ -13,7 +13,7 @@ from autodft.config import Settings
 from autodft.db import get_session, init_db, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.models import CalculationEntrypoint, MoleculeState
-from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT
+from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION
 from tests.conftest import api_client
 
 REACT = {"smiles": "c1ccccc1", "project": "p", "request_sp_reactivity": True,

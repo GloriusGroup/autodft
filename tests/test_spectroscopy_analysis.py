@@ -14,7 +14,7 @@ from autodft import categories
 from autodft.analysis import spectroscopy
 from autodft.analysis.spectroscopy import _energy, analyze_spectra, boltzmann_weights, weighting
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.extraction import results
 from autodft.extraction.extractor import ConformerResult
 from autodft.models import (
@@ -25,6 +25,7 @@ from autodft.models import (
     TaskStatus,
     TaskType,
 )
+from tests.conftest import init_test_db
 
 FIXTURES = Path(__file__).parent / "fixtures" / "orca"
 HARTREE_PER_KCAL = 1 / 627.5094740631
@@ -95,7 +96,7 @@ def project(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     with get_session() as session:
         flagged = Molecule(smiles="c1ccccc1", project_name="nho/p")
         plain = Molecule(smiles="CCO", project_name="nho/p")

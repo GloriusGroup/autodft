@@ -14,7 +14,7 @@ from autodft import accounts
 from autodft.analysis.photophysics_export import build_xlsx
 from autodft.api import project_jobs
 from autodft.config import Settings, set_active_settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.extraction import extractor
 from autodft.extraction.extractor import (
     ConformerResult,
@@ -72,16 +72,6 @@ def test_an_ht_part_carries_its_number(tmp_path):
     assert _files(tmp_path, "esd_fluor", ("input.inp", "output.out"), part=3) == [
         "esd_fluor_part3.inp", "esd_fluor_part3.out",
     ]
-
-
-@pytest.fixture()
-def db(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    yield tmp_path
-    reset_engine()
 
 
 def test_singlepoint_cubes_are_copied_with_the_sp_prefix(tmp_path):

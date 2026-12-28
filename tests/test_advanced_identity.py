@@ -14,7 +14,7 @@ from autodft.engine import nmr_references
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
 from autodft.qm.orca.advanced import method_settings, resolve
 from tests.test_advanced_submission import _legacy_project, _meta, _process, _stored, api  # noqa: F401
-from tests.test_nmr_analysis import _detail, _glyoxal, _tms, db  # noqa: F401
+from tests.test_nmr_analysis import _detail, _glyoxal, _tms
 
 BARE = {"header_confsearch": None, "header_optimization": "!B3LYP def2-SVP\n",
         "header_singlepoint": "!B3LYP def2-TZVP\n", "skip_confsearch": True}

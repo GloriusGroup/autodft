@@ -8,9 +8,10 @@ from typer.testing import CliRunner
 
 from autodft.cli.main import app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models import Molecule
 from autodft.models.ts_reaction import TsReaction
+from tests.conftest import init_test_db
 from tests.test_ts_api import PROJECT, _conformers, _species  # noqa: F401
 
 runner = CliRunner()
@@ -23,7 +24,7 @@ def ids(tmp_path, monkeypatch):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     with get_session() as session:
         out = {name: _species(session, name, smiles) for name, smiles in (
             ("hcn", "C#N"), ("hnc", "[C-]#[NH+]"), ("butadiene", "C=CC=C"), ("ethylene", "C=C"),

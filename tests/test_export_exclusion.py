@@ -13,8 +13,7 @@ from sqlmodel import select
 from autodft import categories
 from autodft.analysis.spectroscopy import analyze_spectra
 from autodft.analysis.state_analysis import _load_results_from_archive_csv, analyze_project
-from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session
 from autodft.extraction import results
 from autodft.extraction.extractor import PipelineExtractor
 from autodft.models import (
@@ -25,16 +24,6 @@ from autodft.models.result import JobResult
 FIXTURES = Path(__file__).parent / "fixtures" / "orca"
 PROJECT = "nho/p"
 TOLERANCE = {"imag_freq_tolerance": -10.0}
-
-
-@pytest.fixture()
-def db(tmp_path):
-    settings = Settings()
-    settings.storage.data_path = str(tmp_path)
-    reset_engine()
-    init_db(settings)
-    yield tmp_path
-    reset_engine()
 
 
 def _state(session, metadata: Optional[dict] = None, description="S0") -> MoleculeState:

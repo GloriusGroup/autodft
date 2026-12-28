@@ -22,6 +22,18 @@ from tests.conftest import api_client
 TEMPLATE = Path(__file__).resolve().parents[1] / "autodft" / "api" / "templates"
 STATIC = TEMPLATE.parent / "static"
 
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+def _node(script: str):
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def _node_out(script: str) -> str:
+    return subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+
 
 def static_files() -> list[str]:
     """The /static/ files dashboard.html loads, in load order."""
@@ -49,7 +61,7 @@ def _script_blocks(name: str) -> list[str]:
     return cleaned
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("template", ["dashboard.html", "login.html"])
 def test_the_inline_javascript_parses(template):
     for index, block in enumerate(_script_blocks(template)):
@@ -69,7 +81,7 @@ def test_the_inline_javascript_parses(template):
             os.unlink(path)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("name", [f for f in static_files() if f.endswith(".js")])
 def test_the_static_javascript_parses(name):
     result = subprocess.run(["node", "--check", str(STATIC / name)], capture_output=True, text=True)
@@ -353,7 +365,7 @@ def test_the_payload_carries_advanced_and_the_orca_version_except_on_extend():
     assert html.count("commonBody.advanced =") == 1 and html.count("commonBody.orca_version =") == 1
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_advanced_settings_reads_every_control_with_numbers_as_ints():
     controls = [
         {"id": "adv-confsearch-nprocs", "type": "number", "value": "32"},
@@ -364,15 +376,14 @@ def test_advanced_settings_reads_every_control_with_numbers_as_ints():
     script = ("var document = {querySelectorAll: function () { return %s; }};\n" % json.dumps(controls)
               + _functions("advancedSettings")
               + "\nprocess.stdout.write(JSON.stringify(advancedSettings()));\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
-    assert json.loads(out) == {
+    assert _node(script) == {
         "confsearch": {"nprocs": 32},
         "optimization": {"grid": "DEFGRID3", "solvent": "MeCN"},
         "singlepoint": {"maxcore": 1500},
     }
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_advanced_summary_names_grid_scf_solvation_and_resources():
     adv = {
         "confsearch": {"nprocs": 32, "maxcore": 500},
@@ -388,13 +399,13 @@ def test_advanced_summary_names_grid_scf_solvation_and_resources():
     script = (_functions("advancedSummary")
               + f"\nprocess.stdout.write(advancedSummary({json.dumps(adv)}) + '\\n'"
               + f" + advancedSummary({json.dumps(differs)}));\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    out = _node_out(script)
     same, other = out.split("\n")
     assert same == "Advanced: DEFGRID3 · Tight SCF · CPCM(MeCN) · 12×2000 / 8×1500 MB"
     assert other == "Advanced: DEFGRID3 · Tight SCF · CPCM(MeCN) · 12×2000 / 8×1500 MB · singlepoint differs"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_submit_header_selects_skip_legacy_headers():
     custom = [
         {"id": 6, "kind": "optimization", "description": "full old", "text": "!x Opt Freq", "legacy": True},
@@ -407,8 +418,7 @@ def test_submit_header_selects_skip_legacy_headers():
               + _functions("normalizeHeaderText", "populateHeaderSelect")
               + f"\npopulateHeaderSelect(sel, 'optimization', [], {json.dumps(custom)});\n"
               + "process.stdout.write(JSON.stringify(sel.options.map(function (o) { return o.value; })));\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
-    assert json.loads(out) == ["id:7"]
+    assert _node(script) == ["id:7"]
 
 
 def test_the_headers_page_badges_legacy_headers():
@@ -432,7 +442,7 @@ def _functions(*names: str) -> str:
     )
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("versions, value, label", [
     (["7.0"], "7.0", None),
     (["6.1", "7.0"], "", "each molecule's own (6.1, 7.0)"),
@@ -451,11 +461,10 @@ def test_extend_shows_the_molecules_orca_version_not_the_default(versions, value
               + "var shown = sel.value, added = extendVersionOption && extendVersionOption.textContent;\n"
               + "dropExtendVersionOption();\n"
               + "process.stdout.write(JSON.stringify([shown, added || null, sel.options.length]));\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
-    assert json.loads(out) == [value, label, 2]
+    assert _node(script) == [value, label, 2]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("with_exports", [False, True])
 def test_the_project_wipe_preview_lists_exports_only_when_ticked(with_exports):
     preview = {"rows": {"molecules": 2}, "files": {
@@ -464,12 +473,12 @@ def test_the_project_wipe_preview_lists_exports_only_when_ticked(with_exports):
     script = (_functions("adminEscape", "adminRowsLine", "atLeast", "projectWipeSummary")
               + f"\nprocess.stdout.write(projectWipeSummary('nho/p', {json.dumps(preview)}, "
               + f"{'true' if with_exports else 'false'}));\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    out = _node_out(script)
     assert ("exports    5 MB" in out) is with_exports
     assert ("total      1.005 GB" if with_exports else "total      1 GB") in out
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("typed, sent", [("", False), ("p", False), ("nho/p", True)])
 def test_export_and_delete_waits_for_the_project_name(typed, sent):
     script = ("var els = {};\n"
@@ -486,7 +495,7 @@ def test_export_and_delete_waits_for_the_project_name(typed, sent):
               + "\nrunExport().then(function () { process.stdout.write(JSON.stringify({\n"
               "    bodies: bodies, text: els.exportModalFeedback.textContent,\n"
               "    disabled: !!els.exportConfirmBtn.disabled})); });\n")
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     if sent:
         assert out["bodies"] == [{"confirm": "nho/p", "all_conformers": False, "keep_gbw": False}]
     else:
@@ -495,7 +504,7 @@ def test_export_and_delete_waits_for_the_project_name(typed, sent):
         assert not out["disabled"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("molecules, archived, text", [
     (3, 3, "3 molecules archived, 7 files"),
     (2, 10, "10 molecules archived (2 this run), 7 files"),
@@ -515,7 +524,7 @@ def test_a_resumed_archive_reports_every_archived_molecule(molecules, archived, 
               "async function pollProjectJob(p, id, h) { h.onSuccess({result: " + json.dumps(result) + "}); }\n"
               + _functions("escHtml", "runExport")
               + "\nrunExport().then(function () { process.stdout.write(els.exportModalFeedback.innerHTML); });\n")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    out = _node_out(script)
     assert out == f"Exported and deleted <strong>nho/p</strong>: {text} → <code>/x</code>."
 
 
@@ -605,7 +614,7 @@ def _run_overlay(body: str, *extra: str) -> dict:
     return json.loads(result.stdout)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_user_load_blocks_at_once_and_shows_after_the_delay():
     out = _run_overlay("""
         var p = loadingFetch('Loading molecules…', '/api/x');
@@ -625,11 +634,13 @@ def test_a_user_load_blocks_at_once_and_shows_after_the_delay():
     assert not out["done"]["blocked"] and not out["done"]["inert"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_each_overlay_picks_one_of_the_animals_at_random():
     out = _run_overlay("""
+        var draws = [0.99, 0, 0.5];
+        Math.random = function () { return draws.shift(); };
         out.picked = [];
-        for (var i = 0; i < 60; i++) {
+        for (var i = 0; i < 3; i++) {
             var p = loadingFetch('Loading…', '/api/x');
             out.picked.push(document.getElementById('loadingCard').attrs['data-animal']);
             calls[i].resolve('{}');
@@ -637,7 +648,7 @@ def test_each_overlay_picks_one_of_the_animals_at_random():
             await idle();
         }
     """)
-    assert set(out["picked"]) == {"rabbit", "hedgehog", "orca"}
+    assert out["picked"] == ["orca", "rabbit", "hedgehog"]
 
 
 def test_every_animal_has_a_drawing():
@@ -646,7 +657,7 @@ def test_every_animal_has_a_drawing():
         assert f'<svg class="loading-animal la-{animal}"' in html
         assert f'.loading-card[data-animal="{animal}"] .la-{animal}' in html
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_polling_and_timers_never_show_the_overlay():
     out = _run_overlay("""
         var polled = fetchFailed();
@@ -742,7 +753,7 @@ _PENDING = "/api/jobs?status=pending&limit=200"
 _POLLED = ["/api/overview", "/api/queue", _PENDING, _RUNNING, "/api/entrypoints/failed"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_polled_401_stays_on_the_page_offers_sign_in_and_stops_polling():
     out = _run_overlay("""
         var smiles = field('smiles', 'textarea', 'CCO\\nc1ccccc1');
@@ -766,7 +777,7 @@ def test_a_polled_401_stays_on_the_page_offers_sign_in_and_stops_polling():
     assert out["running"] == ""
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_after_a_polled_401_a_good_user_load_reconnects_and_polling_resumes():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -792,7 +803,7 @@ def test_after_a_polled_401_a_good_user_load_reconnects_and_polling_resumes():
     assert out["running"] == "3" and out["assigned"] == []
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_user_started_401_saves_the_form_and_restores_it_once():
     out = _run_overlay("""
         var form = document.getElementById('submitForm');
@@ -832,7 +843,7 @@ def test_a_user_started_401_saves_the_form_and_restores_it_once():
     assert out["extended"] == ["nho/q"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_poll_shows_disconnected_and_keeps_the_last_values():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -867,7 +878,7 @@ def test_a_failed_poll_shows_disconnected_and_keeps_the_last_values():
     assert back["stale"] == [False, False, False] and back["last"] != "good"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_hanging_poll_shows_disconnected_after_three_missed_ticks():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -889,7 +900,7 @@ def test_a_hanging_poll_shows_disconnected_after_three_missed_ticks():
     assert out["after"] == "Connected"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_job_tables_ask_for_their_status_and_say_how_many_more():
     """150 running jobs among 300: the tables once filtered the newest 100 jobs and missed most."""
     def jobs(status, ids):
@@ -919,7 +930,7 @@ def test_the_job_tables_ask_for_their_status_and_say_how_many_more():
     assert "No running jobs" in out["none"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("reply", [{"status": 500, "body": {"detail": "database is locked"}},
                                    {"status": 401, "body": {"detail": "Authentication required."}}])
 def test_a_smiles_check_that_errored_is_neutral_retried_and_a_real_answer_is_cached(reply):
@@ -959,7 +970,7 @@ def test_a_smiles_check_that_errored_is_neutral_retried_and_a_real_answer_is_cac
     assert out["refreshed"] == (1 if reply["status"] == 401 else 0)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_pasted_list_is_checked_100_lines_a_request_and_each_line_once():
     html = dashboard_source()
     start = html.index("// ── Live SMILES validation")
@@ -993,7 +1004,7 @@ def test_a_pasted_list_is_checked_100_lines_a_request_and_each_line_once():
     assert out["again"] == [["/api/validate-smiles-batch", 1]]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_overlapping_loads_keep_one_overlay_until_the_last_ends():
     out = _run_overlay("""
         var a = loadingFetch('First…', '/a');
@@ -1030,7 +1041,7 @@ def test_overlapping_loads_keep_one_overlay_until_the_last_ends():
     assert not out["end"]["blocked"] and out["inert"] == [True, False]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_an_error_clears_the_overlay():
     out = _run_overlay("""
         var p = loadingFetch('Loading…', '/x');
@@ -1047,7 +1058,7 @@ def test_an_error_clears_the_overlay():
     assert not out["after"]["blocked"] and not out["after"]["visible"] and not out["after"]["inert"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_cancel_after_the_hang_delay_aborts_and_the_page_recovers():
     out = _run_overlay("""
         var steps = [];
@@ -1093,7 +1104,7 @@ def test_cancel_after_the_hang_delay_aborts_and_the_page_recovers():
     assert out["text"] == "ok" and not out["end"]["blocked"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_bar_follows_the_streamed_bytes_across_requests():
     out = _run_overlay("""
         function stream() {
@@ -1124,7 +1135,7 @@ def test_the_bar_follows_the_streamed_bytes_across_requests():
     assert out["sizes"] == [10, 30]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_molecule_rows_go_in_by_chunks_and_structures_wait_for_the_observer():
     out = _run_molecules("""
         var tbody = new Body();
@@ -1150,7 +1161,7 @@ def test_molecule_rows_go_in_by_chunks_and_structures_wait_for_the_observer():
     assert out["stale"] == 50 and out["drawnWithoutObserver"] == 50
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_project_load_unticks_the_boxes_and_a_newer_load_wins():
     out = _run_molecules("""
         els.showEnergies.checked = true; els.showDensities.checked = true; els.showDownloads.checked = true;
@@ -1178,7 +1189,7 @@ def test_a_project_load_unticks_the_boxes_and_a_newer_load_wins():
     assert out["rows"] == ["C0", "C1", "C2"] and out["observed"] == [2, 3]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_energies_that_land_mid_chunking_reach_the_later_chunks():
     out = _run_molecules("""
         var page = loadMoleculesPage();
@@ -1201,7 +1212,7 @@ def test_energies_that_land_mid_chunking_reach_the_later_chunks():
     assert out["urls"][1] == "/api/projects/p/sp-energies"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_an_unsuccessful_optimisation_has_no_conformer_number():
     out = _run_molecules("""
         var page = loadMoleculesPage();
@@ -1331,7 +1342,7 @@ def _density_code() -> str:
 _BIG_CUBE = {"Content-Length": str(200 * 1024 * 1024)}
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("answer", [True, False])
 def test_a_large_cube_is_asked_for_with_its_read_released_and_fetched_again_on_yes(answer):
     out = _run_overlay("""
@@ -1354,7 +1365,7 @@ def test_a_large_cube_is_asked_for_with_its_read_released_and_fetched_again_on_y
     assert out["modal"] == ("flex" if answer else "none")
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_cube_without_content_length_loads_without_asking():
     out = _run_overlay("""
         globalThis.confirm = function () { asked.push(true); return false; };
@@ -1369,7 +1380,7 @@ def test_a_cube_without_content_length_loads_without_asking():
     assert out["asked"] == [] and out["posts"] == 1 and out["rendered"] == ["cube"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_navigation_retires_the_old_pages_reads_but_not_actions():
     out = _run_overlay("""
         var steps = [];
@@ -1410,7 +1421,7 @@ def _start_up_code() -> str:
             + "function renderHeadersList() {}\n")
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_start_up_cancel_leaves_a_retry_link_and_navigation_asks_for_whoami_again():
     out = _run_overlay("""
         await sleep(300);  // startUp ran before the harness shortened the show delay
@@ -1442,7 +1453,7 @@ def test_start_up_cancel_leaves_a_retry_link_and_navigation_asks_for_whoami_agai
     assert not out["end"]["blocked"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_navigation_during_start_up_waits_for_whoami_and_routes_once_to_the_new_page():
     out = _run_overlay("""
         await sleep(10);
@@ -1464,7 +1475,7 @@ def test_navigation_during_start_up_waits_for_whoami_and_routes_once_to_the_new_
     assert out["note"] is None and not out["end"]["blocked"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_saved_form_is_restored_after_whoami_and_kept_until_the_restore_ends():
     html = dashboard_source()
     restore = re.search(r"\n *Promise\.all\(\[[^\n]*restoreSubmitForm[^\n]*\n", html).group(0)
@@ -1490,7 +1501,7 @@ def test_a_saved_form_is_restored_after_whoami_and_kept_until_the_restore_ends()
     assert out["left"] == []
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("copied", [True, False])
 def test_saving_a_used_header_says_it_was_saved_as_a_new_one(copied):
     script = ("var els = {};\n"
@@ -1510,7 +1521,7 @@ def test_saving_a_used_header_says_it_was_saved_as_a_new_one(copied):
               + "\nsaveHeader().then(function () { process.stdout.write(JSON.stringify({\n"
               "    text: els.headerFeedback.textContent, refreshed: refreshed, closed: closed,\n"
               "    editing: editingHeaderId, title: els.headerEditorTitle && els.headerEditorTitle.textContent})); });\n")
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert out["refreshed"] == 1
     if copied:
         assert out == {"text": "In use; saved as new header #12", "refreshed": 1, "closed": 0,
@@ -1519,7 +1530,7 @@ def test_saving_a_used_header_says_it_was_saved_as_a_new_one(copied):
         assert (out["text"], out["closed"]) == ("Updated header #5", 1)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("is_admin", [True, False])
 def test_the_headers_page_is_read_only_for_a_user(is_admin):
     script = ("var list = {innerHTML: '', querySelectorAll: function () { return []; }};\n"
@@ -1531,7 +1542,7 @@ def test_the_headers_page_is_read_only_for_a_user(is_admin):
               + "\nrenderHeadersList(); var rows = list.innerHTML;\n"
               "headerCache.custom = []; renderHeadersList();\n"
               "process.stdout.write(JSON.stringify({rows: rows, empty: list.innerHTML}));\n")
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert "#3" in out["rows"]
     assert ('data-action="edit"' in out["rows"] and 'data-action="delete"' in out["rows"]) is is_admin
     assert ("New Header" in out["empty"]) is is_admin
@@ -1548,7 +1559,7 @@ def test_a_user_gets_no_new_header_button_or_editor():
     assert 'id="newHeaderBtn"' in html and 'id="headerEditor"' in html
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("is_admin", [False, True])
 def test_the_admin_page_lists_a_users_projects_and_fetches_no_admin_data(is_admin):
     script = ("var els = {}, urls = [];\n"
@@ -1574,7 +1585,7 @@ def test_the_admin_page_lists_a_users_projects_and_fetches_no_admin_data(is_admi
               + _functions("loadAdminPage")
               + "\nloadAdminPage().then(function () { process.stdout.write(JSON.stringify({\n"
               "    urls: urls, list: document.getElementById('adminProjectList').innerHTML})); });\n")
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert "/api/projects" in out["urls"]
     assert "Loading" not in out["list"]
     assert ("/api/admin/submission-hold" in out["urls"]) is is_admin
@@ -1582,7 +1593,7 @@ def test_the_admin_page_lists_a_users_projects_and_fetches_no_admin_data(is_admi
         assert out["urls"] == ["/api/projects"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("button, confirmed, reply, posted, shown, reloads", [
     ("Deactivate", False, None, False, "", 1),
     ("Deactivate", True, {"ok": False, "status": 400, "data": {"detail": "The admin account cannot be deactivated."}},
@@ -1610,7 +1621,7 @@ def test_deactivating_a_user_asks_first_and_shows_a_refusal(button, confirmed, r
               + _functions("loadUsers")
               + "\nloadUsers().then(function () { return btn.on.click(); }).then(function () {\n"
               "    process.stdout.write(JSON.stringify({urls: urls, asked: asked, key: key.textContent})); });\n")
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert len(out["asked"]) == (button == "Deactivate")
     if out["asked"]:
         assert "bob" in out["asked"][0] and "signed out" in out["asked"][0]
@@ -1677,7 +1688,7 @@ console.warn = function () {};
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_rdkit_is_absent_at_start_and_loads_pinned_on_the_first_structure():
     html = dashboard_source()
     start = html.index("// ── Project Overview > Molecules subpage")
@@ -1774,7 +1785,7 @@ def _projects_code() -> str:
             + routing + overview + _functions("submitExtend") + _PROJECTS_STUB + IDENTITY_KNOWN)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_project_subpages_reuse_the_project_list_and_summary():
     out = _run_overlay("""
         for (var r of ['projects.summary', 'projects.molecules', 'projects.methods', 'projects.summary']) {
@@ -1789,7 +1800,7 @@ def test_project_subpages_reuse_the_project_list_and_summary():
     assert out["pages"] == ["loadMoleculesPage", "loadMethodsPage"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_project_wipe_reloads_the_project_list_and_summary():
     out = _run_overlay("""
         activateRoute('projects.summary');
@@ -1814,7 +1825,7 @@ def test_a_project_wipe_reloads_the_project_list_and_summary():
     assert out["list"] == 2 and out["detail"] == 2
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_after_a_wipe_the_summary_says_which_project_it_shows_or_shows_nothing_of_it():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -1851,7 +1862,7 @@ def test_after_a_wipe_the_summary_says_which_project_it_shows_or_shows_nothing_o
     assert out["empty"] == ["none", "none", "none", "", None]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_cached_project_list_and_summary_expire_after_30_s():
     out = _run_overlay("""
         var now = 1000000, realNow = Date.now;
@@ -1869,7 +1880,7 @@ def test_the_cached_project_list_and_summary_expire_after_30_s():
     assert out["counts"] == [[1, 1], [1, 1], [1, 1], [2, 2]]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_summary_is_not_cached():
     out = _run_overlay("""
         console.warn = function () {};
@@ -1885,7 +1896,7 @@ def test_a_failed_summary_is_not_cached():
     assert out["detail"] == 2
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("route, reloads", [("projects.summary", 1), ("submit", 0)])
 def test_an_extend_reloads_the_summary_on_screen(route, reloads):
     out = _run_overlay("""
@@ -1903,7 +1914,7 @@ def test_an_extend_reloads_the_summary_on_screen(route, reloads):
     assert out["reloads"] == reloads
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_project_load_shows_the_error_and_nothing_of_the_last_project():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -1935,7 +1946,7 @@ def test_a_failed_project_load_shows_the_error_and_nothing_of_the_last_project()
     assert out["back"] == [False] * 3
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_cancel_during_a_refresh_of_the_shown_project_keeps_its_summary():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -1975,7 +1986,7 @@ def test_cancel_during_a_refresh_of_the_shown_project_keeps_its_summary():
     assert out["other"][0] == "none" and out["other"][3] == [True] * 3 and "data-retry" in out["other"][2]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_molecules_load_shows_the_error_not_an_empty_project():
     out = _run_molecules("""
         var a = loadMoleculesPage();
@@ -1993,7 +2004,7 @@ def test_a_failed_molecules_load_shows_the_error_not_an_empty_project():
     assert out["rows"] == [None]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_late_success_for_the_last_project_neither_renders_nor_caches():
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -2054,7 +2065,7 @@ _PP_A = {"status": 200, "body": {"molecules": [{"id": 7, "smiles": "CCO", "state
 _B_FAILS = {"status": 500, "body": {"detail": "database is locked"}}
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_state_analysis_after_a_failed_switch_neither_exports_nor_draws_the_last_project():
     out = _run_overlay("""
         replies['/api/projects/nho%%3Aa/state-analysis'] = %s;
@@ -2085,7 +2096,7 @@ def test_state_analysis_after_a_failed_switch_neither_exports_nor_draws_the_last
     assert out["later"] == ["/api/projects/nho%3Ab/state-analysis/export"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_late_state_analysis_reply_for_the_last_project_is_dropped():
     out = _run_overlay("""
         replies['/api/projects/nho%%3Aa/state-analysis'] = Object.assign({hang: true}, %s);
@@ -2104,7 +2115,7 @@ def test_a_late_state_analysis_reply_for_the_last_project_is_dropped():
     assert out["started"] == []
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_photophysics_after_a_failed_switch_neither_exports_nor_draws_the_last_project():
     out = _run_overlay("""
         replies['/api/projects/nho%%3Aa/photophysics'] = %s;
@@ -2131,7 +2142,7 @@ def test_photophysics_after_a_failed_switch_neither_exports_nor_draws_the_last_p
     assert out["later"] == ["/api/projects/nho%3Ab/export?format=photophysics"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_late_photophysics_replies_for_the_last_project_are_dropped():
     out = _run_overlay("""
         replies['/api/projects/nho%%3Aa/photophysics'] = %s;
@@ -2156,7 +2167,7 @@ def test_late_photophysics_replies_for_the_last_project_are_dropped():
     assert out["started"] == []
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_spectra_asked_before_a_reload_of_the_same_project_are_dropped():
     out = _run_overlay("""
         replies['/api/projects/nho%%3Aa/photophysics'] = %s;
@@ -2254,7 +2265,7 @@ _EXTEND_FORM = """
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("extend", [False, True])
 def test_a_422_list_detail_reads_as_its_messages(extend):
     detail = [{"loc": ["body", "priority"], "msg": "Input should be a valid integer", "type": "int_parsing"},
@@ -2282,7 +2293,7 @@ def test_a_422_list_detail_reads_as_its_messages(extend):
     assert out["text"] == (messages if extend else "Submitted 0/1 — Failed: CCO (" + messages + ")")
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("tolerance", [-10, None])
 def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(tolerance):
     info = _extend_info(tolerance)
@@ -2334,7 +2345,7 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
 
 # ── Error states ────────────────────────────────────────────────────────
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_whoami_shows_the_error_keeps_the_gates_shut_and_retries_until_it_answers():
     out = _run_overlay("""
         IDENTITY_RETRY_MS = 30;
@@ -2375,7 +2386,7 @@ def test_a_failed_whoami_shows_the_error_keeps_the_gates_shut_and_retries_until_
     assert out["stopped"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_an_html_error_page_reads_as_its_status_line_never_as_markup():
     script = (_functions("detailText", "plainDetail", "httpLabel", "apiError", "sendJSON") + """
 var html = '<html><body>502 Bad Gateway</body></html>';
@@ -2390,7 +2401,7 @@ async function uiFetch(label, url, opts) {
     process.stdout.write(JSON.stringify([viaApi.message, viaAdmin.data.detail, odd, plain]));
 })();
 """)
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert out == ["HTTP 502 Bad Gateway", "HTTP 502 Bad Gateway", "HTTP 500", "boom"]
 
 
@@ -2411,7 +2422,7 @@ async function apiJSON() { var r = replies.shift(); if (r instanceof Error) thro
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_failed_first_project_list_shows_the_error_and_the_next_fetch_retries():
     state = re.search(r"\n( *var EMPTY_STATES = .*?;\n *var emptyTexts = .*?;)\n", dashboard_source(), re.S)
     script = (_FETCH_PROJECTS_STUB + state.group(1) + _functions("escHtml", "showNoProjects", "fetchProjects") + """
@@ -2429,7 +2440,7 @@ replies.push(new Error('db <b>locked</b>'), [], [{ name: 'nho/p', molecules: 1, 
     process.stdout.write(JSON.stringify(out));
 })();
 """)
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert out["failed"] == {"sel": '<option value="">Could not load projects</option>',
                              "empty": "Could not load projects: db <b>locked</b>",
                              "mols": "Could not load projects: db <b>locked</b>", "shown": "block", "listAt": None}
@@ -2437,7 +2448,7 @@ replies.push(new Error('db <b>locked</b>'), [], [{ name: 'nho/p', molecules: 1, 
     assert out["ok"] == {"hidden": "none", "listAt": True}
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("gl, viewer, text, shown, fetched", [
     (False, "return {};", "return 'cube';", "This browser cannot show 3D views (WebGL is unavailable).", 0),
     (True, "throw new Error('context lost');", "return 'cube';", "Failed: context lost", 1),
@@ -2464,11 +2475,11 @@ openDensityModal('7', 'eldens').then(function () {
     process.stdout.write(JSON.stringify([els.densityStatus.textContent, fetched, els.densityModal.style.display]));
 });
 """.replace("GL", "true" if gl else "false").replace("VIEWER", viewer).replace("TEXT", text))
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert out == [shown, fetched, "flex"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_user_recovering_from_a_failed_whoami_loses_the_admin_sections_and_a_401_retry_stops():
     out = _run_overlay("""
         IDENTITY_RETRY_MS = 30;
@@ -2500,7 +2511,7 @@ def test_a_user_recovering_from_a_failed_whoami_loses_the_admin_sections_and_a_4
     assert out["shown"].startswith("Could not check your account (503)") and out["stopped"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_job_start_answered_by_an_html_page_reads_as_its_status_line():
     script = (_functions("httpLabel", "plainDetail", "detailText", "sendJSON", "startProjectJob") + """
 var STOPPED_WAITING = 'stopped';
@@ -2510,7 +2521,7 @@ async function uiFetch() {
 }
 startProjectJob('/x').then(function (r) { process.stdout.write(JSON.stringify(r)); });
 """)
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    out = _node(script)
     assert out == {"ok": False, "status": 502, "detail": "HTTP 502 Bad Gateway"}
 
 
@@ -2544,7 +2555,7 @@ def test_admin_inputs_are_styled_like_the_form_ones_in_both_themes():
     assert "var(--bg-input)" in rule and "var(--border)" in rule and "var(--text-primary)" in rule
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_long_invalid_line_is_quoted_at_80_characters():
     html = dashboard_source()
     start = html.index("// ── Live SMILES validation")
@@ -2565,7 +2576,7 @@ def test_a_long_invalid_line_is_quoted_at_80_characters():
     assert '"' + "C" * 80 + '…" — bad' in out["hint"] and "C" * 81 not in out["hint"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_admin_sections_go_before_the_gates_open_for_a_non_admin():
     out = _run_overlay("""
         IDENTITY_RETRY_MS = 30;
@@ -2583,12 +2594,6 @@ def test_admin_sections_go_before_the_gates_open_for_a_non_admin():
 # ── Transition states page ──────────────────────────────────────────────
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-
-def _node(script: str):
-    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
 
 
 def test_the_transition_states_page_is_routed_after_photophysics(client):
@@ -2616,7 +2621,7 @@ def test_the_transition_states_page_has_no_export_and_no_priority_field():
     assert "load3Dmol()" in js and "3Dmol-min.js" not in js
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_imaginary_mode_is_read_from_the_output_as_the_parser_reads_it():
     from autodft.qm.orca.parser import OrcaParser
 
@@ -2641,7 +2646,7 @@ def test_the_imaginary_mode_is_read_from_the_output_as_the_parser_reads_it():
     assert _node(script) is None
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
     script = (_functions("fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
@@ -2655,7 +2660,7 @@ def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
     assert _node(script) == [["24.10", "100.8", "1.045"], "—", "512i", "—", True, False, False]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
     script = (r"""
         var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  '};
@@ -2680,7 +2685,7 @@ def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
     assert none is None
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 @pytest.mark.parametrize("ts, text", [
     (None, "<strong>2</strong> molecule(s) still running (5 active tasks)"),
     ({"total": 1, "in_flight": 0}, "<strong>2</strong> molecule(s) still running (5 active tasks)"),
@@ -2698,7 +2703,7 @@ def test_the_running_banner_names_reactions_only_when_they_run(ts, text):
     assert _node(script) == "<strong>1</strong> transition-state reaction still running (1 active task)"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_banner_of_a_project_without_reactions_is_unchanged():
     out = _run_overlay("""
         replies['/api/projects/nho%3Ap'] = {status: 200, body: {status: 'running', total_molecules: 3,
@@ -2713,7 +2718,7 @@ def test_the_banner_of_a_project_without_reactions_is_unchanged():
     assert out["detail"] == "1 of 3 complete"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     from autodft.analysis import transition_states as tsr
     from autodft.api.routes import transition_states as routes
@@ -2756,7 +2761,7 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     assert "ts-profile-svg" in card
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_every_3d_viewer_is_stopped_and_released_when_it_goes():
     script = (r"""
         var log = [];
@@ -2784,7 +2789,7 @@ def test_every_3d_viewer_is_stopped_and_released_when_it_goes():
     assert "if (tsState.preview) tsReleaseViewer(tsState.preview);\n    tsState.preview = null;" in js
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_only_the_latest_mode_click_on_the_page_makes_a_viewer():
     script = r"""
         var created = 0, route = 'projects.transition-states', pending = [];
@@ -2825,7 +2830,7 @@ def test_only_the_latest_mode_click_on_the_page_makes_a_viewer():
     assert status.startswith("Conformer 1 ")
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_reload_restores_the_product_by_its_species_not_its_place():
     script = _functions("tsCandidateKeys") + r"""
         var c = {singles: [{products: [{state_id: 31}]}, {products: [{state_id: 33}]}],

@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 from autodft import accounts
 from autodft.api.app import create_app
 from autodft.config import Settings
-from autodft.db import get_session, init_db, reset_engine
+from autodft.db import get_session, reset_engine
 from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
+from tests.conftest import init_test_db
 
 
 @pytest.fixture()
@@ -17,7 +18,7 @@ def env(tmp_path):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
-    init_db(settings)
+    init_test_db(settings)
     with get_session(settings) as session:
         admin = accounts.get_user_by_username(session, "admin")
         admin_key = accounts.rotate_api_key(session, admin)
