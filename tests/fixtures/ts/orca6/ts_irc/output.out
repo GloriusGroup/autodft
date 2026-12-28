@@ -1,0 +1,494 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 65 lines trimmed]
+  DOCKER, DRACO, updates on ESD, Fragmentator, GOAT, IRC, LR-CPCM, L-BFGS, MBIS, meta-GGA TD-DFT gradient, ML-optimized integration grids, 
+[fixture: 20 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+with the Becke-Johnson damping scheme (D3BJ)
+
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+WARNING: SinglePoint found together with IRC
+         Switching on EnGrad - energy plus gradient calculation
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !B3LYP D3BJ def2-SVP def2/J RIJCOSX DEFGRID3 TightSCF IRC
+|  2> %maxcore 1000
+|  3> %pal nprocs 4 end
+|  4> %irc
+|  5>   MaxIter 60
+|  6>   InitHess read
+|  7>   Hess_Filename "ts.hess"
+|  8> end
+|  9> 
+| 10> *xyzfile 0 1 input.xyz
+| 11> 
+| 12>                          ****END OF INPUT****
+================================================================================
+
+                     *******************************
+                     * Energy+Gradient Calculation *
+                     *******************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.020291    0.051611    0.000000
+  N      1.204186   -0.052829    0.000000
+  H      0.495523    1.151217    0.000000
+
+[fixture: 81 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 39 lines trimmed]
+Checking whether 4 symmetric matrices of dimension 33 fit in memory
+[fixture: 4 lines trimmed]
+ Data fit in memory  = YES
+[fixture: 96 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 105 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.1 sec)
+Making the grid                                    ... done (   0.1 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     13.999493385
+     EX              =    -11.904450079
+     EC              =     -0.460417392
+     EX+EC           =    -12.364867470
+Transforming the Hamiltonian                       ... done (   0.0 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.0 sec)
+Back transforming the eigenvectors                 ... done (   0.0 sec)
+Now organizing SCF variables                       ... done
+                      ------------------
+                      INITIAL GUESS DONE (   0.4 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   0.7 sec
+Maximum memory used throughout the entire GUESS-calculation: 5.5 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+----------------------------------------D-I-I-S--------------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     DIISErr   Damp  Time(sec)
+-------------------------------------------------------------------------------------------
+               ***  Starting incremental Fock matrix formation  ***
+    1    -93.1866557542120688     0.00e+00  1.25e-02  6.14e-02  1.51e-01  0.700   2.5
+    2    -93.2042660915252270    -1.76e-02  8.43e-03  4.02e-02  7.39e-02  0.700   0.2
+                               ***Turning on AO-DIIS***
+    3    -93.2109443162814557    -6.68e-03  4.02e-03  2.39e-02  3.31e-02  0.700   3.9
+    4    -93.2151599038482885    -4.22e-03  6.11e-03  3.37e-02  1.70e-02  0.000   3.5
+    5    -93.2241965021984100    -9.04e-03  1.30e-03  7.42e-03  6.17e-03  0.000   4.9
+                              *** Initializing SOSCF ***
+---------------------------------------S-O-S-C-F--------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     MaxGrad    Time(sec)
+--------------------------------------------------------------------------------------
+    6    -93.2242779144116014    -8.14e-05  1.85e-04  6.77e-04  6.27e-04     1.4
+               *** Restarting incremental Fock matrix formation ***
+    7    -93.2242795279010892    -1.61e-06  1.34e-04  4.61e-04  1.46e-04     0.2
+    8    -93.2242795541531564    -2.63e-08  8.09e-05  4.18e-04  2.49e-04     0.1
+    9    -93.2242797556893947    -2.02e-07  4.99e-05  1.76e-04  8.30e-05     0.1
+   10    -93.2242797850837519    -2.94e-08  1.94e-05  1.05e-04  3.86e-05     0.2
+   11    -93.2242797991158909    -1.40e-08  4.88e-06  2.90e-05  6.62e-06     0.5
+   12    -93.2242797994680785    -3.52e-10  8.87e-07  3.23e-06  1.17e-06     0.5
+                 **** Energy Check signals convergence ****
+
+               *****************************************************
+               *                     SUCCESS                       *
+               *           SCF CONVERGED AFTER  12 CYCLES          *
+               *****************************************************
+
+Recomputing exchange energy using gridx3       ... done (    0.129 sec)
+Old exchange energy                            :     -2.394125064 Eh
+New exchange energy                            :     -2.394124893 Eh
+Exchange energy change after final integration :      0.000000170 Eh
+Total energy after final integration           :    -93.224279629 Eh
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -93.22427962884052 Eh           -2536.76162 eV
+
+Components:
+Nuclear Repulsion  :         24.00239561329531 Eh             653.13839 eV
+Electronic Energy  :       -117.22667541262869 Eh           -3189.90001 eV
+One Electron Energy:       -172.55575022103304 Eh           -4695.48068 eV
+Two Electron Energy:         55.32907480840434 Eh            1505.58067 eV
+
+Virial components:
+Potential Energy   :       -185.74174490677990 Eh           -5054.28983 eV
+Kinetic Energy     :         92.51746527793937 Eh            2517.52822 eV
+Virial Ratio       :          2.00763979372735
+
+DFT components:
+N(Alpha)           :        7.000000072598 electrons
+N(Beta)            :        7.000000072598 electrons
+N(Total)           :       14.000000145196 electrons
+E(X)               :       -9.541172636548 Eh       
+E(C)               :       -0.548253235827 Eh       
+E(XC)              :      -10.089425872375 Eh       
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    3.5219e-10  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    3.2343e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    8.8716e-07  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    6.2696e-04  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    1.1654e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    2.4770e-06  Tolerance :   1.0000e-05
+
+
+[fixture: 158 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 4.9 MB
+[fixture: 33 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.225729974081
+[fixture: 67 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 25.4 MB
+[fixture: 7 lines trimmed]
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     33
+Max core memory                         ...   1000 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     1.231353     0.072744     0.000000
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ...  NO
+IR spectrum                             ...  NO
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :   -93.2242796288405202 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:      0.181815633      -0.540154141      -0.000000000
+Nuclear contribution   :     -0.143388797       1.043427380       0.000000000
+                        -----------------------------------------
+Total Dipole Moment    :      0.038426836       0.503273239      -0.000000000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.504738125
+Magnitude (Debye)      :      1.282942357
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:            13.549314             1.830089             1.612315 
+Rotational constants in MHz :        406198.207208         54864.676353         48335.994868 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.024345     0.504151    -0.000000 
+x,y,z [Debye]:     0.061880     1.281449    -0.000000 
+
+ 
+
+Dipole moment calculation done in   0.0 sec 
+
+Maximum memory used throughout the entire PROP-calculation: 3.4 MB
+
+
+
+--------------------------------------------------------------------------------
+                   Intrinsic Reaction Coordinate Calculation
+--------------------------------------------------------------------------------
+
+System:
+Nr. of atoms                        .... 3
+Algorithm: SD (steepest descent step) plus correction
+Settings:
+Max. no of cycles        MaxIter    .... 60
+Direction                           .... Forward and backward
+Initial displacement Hessian type   .... Read
+Hessian Filename                    .... ts.hess
+Following Hessian mode              .... 0
+Initial displacement type           .... Energy
+  Initial displacement energy change.... 2.000 mEh
+Coordinate system following type    .... Cartesian
+Length of steepest descent step     .... 0.150 bohr
+Do parabolic fit 
+  if SD step is uphill              .... YES
+Do Correction to SD step            .... YES
+Scaling for length of correction
+  compared to SD step               .... 0.333
+Do parabolic fit to SD correction   .... YES
+Only interpolate for parabolic fit  .... YES
+Do update to length of
+  SD step and correction            .... YES
+Convergence Tolerances:
+  Max. Gradient            TolMAXG  ....  2.0000e-03 Eh/bohr
+  RMS Gradient             TolRMSG  ....  5.0000e-04 Eh/bohr
+Storing full IRC trajectory in      .... input_IRC_Full_trj.xyz
+Storing forward trajectory in       .... input_IRC_F_trj.xyz
+Storing backward trajectory in      .... input_IRC_B_trj.xyz
+
+
+ ...good, the file ts.hess exists
+Reading the hessian file           ...... done
+Determining length of initial displacement:
+  Requested energy change (quadratic behavior): 2.000 mEh
+  Resulting scaling factor for initial displacement along normalized TS mode: 0.2694
+
+         *************************************************************
+         *                          FORWARD IRC                      *
+         *************************************************************
+
+Iteration    E(Eh)      dE(kcal/mol)  max(|G|)   RMS(G) 
+Convergence thresholds                0.002000  0.000500            
+    0       -93.227609   -1.179049    0.012005  0.006726
+    1       -93.231605   -3.686513    0.019219  0.011089
+    2       -93.235633   -6.214184    0.017353  0.010228
+    3       -93.240143   -9.044206    0.017852  0.010024
+    4       -93.244605   -11.844188    0.017396  0.009877
+    5       -93.249052   -14.634464    0.017978  0.010010
+    6       -93.253515   -17.435070    0.017158  0.010082
+    7       -93.257954   -20.220895    0.017350  0.009971
+    8       -93.262196   -22.882672    0.016002  0.009810
+    9       -93.266148   -25.362509    0.015368  0.009235
+   10       -93.269745   -27.619554    0.013194  0.008308
+   11       -93.273058   -29.698597    0.013668  0.007202
+   12       -93.275913   -31.490508    0.012646  0.006480
+   13       -93.277822   -32.688161    0.017899  0.009576
+   14       -93.278084   -32.852654    0.012840  0.006326
+   15       -93.278338   -33.011741    0.011595  0.004991
+   16       -93.278722   -33.253141    0.007372  0.003789
+   17       -93.279116   -33.499978    0.006173  0.003326
+   18       -93.279429   -33.696651    0.005728  0.002848
+   19       -93.279723   -33.881252    0.004179  0.002398
+   20       -93.279937   -34.015600    0.004269  0.002140
+   21       -93.280005   -34.058304    0.005182  0.002309
+   22       -93.280023   -34.069251    0.003080  0.001618
+   23       -93.280064   -34.095266    0.002990  0.001400
+   24       -93.280098   -34.116688    0.002873  0.001285
+   25       -93.280132   -34.137758    0.002737  0.001180
+   26       -93.280160   -34.155314    0.001852  0.000990
+   27       -93.280190   -34.173982    0.001845  0.000912
+   28       -93.280206   -34.184036    0.001440  0.000721
+   29       -93.280220   -34.192840    0.002114  0.000895
+   30       -93.280220   -34.193059    0.001462  0.000619
+   31       -93.280238   -34.204077    0.000834  0.000442
+
+                      ***********************HURRAY********************
+                      ***            THE IRC HAS CONVERGED          ***
+                      *************************************************
+
+
+         *************************************************************
+         *                          BACKWARD IRC                     *
+         *************************************************************
+
+Iteration    E(Eh)      dE(kcal/mol)  max(|G|)   RMS(G) 
+Convergence thresholds                0.002000  0.000500            
+    0       -93.227716   -1.246507    0.012544  0.007901
+    1       -93.232449   -4.216165    0.034182  0.016200
+    2       -93.234761   -5.667117    0.025979  0.015164
+    3       -93.238209   -7.830909    0.027828  0.016393
+    4       -93.242136   -10.295023    0.030568  0.018215
+    5       -93.246245   -12.873605    0.031709  0.018905
+    6       -93.250621   -15.619232    0.032474  0.019822
+    7       -93.255073   -18.413267    0.033418  0.020028
+    8       -93.259603   -21.255607    0.033037  0.020164
+    9       -93.264115   -24.087109    0.034190  0.020029
+   10       -93.268553   -26.871638    0.032779  0.019652
+   11       -93.272878   -29.585520    0.033208  0.019214
+   12       -93.276989   -32.165757    0.032090  0.018240
+   13       -93.280951   -34.651813    0.029695  0.017516
+   14       -93.284596   -36.938713    0.030161  0.016133
+   15       -93.288032   -39.095079    0.025693  0.015310
+   16       -93.291014   -40.966417    0.026062  0.013414
+   17       -93.293851   -42.746709    0.021513  0.012410
+   18       -93.296153   -44.190999    0.020837  0.010186
+   19       -93.298186   -45.466702    0.015747  0.008703
+   20       -93.299724   -46.432130    0.013826  0.006476
+   21       -93.300903   -47.171966    0.008172  0.004508
+   22       -93.301607   -47.613707    0.005290  0.002367
+   23       -93.301751   -47.703955    0.007613  0.003755
+   24       -93.301777   -47.720296    0.004991  0.002134
+   25       -93.301789   -47.727482    0.003639  0.001508
+   26       -93.301828   -47.752143    0.002075  0.001079
+   27       -93.301839   -47.758755    0.004247  0.001857
+   28       -93.301838   -47.758156    0.002807  0.001209
+   29       -93.301842   -47.760938    0.001662  0.000824
+   30       -93.301860   -47.772436    0.001062  0.000509
+   31       -93.301867   -47.776807    0.001282  0.000645
+   32       -93.301868   -47.776958    0.000675  0.000281
+
+                      ***********************HURRAY********************
+                      ***            THE IRC HAS CONVERGED          ***
+                      *************************************************
+
+
+---------------------------------------------------------------
+                       IRC PATH SUMMARY              
+---------------------------------------------------------------
+All gradients are in Eh/Bohr.
+
+Step        E(Eh)      dE(kcal/mol)  max(|G|)   RMS(G) 
+   1       -93.301868   -47.776958    0.000675  0.000281
+   2       -93.301867   -47.776807    0.001282  0.000645
+   3       -93.301860   -47.772436    0.001062  0.000509
+   4       -93.301842   -47.760938    0.001662  0.000824
+   5       -93.301838   -47.758156    0.002807  0.001209
+   6       -93.301839   -47.758755    0.004247  0.001857
+   7       -93.301828   -47.752143    0.002075  0.001079
+   8       -93.301789   -47.727482    0.003639  0.001508
+   9       -93.301777   -47.720296    0.004991  0.002134
+  10       -93.301751   -47.703955    0.007613  0.003755
+  11       -93.301607   -47.613707    0.005290  0.002367
+  12       -93.300903   -47.171966    0.008172  0.004508
+  13       -93.299724   -46.432130    0.013826  0.006476
+  14       -93.298186   -45.466702    0.015747  0.008703
+  15       -93.296153   -44.190999    0.020837  0.010186
+  16       -93.293851   -42.746709    0.021513  0.012410
+  17       -93.291014   -40.966417    0.026062  0.013414
+  18       -93.288032   -39.095079    0.025693  0.015310
+  19       -93.284596   -36.938713    0.030161  0.016133
+  20       -93.280951   -34.651813    0.029695  0.017516
+  21       -93.276989   -32.165757    0.032090  0.018240
+  22       -93.272878   -29.585520    0.033208  0.019214
+  23       -93.268553   -26.871638    0.032779  0.019652
+  24       -93.264115   -24.087109    0.034190  0.020029
+  25       -93.259603   -21.255607    0.033037  0.020164
+  26       -93.255073   -18.413267    0.033418  0.020028
+  27       -93.250621   -15.619232    0.032474  0.019822
+  28       -93.246245   -12.873605    0.031709  0.018905
+  29       -93.242136   -10.295023    0.030568  0.018215
+  30       -93.238209   -7.830909    0.027828  0.016393
+  31       -93.234761   -5.667117    0.025979  0.015164
+  32       -93.232449   -4.216165    0.034182  0.016200
+  33       -93.227716   -1.246507    0.012544  0.007901
+  34       -93.225730    0.000000    0.000005  0.000002 <= TS
+  35       -93.227609   -1.179049    0.012005  0.006726
+  36       -93.231605   -3.686513    0.019219  0.011089
+  37       -93.235633   -6.214184    0.017353  0.010228
+  38       -93.240143   -9.044206    0.017852  0.010024
+  39       -93.244605   -11.844188    0.017396  0.009877
+  40       -93.249052   -14.634464    0.017978  0.010010
+  41       -93.253515   -17.435070    0.017158  0.010082
+  42       -93.257954   -20.220895    0.017350  0.009971
+  43       -93.262196   -22.882672    0.016002  0.009810
+  44       -93.266148   -25.362509    0.015368  0.009235
+  45       -93.269745   -27.619554    0.013194  0.008308
+  46       -93.273058   -29.698597    0.013668  0.007202
+  47       -93.275913   -31.490508    0.012646  0.006480
+  48       -93.277822   -32.688161    0.017899  0.009576
+  49       -93.278084   -32.852654    0.012840  0.006326
+  50       -93.278338   -33.011741    0.011595  0.004991
+  51       -93.278722   -33.253141    0.007372  0.003789
+  52       -93.279116   -33.499978    0.006173  0.003326
+  53       -93.279429   -33.696651    0.005728  0.002848
+  54       -93.279723   -33.881252    0.004179  0.002398
+  55       -93.279937   -34.015600    0.004269  0.002140
+  56       -93.280005   -34.058304    0.005182  0.002309
+  57       -93.280023   -34.069251    0.003080  0.001618
+  58       -93.280064   -34.095266    0.002990  0.001400
+  59       -93.280098   -34.116688    0.002873  0.001285
+  60       -93.280132   -34.137758    0.002737  0.001180
+  61       -93.280160   -34.155314    0.001852  0.000990
+  62       -93.280190   -34.173982    0.001845  0.000912
+  63       -93.280206   -34.184036    0.001440  0.000721
+  64       -93.280220   -34.192840    0.002114  0.000895
+  65       -93.280220   -34.193059    0.001462  0.000619
+  66       -93.280238   -34.204077    0.000834  0.000442
+
+[fixture: 111 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

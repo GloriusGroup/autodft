@@ -3,7 +3,8 @@
 Usage: python tests/fixtures/trim_orca.py SOURCE.out DEST.out
 
 The fixtures in orca6/ and orca7/ are the same inputs run on ORCA 6.1.1 and 7.0.0
-(/mnt/share/dft_calculations/orca7_probe and its fixtures_run/). Trimming must not change
+(/mnt/share/dft_calculations/orca7_probe and its fixtures_run/); ts/orca6 and ts/orca7 are the
+transition-state stages (/mnt/share/dft_calculations/ts_research/fixtures_run/). Trimming must not change
 any parser's result; tests/test_orca_versions.py reads only the trimmed files.
 """
 
@@ -28,7 +29,9 @@ _KEEP = re.compile(
     r"FINAL SINGLE POINT ENERGY|N\(Total\)|DE\(CIS\)|E\(SOC CIS\)|Number of atoms|Program Version"
     r"|SCF CONVERGED|SCF NOT CONVERGED|not fully converged|TERMINATED NORMALLY|error termination"
     r"|Expectation value of <S\*\*2>|OPTIMIZATION RUN DONE|aborting the run|Unknown option|G F N 2"
-    r"|stability|Stability|JOB NUMBER|ORCA ESD|rate constant|Choice of electric origin|ERROR|memory",
+    r"|stability|Stability|JOB NUMBER|ORCA ESD|rate constant|Choice of electric origin|ERROR|memory"
+    r"|THE NEB OPTIMIZATION HAS CONVERGED|THE TS OPTIMIZATION HAS CONVERGED|PATH SUMMARY|<= CI|<= TS"
+    r"|significant imaginary|imaginary mode|intermediate|IRC|HURRAY",
 )
 _CYCLE = "GEOMETRY OPTIMIZATION CYCLE"
 

@@ -1,0 +1,11 @@
+!B3LYP D3BJ def2-SVP def2/J RIJCOSX DEFGRID3 OptTS TightSCF Freq
+%maxcore 1000
+%pal nprocs 4 end
+%geom
+  Calc_Hess true
+  TS_Active_Atoms { 0 1 2 } end
+  TS_Active_Atoms_Factor 1.5
+  MaxIter 150
+end
+
+*xyzfile 0 1 input.xyz

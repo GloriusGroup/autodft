@@ -1,0 +1,1288 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 7.0.0  -  RELEASE   -
+[fixture: 67 lines trimmed]
+  FCIDUMP export/import, GIC, GOAT, IRC, LR-CPCM, L-BFGS, MBIS,
+[fixture: 24 lines trimmed]
+  Tobias Risthaus               : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 30 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the atom-pairwise dispersion correction
+with the Becke-Johnson damping scheme (D3BJ)
+
+
+================================================================================
+
+----- Orbital basis set information -----
+Your calculation utilizes the basis: def2-SVP
+   F. Weigend and R. Ahlrichs, Phys. Chem. Chem. Phys. 7, 3297 (2005).
+
+----- AuxJ basis set information -----
+Your calculation utilizes the auxiliary basis: def2/J
+   H-Rn: F. Weigend, Phys. Chem. Chem. Phys. 8, 1057 (2006).
+   Fr-Lr: K. Eichkorn, F. Weigend, O. Treutler, R. Ahlrichs; Theor. Chem. Acc. 97, 119 (1997).
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: Geometry Optimization
+  ===> : Switching off AutoStart
+         For restart on a previous wavefunction, please use MOREAD
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> !B3LYP D3BJ def2-SVP def2/J RIJCOSX DEFGRID3 OptTS TightSCF Freq
+|  2> %maxcore 1000
+|  3> %pal nprocs 4 end
+|  4> %geom
+|  5>   Calc_Hess true
+|  6>   TS_Active_Atoms { 0 1 2 } end
+|  7>   TS_Active_Atoms_Factor 1.5
+|  8>   MaxIter 150
+|  9> end
+| 10> 
+| 11> *xyzfile 0 1 input.xyz
+| 12>                          ****END OF INPUT****
+================================================================================
+
+                       *****************************
+                       * Geometry Optimization Run *
+                       *****************************
+
+Geometry optimization settings:
+Update method            Update   .... Bofill
+Choice of coordinates    CoordSys .... (2022) Redundant Internals
+Initial Hessian          InHess   .... Read
+Max. no of cycles        MaxIter  .... 150
+
+Convergence Tolerances:
+Energy Change            TolE     ....  5.0000e-06 Eh
+Max. Gradient            TolMAXG  ....  3.0000e-04 Eh/bohr
+RMS Gradient             TolRMSG  ....  1.0000e-04 Eh/bohr
+Max. Displacement        TolMAXD  ....  4.0000e-03 bohr
+RMS Displacement         TolRMSD  ....  2.0000e-03 bohr
+Strict Convergence                .... False
+
+[fixture: 18 lines trimmed]
+    -----------------------------------------------------------------
+         Definition                    Initial Value    d2E/dq (diagonal element)
+    -----------------------------------------------------------------
+      1. B(N   1,C   0)                  1.1700         0.000000   
+      2. B(H   2,N   1)                  1.3065         0.000000   
+      3. B(H   2,C   0)                  1.2748         0.000000   
+      4. A(N   1,C   0,H   2)           64.4400         0.000000   
+      5. A(C   0,N   1,H   2)           61.6695         0.000000   
+      6. A(C   0,H   2,N   1)           53.8904         0.000000   
+    -----------------------------------------------------------------
+
+Number of atoms                         .... 3
+Number of degrees of freedom            .... 6
+
+
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   1            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.000000    0.000000    0.000000
+  N      1.170000    0.000000    0.000000
+  H      0.550000    1.150000    0.000000
+
+[fixture: 81 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 110 lines trimmed]
+------------------------------
+INITIAL GUESS: MODEL POTENTIAL
+------------------------------
+Loading Hartree-Fock densities                     ... done
+Calculating cut-offs                               ... done
+Initializing the effective Hamiltonian             ... done
+Setting up the integral package (SHARK)            ... done
+Starting the Coulomb interaction                   ... done (   0.0 sec)
+Making the grid                                    ... done (   0.7 sec)
+Mapping shells                                     ... done
+Starting the XC term evaluation                    ... done (   0.0 sec)
+  promolecular density results
+     # of electrons  =     13.999754225
+     EX              =    -11.912273766
+     EC              =     -0.461051357
+     EX+EC           =    -12.373325123
+Transforming the Hamiltonian                       ... done (   0.3 sec)
+Diagonalizing the Hamiltonian                      ... done (   0.2 sec)
+Back transforming the eigenvectors                 ... done (   0.3 sec)
+Now organizing SCF variables                       ... done (   0.2 sec)
+                      ------------------
+                      INITIAL GUESS DONE (   2.0 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   3.0 sec
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+----------------------------------------D-I-I-S--------------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     DIISErr   Damp  Time(sec)
+-------------------------------------------------------------------------------------------
+               ***  Starting incremental Fock matrix formation  ***
+    1    -93.1779596068491713     0.00e+00  1.40e-02  6.85e-02  1.89e-01  0.700   7.2
+    2    -93.2000624807694891    -2.21e-02  9.40e-03  4.55e-02  9.39e-02  0.700   7.3
+                               ***Turning on AO-DIIS***
+    3    -93.2083965495504572    -8.33e-03  4.43e-03  2.81e-02  3.48e-02  0.700   8.3
+    4    -93.2135808561082371    -5.18e-03  6.99e-03  4.14e-02  1.77e-02  0.000   8.2
+    5    -93.2247627135659229    -1.12e-02  1.49e-03  9.42e-03  7.04e-03  0.000   7.1
+                              *** Initializing SOSCF ***
+---------------------------------------S-O-S-C-F--------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     MaxGrad    Time(sec)
+--------------------------------------------------------------------------------------
+    6    -93.2248602781035345    -9.76e-05  2.19e-04  8.31e-04  7.44e-04     9.3
+               *** Restarting incremental Fock matrix formation ***
+    7    -93.2248618357775172    -1.56e-06  1.32e-04  4.96e-04  1.66e-04     7.4
+    8    -93.2248618520518164    -1.63e-08  7.16e-05  3.60e-04  2.41e-04     7.1
+    9    -93.2248620557808749    -2.04e-07  4.30e-05  1.53e-04  6.80e-05     7.1
+   10    -93.2248620723562738    -1.66e-08  1.70e-05  9.21e-05  3.08e-05     8.7
+   11    -93.2248620838551005    -1.15e-08  3.57e-06  1.69e-05  4.28e-06     7.9
+   12    -93.2248620839297928    -7.47e-11  7.48e-07  2.97e-06  7.55e-07     6.5
+                 **** Energy Check signals convergence ****
+
+               *****************************************************
+               *                     SUCCESS                       *
+               *           SCF CONVERGED AFTER  12 CYCLES          *
+               *****************************************************
+
+Recomputing exchange energy using gridx3       ... done (    1.696 sec)
+Old exchange energy                            :     -2.398672924 Eh
+New exchange energy                            :     -2.398672514 Eh
+Exchange energy change after final integration :      0.000000410 Eh
+Total energy after final integration           :    -93.224861673 Eh
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -93.22486167327646 Eh           -2536.77745 eV
+
+Components:
+Nuclear Repulsion  :         24.32210407549818 Eh             661.83810 eV
+Electronic Energy  :       -117.54696615922545 Eh           -3198.61556 eV
+One Electron Energy:       -173.16500194643118 Eh           -4712.05926 eV
+Two Electron Energy:         55.61803578720573 Eh            1513.44370 eV
+
+Virial components:
+Potential Energy   :       -185.81952901166636 Eh           -5056.40645 eV
+Kinetic Energy     :         92.59466733838991 Eh            2519.62899 eV
+Virial Ratio       :          2.00680594631420
+
+DFT components:
+N(Alpha)           :        6.999999991037 electrons
+N(Beta)            :        6.999999991037 electrons
+N(Total)           :       13.999999982075 electrons
+E(X)               :       -9.552493996588 Eh       
+E(C)               :       -0.548971883176 Eh       
+E(XC)              :      -10.101465879764 Eh       
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    7.4692e-11  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    2.9657e-06  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    7.4847e-07  Tolerance :   5.0000e-09
+  Last Orbital Gradient      ...    7.5528e-07  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    1.5129e-06  Tolerance :   1.0000e-05
+  Last DIIS Error            ...    7.4392e-04  Tolerance :   5.0000e-07
+
+[fixture: 158 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.0 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 5.6 MB
+[fixture: 32 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.226286254927
+[fixture: 69 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 28.3 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 6 lines trimmed]
+-----------------------
+GEOMETRIC PERTURBATIONS (3 nuclei)
+-----------------------
+
+MaxCore                            ...   1000 MB
+Number of batches                  ...      1
+
+BATCH   0: Atoms    0 -    2 (  9 perturbations)
+   => H(core) and overlap derivative integrals     ... done (     0.2 sec)
+   => Making and storing internal U-coefficients   ... done (     0.0 sec)
+   => RI-J derivative integrals                    ... done (     1.5 sec)
+   => RI-J response operators                      ... done (     0.3 sec)
+   => Chain of spheres derivative integrals        ... done (     3.0 sec)
+   => Chain of spheres response operator (Legacy)  ... done (     0.7 sec)
+   => XC derivative integrals                      ... done (     3.3 sec)
+   => XC response operators                        ... done (     3.0 sec)
+   => Completing and storing right hand sides      ... done (     0.0 sec)
+   => Total time for right hand sides =  16.0 sec
+
+  geometrical perturbations done ( 16.0 sec)
+
+Property integrals calculated in  16.1 sec
+
+Maximum memory used throughout the entire PROPINT-calculation: 7.4 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+The Current contraction state of SHARK is SEGMENTED contraction
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     33
+Max core memory                         ...   1000 MB
+Use RI transformed integrals            ... NO
+
+Electric field perturbation             ...  NO
+Second-order E-field perturbation       ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ...  NO
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Spin-orbit coupling s0 perturbation     ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     1.184669     0.081054     0.000000
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ... YES (   9 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations          ...      9
+Total number of imaginary perturbations     ...      0
+Total number of triplet perturbations       ...      0
+Total number of SOC perturbations           ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                                **********************
+                                * REAL PERTURBATIONS *
+                                **********************
+
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   1.0301e+00 (   9.3 sec   0/  9 done)
+  ITERATION   1:   ||err||_max =   2.4191e-01 (   9.3 sec   0/  9 done)
+  ITERATION   2:   ||err||_max =   3.8810e-02 (   8.8 sec   0/  9 done)
+  ITERATION   3:   ||err||_max =   1.0959e-02 (  10.0 sec   0/  9 done)
+  ITERATION   4:   ||err||_max =   2.0646e-03 (   9.0 sec   3/  9 done)
+  ITERATION   5:   ||err||_max =   2.5373e-04 (   9.7 sec   3/  9 done)
+  ITERATION   6:   ||err||_max =   4.5163e-05 (   9.8 sec   9/  9 done)
+
+CP-SCF equations solved in  66.2 sec
+Response densities calculated in   0.0 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 5.7 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     33
+Max core memory                         ...   1000 MB
+
+Electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+General moments                         ...  NO (MaxL=10)
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     1.184669     0.081054     0.000000
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ... YES
+IR spectrum                             ... YES
+Raman spectrum                          ...  NO
+Raman option                            ... 0
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-----------
+SCF HESSIAN
+-----------
+
+Occupied/Occupied contributions to the Hessian:
+   => Occupied/Occupied contributions              ... done (  0.0 sec)
+Perturbed density contributions to the Hessian:
+   => Perturbed density contributions              ... done (  0.0 sec)
+Explicit contributions to the Hessian:
+   => Nuclear repulsion Hessian                    ... done (  0.0 sec)
+   => HCore and overlap Hessian                    ... done (  0.1 sec)
+   => RI-J Hessian                                 ... done (  1.9 sec)
+   => COSX Hessian (Legacy)                        ... done ( 15.4 sec)
+   => XC-Hessian                                   ... done (  4.0 sec)
+   => Van der Waals-Hessian                        ... done (  0.7 sec)
+   => Explicit contributions done
+Dipole derivatives                                 ... done (  0.1 sec)
+Mass weighting the Hessian           ... done
+Calculating normal modes             ... done
+Scaling frequencies                  ... done
+
+-----------------------
+VIBRATIONAL FREQUENCIES
+-----------------------
+
+Scaling factor for frequencies =  1.000000000  (already applied!)
+
+     0:       0.00 cm**-1
+     1:       0.00 cm**-1
+     2:       0.00 cm**-1
+     3:       0.00 cm**-1
+     4:       0.00 cm**-1
+     5:       0.00 cm**-1
+     6:    -964.88 cm**-1  ***imaginary mode***
+     7:    2229.31 cm**-1
+     8:    2340.78 cm**-1
+
+
+------------
+NORMAL MODES
+------------
+
+These modes are the Cartesian displacements weighted by the diagonal matrix
+M(i,i)=1/sqrt(m[i]) where m[i] is the mass of the displaced atom
+Thus, these vectors are normalized but *not* orthogonal
+
+                  0          1          2          3          4          5    
+      0       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      1       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      2       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      3       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      4       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      5       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      6       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      7       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      8       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+                  6          7          8    
+      0       0.050394  -0.608716   0.047945
+      1       0.073593   0.042063   0.054222
+      2      -0.000000  -0.000000   0.000000
+      3       0.027277   0.537764  -0.032171
+      4      -0.074767   0.002708   0.024661
+      5      -0.000000   0.000000   0.000000
+      6      -0.979517  -0.219420  -0.124244
+      7       0.162039  -0.538843  -0.988778
+      8      -0.000000  -0.000000   0.000000
+
+
+-----------
+IR SPECTRUM
+-----------
+
+ Mode   freq       eps      Int      T**2         TX        TY        TZ
+       cm**-1   L/(mol*cm) km/mol    a.u.
+----------------------------------------------------------------------------
+  7:   2229.31   0.007358   37.18  0.001030  (-0.012437 -0.029585 -0.000000)
+  8:   2340.78   0.028057  141.79  0.003740  ( 0.006749 -0.060785  0.000000)
+
+* The epsilon (eps) is given for a Dirac delta lineshape.
+** The dipole moment derivative (T) already includes vibrational overlap.
+
+The first frequency considered to be a vibration is 7
+The total number of vibrations considered is 2
+
+
+--------------------------
+THERMOCHEMISTRY AT 298.15K
+--------------------------
+
+Temperature         ...   298.15 K
+Pressure            ...     1.00 atm
+Total Mass          ...    27.03 AMU
+Quasi RRHO          ...     True
+Cut-Off Frequency   ...     1.00 cm^-1
+
+Throughout the following assumptions are being made:
+  (1) The electronic state is orbitally nondegenerate
+  (2) There are no thermally accessible electronically excited states
+  (3) Hindered rotations indicated by low frequency modes are not
+      treated as such but are treated as vibrations and this may
+      cause some error
+  (4) All equations used are the standard statistical mechanics
+      equations for an ideal gas
+  (5) All vibrations are strictly harmonic
+
+freq.    2229.31  E(vib)   ...       0.00 
+freq.    2340.78  E(vib)   ...       0.00 
+
+------------
+INNER ENERGY
+------------
+
+The inner energy is: U= E(el) + E(ZPE) + E(vib) + E(rot) + E(trans)
+    E(el)   - is the total energy from the electronic structure calculation
+              = E(kin-el) + E(nuc-el) + E(el-el) + E(nuc-nuc)
+    E(ZPE)  - the the zero temperature vibrational energy from the frequency calculation
+    E(vib)  - the the finite temperature correction to E(ZPE) due to population
+              of excited vibrational states
+    E(rot)  - is the rotational thermal energy
+    E(trans)- is the translational thermal energy
+
+Summary of contributions to the inner energy U:
+Electronic energy                ...    -93.22628625 Eh
+Zero point energy                ...      0.01041141 Eh       6.53 kcal/mol
+Thermal vibrational correction   ...      0.00000035 Eh       0.00 kcal/mol
+Thermal rotational correction    ...      0.00141627 Eh       0.89 kcal/mol
+Thermal translational correction ...      0.00141627 Eh       0.89 kcal/mol
+-----------------------------------------------------------------------
+Total thermal energy                    -93.21304195 Eh
+
+
+Summary of corrections to the electronic energy:
+(perhaps to be used in another calculation)
+Total thermal correction                  0.00283289 Eh       1.78 kcal/mol
+Non-thermal (ZPE) correction              0.01041141 Eh       6.53 kcal/mol
+-----------------------------------------------------------------------
+Total correction                          0.01324431 Eh       8.31 kcal/mol
+
+
+--------
+ENTHALPY
+--------
+
+The enthalpy is H = U + kB*T
+                kB is Boltzmann's constant
+Total thermal energy              ...    -93.21304195 Eh 
+Thermal Enthalpy correction       ...      0.00094421 Eh       0.59 kcal/mol
+-----------------------------------------------------------------------
+Total Enthalpy                    ...    -93.21209774 Eh
+
+
+Note: Rotational entropy computed according to Herzberg 
+Infrared and Raman Spectra, Chapter V,1, Van Nostrand Reinhold, 1945 
+Point Group:  Cs, Symmetry Number:   1 
+ 
+Rotational constants in cm-1:    13.146304     1.902916     1.662300 
+
+Vibrational entropy computed according to the QRRHO of S. Grimme
+Chem.Eur.J. 2012 18 9955 using a reference frequency of 100.0 cm-1
+
+
+-------
+ENTROPY
+-------
+
+The entropy contributions are T*S = T*(S(el)+S(vib)+S(rot)+S(trans))
+     S(el)   - electronic entropy
+     S(vib)  - vibrational entropy
+     S(rot)  - rotational entropy
+     S(trans)- translational entropy
+The entropies will be listed as multiplied by the temperature to get
+units of energy
+
+Electronic entropy                ...      0.00000000 Eh      0.00 kcal/mol
+Vibrational entropy               ...      0.00000038 Eh      0.00 kcal/mol
+Rotational entropy                ...      0.00775098 Eh      4.86 kcal/mol
+Translational entropy             ...      0.01701823 Eh     10.68 kcal/mol
+-----------------------------------------------------------------------
+Final entropy term                ...      0.02476960 Eh     15.54 kcal/mol
+
+
+-------------------
+GIBBS FREE ENERGY
+-------------------
+
+The Gibbs free energy is G = H - T*S
+
+Total enthalpy                    ...    -93.21209774 Eh 
+Total entropy correction          ...     -0.02476960 Eh    -15.54 kcal/mol
+-----------------------------------------------------------------------
+Final Gibbs free energy         ...    -93.23686734 Eh
+
+For completeness - the Gibbs free energy minus the electronic energy
+G-E(el)                           ...     -0.01058108 Eh     -6.64 kcal/mol
+
+
+Maximum memory used throughout the entire PROP-calculation: 28.4 MB
+Actual Hessian File stored as input.001.hess
+[fixture: 13 lines trimmed]
+Number of atoms                         ....   3
+[fixture: 149 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+[fixture: 31 lines trimmed]
+               *           SCF CONVERGED AFTER  11 CYCLES          *
+[fixture: 29 lines trimmed]
+N(Total)           :       14.000000151438 electrons
+[fixture: 18 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.0 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 5.6 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.225768198958
+[fixture: 69 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 28.3 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....   3
+[fixture: 149 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+[fixture: 30 lines trimmed]
+               *           SCF CONVERGED AFTER  10 CYCLES          *
+[fixture: 29 lines trimmed]
+N(Total)           :       14.000000152994 electrons
+[fixture: 18 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.1 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 5.6 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.225727297183
+[fixture: 69 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 28.3 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....   3
+[fixture: 149 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+[fixture: 26 lines trimmed]
+               *           SCF CONVERGED AFTER   7 CYCLES          *
+[fixture: 29 lines trimmed]
+N(Total)           :       14.000000145907 electrons
+[fixture: 18 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.1 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 5.6 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.225730116106
+[fixture: 69 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 28.3 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....   3
+[fixture: 90 lines trimmed]
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   5            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.020263    0.051606    0.000000
+  N      1.204186   -0.052789    0.000000
+  H      0.495550    1.151183    0.000000
+
+[fixture: 53 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 9 lines trimmed]
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+[fixture: 23 lines trimmed]
+               *           SCF CONVERGED AFTER   4 CYCLES          *
+[fixture: 9 lines trimmed]
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -93.22428016799000 Eh           -2536.76163 eV
+
+Components:
+Nuclear Repulsion  :         24.00216676632361 Eh             653.13216 eV
+Electronic Energy  :       -117.22644659282024 Eh           -3189.89378 eV
+One Electron Energy:       -172.55529941608367 Eh           -4695.46841 eV
+Two Electron Energy:         55.32885282326343 Eh            1505.57463 eV
+
+Virial components:
+Potential Energy   :       -185.74172290904539 Eh           -5054.28924 eV
+Kinetic Energy     :         92.51744274105538 Eh            2517.52761 eV
+Virial Ratio       :          2.00764004501198
+
+DFT components:
+N(Alpha)           :        7.000000072684 electrons
+N(Beta)            :        7.000000072684 electrons
+N(Total)           :       14.000000145367 electrons
+E(X)               :       -9.541167128377 Eh       
+E(C)               :       -0.548252868915 Eh       
+E(XC)              :      -10.089419997292 Eh       
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...   -6.9419e-10  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    7.6156e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    1.5378e-05  Tolerance :   5.0000e-09
+  Last Orbital Gradient      ...    4.3148e-05  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    5.3462e-05  Tolerance :   1.0000e-05
+  Last DIIS Error            ...    1.9770e-04  Tolerance :   5.0000e-07
+
+Total SCF time: 0 days 0 hours 0 min 15 sec 
+Finished LeanSCF after  15.5 sec
+
+Maximum memory used throughout the entire LEANSCF-calculation: 5.1 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+[fixture: 5 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 8 lines trimmed]
+Maximum memory used throughout the entire PROPINT-calculation: 5.6 MB
+[fixture: 14 lines trimmed]
+FINAL SINGLE POINT ENERGY       -93.225730486081
+[fixture: 69 lines trimmed]
+Maximum memory used throughout the entire SCFGRAD-calculation: 28.3 MB
+[fixture: 13 lines trimmed]
+Number of atoms                         ....   3
+[fixture: 57 lines trimmed]
+                    ***********************HURRAY********************
+[fixture: 35 lines trimmed]
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.020291    0.051611    0.000000
+  N      1.204186   -0.052829    0.000000
+  H      0.495522    1.151218    0.000000
+
+[fixture: 81 lines trimmed]
+Number of atoms                             ...      3
+[fixture: 134 lines trimmed]
+Maximum memory used throughout the entire STARTUP-calculation: 11.7 MB
+[fixture: 110 lines trimmed]
+---------------------
+INITIAL GUESS: MOREAD
+---------------------
+Guess MOs are being read from file: input.gbw
+Input Geometry matches current geometry (good)
+Input basis set matches current basis set (good)
+Occupation numbers will be reassigned to an Aufbau configuration
+MOs were renormalized
+MOs were reorthogonalized (Cholesky)
+                      ------------------
+                      INITIAL GUESS DONE (   0.0 sec)
+                      ------------------
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+Finished Guess after   0.2 sec
+Maximum memory used throughout the entire GUESS-calculation: 5.3 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+-------------------------------------------------------------------------------------------
+                                      ORCA LEAN-SCF
+                              memory conserving SCF solver
+-------------------------------------------------------------------------------------------
+
+----------------------------------------D-I-I-S--------------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     DIISErr   Damp  Time(sec)
+-------------------------------------------------------------------------------------------
+               ***  Starting incremental Fock matrix formation  ***
+                              *** Initializing SOSCF ***
+---------------------------------------S-O-S-C-F--------------------------------------
+Iteration    Energy (Eh)           Delta-E    RMSDP     MaxDP     MaxGrad    Time(sec)
+--------------------------------------------------------------------------------------
+    1    -93.2242797962722278     0.00e+00  7.23e-06  2.31e-05  3.92e-06     0.1
+               *** Restarting incremental Fock matrix formation ***
+    2    -93.2242797988409961    -2.57e-09  4.19e-06  1.53e-05  6.74e-06     1.0
+    3    -93.2242797994233570    -5.82e-10  3.10e-06  1.84e-05  4.31e-06     5.4
+                 **** Energy Check signals convergence ****
+
+               *****************************************************
+               *                     SUCCESS                       *
+               *           SCF CONVERGED AFTER   3 CYCLES          *
+               *****************************************************
+
+Recomputing exchange energy using gridx3       ... done (    0.184 sec)
+Old exchange energy                            :     -2.394124740 Eh
+New exchange energy                            :     -2.394125035 Eh
+Exchange energy change after final integration :     -0.000000294 Eh
+Total energy after final integration           :    -93.224280094 Eh
+             **** ENERGY FILE WAS UPDATED (input.en.tmp) ****
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -93.22428009369787 Eh           -2536.76163 eV
+
+Components:
+Nuclear Repulsion  :         24.00239520709701 Eh             653.13838 eV
+Electronic Energy  :       -117.22667500661844 Eh           -3189.90000 eV
+One Electron Energy:       -172.55572034472286 Eh           -4695.47986 eV
+Two Electron Energy:         55.32904533810442 Eh            1505.57987 eV
+
+Virial components:
+Potential Energy   :       -185.74171923352338 Eh           -5054.28914 eV
+Kinetic Energy     :         92.51743913982551 Eh            2517.52751 eV
+Virial Ratio       :          2.00764008343123
+
+DFT components:
+N(Alpha)           :        7.000000072605 electrons
+N(Beta)            :        7.000000072605 electrons
+N(Total)           :       14.000000145211 electrons
+E(X)               :       -9.541169676445 Eh       
+E(C)               :       -0.548253132616 Eh       
+E(XC)              :      -10.089422809061 Eh       
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    5.8236e-10  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    1.8357e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    3.1009e-06  Tolerance :   5.0000e-09
+  Last Orbital Gradient      ...    4.3115e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    8.5829e-06  Tolerance :   1.0000e-05
+  Last DIIS Error            ...    2.6099e-05  Tolerance :   5.0000e-07
+
+[fixture: 158 lines trimmed]
+Maximum memory used throughout the entire LEANSCF-calculation: 5.2 MB
+[fixture: 12 lines trimmed]
+Number of atoms                           ...      3
+[fixture: 1 lines trimmed]
+Max core memory                           ...   1000 MB
+[fixture: 20 lines trimmed]
+Choice of electric origin   ... Center of mass
+[fixture: 7 lines trimmed]
+-----------------------
+GEOMETRIC PERTURBATIONS (3 nuclei)
+-----------------------
+
+MaxCore                            ...   1000 MB
+Number of batches                  ...      1
+
+BATCH   0: Atoms    0 -    2 (  9 perturbations)
+   => H(core) and overlap derivative integrals     ... done (     0.1 sec)
+   => Making and storing internal U-coefficients   ... done (     0.0 sec)
+   => RI-J derivative integrals                    ... done (     1.9 sec)
+   => RI-J response operators                      ... done (     0.2 sec)
+   => Chain of spheres derivative integrals        ... done (     1.4 sec)
+   => Chain of spheres response operator (Legacy)  ... done (     0.3 sec)
+   => XC derivative integrals                      ... done (     0.7 sec)
+   => XC response operators                        ... done (     0.2 sec)
+   => Completing and storing right hand sides      ... done (     0.0 sec)
+   => Total time for right hand sides =   9.3 sec
+
+  geometrical perturbations done (  9.3 sec)
+
+Property integrals calculated in   9.4 sec
+
+Maximum memory used throughout the entire PROPINT-calculation: 7.3 MB
+
+
+-------------------------------------------------------------------------------
+                          DFT DISPERSION CORRECTION                            
+                                                                               
+                              DFTD3 V3.1  Rev 1                                
+                          USING Becke-Johnson damping                          
+-------------------------------------------------------------------------------
+The B3LYP functional is recognized
+Active option DFTDOPT                   ...         4   
+
+molecular C6(AA) [au] = 138.630016 
+
+
+            DFT-D V3
+ parameters
+ s6 scaling factor         :     1.0000 
+ a1 scaling factor         :     0.3981 
+ s8 scaling factor         :     1.9889 
+ a2 scaling factor         :     4.4211 
+ ad hoc parameters k1-k3   :    16.0000     1.3333    -4.0000 
+
+ Edisp/kcal,au: -0.910105476724  -0.001450345241 
+ E6   /kcal   :  -0.436460162 
+ E8   /kcal   :  -0.473645315 
+
+-------------------------   ----------------
+Dispersion correction           -0.001450345
+-------------------------   ----------------
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY       -93.225730438939
+-------------------------   --------------------
+
+                                *** OPTIMIZATION RUN DONE ***
+
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+The Current contraction state of SHARK is SEGMENTED contraction
+------------------------------------------------------------------------------
+                            ORCA SCF RESPONSE CALCULATION
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     33
+Max core memory                         ...   1000 MB
+Use RI transformed integrals            ... NO
+
+Electric field perturbation             ...  NO
+Second-order E-field perturbation       ...  NO
+Quadrupolar field perturbation          ...  NO
+Magnetic field perturbation (no GIAO)   ...  NO
+Magnetic field perturbation (with GIAO) ...  NO
+Linear momentum (velocity) perturbation ...  NO
+Spin-orbit coupling perturbation        ...  NO
+Spin-orbit coupling s0 perturbation     ...  NO
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     1.231353     0.072744     0.000000
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+Nuclear geometric perturbations         ... YES (   9 perturbations)
+Nucleus-orbit perturbations             ...  NO (   0 perturbations)
+Spin-dipole/Fermi contact perturbations ...  NO (   0 perturbations)
+
+Total number of real perturbations          ...      9
+Total number of imaginary perturbations     ...      0
+Total number of triplet perturbations       ...      0
+Total number of SOC perturbations           ...      0
+
+Using XC Grid                  ... (input.grid_cpscf.tmp) 
+Recalculating density on grid  ... (input.grho_cpscf0.tmp) done
+Calculating the xc-kernel      ... (input.fxc_cpscf0.tmp) done
+
+                                **********************
+                                * REAL PERTURBATIONS *
+                                **********************
+
+
+----------------------------
+POPLE LINEAR EQUATION SOLVER
+----------------------------
+
+  ITERATION   0:   ||err||_max =   1.1065e+00 (   1.6 sec   0/  9 done)
+  ITERATION   1:   ||err||_max =   2.9714e-01 (   0.6 sec   0/  9 done)
+  ITERATION   2:   ||err||_max =   4.9927e-02 (   0.1 sec   0/  9 done)
+  ITERATION   3:   ||err||_max =   1.4379e-02 (   0.1 sec   0/  9 done)
+  ITERATION   4:   ||err||_max =   2.4466e-03 (   0.1 sec   3/  9 done)
+  ITERATION   5:   ||err||_max =   4.7287e-04 (   3.9 sec   3/  9 done)
+  ITERATION   6:   ||err||_max =   6.5792e-05 (   2.4 sec   9/  9 done)
+
+CP-SCF equations solved in   9.1 sec
+Response densities calculated in   0.0 sec
+
+Maximum memory used throughout the entire SCFRESP-calculation: 5.7 MB
+
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                              ORCA PROPERTY CALCULATIONS
+------------------------------------------------------------------------------
+
+GBWName                                 ... input.gbw
+Number of atoms                         ...      3
+Number of basis functions               ...     33
+Max core memory                         ...   1000 MB
+
+Electric properties:
+Dipole moment                           ... YES
+Quadrupole moment                       ...  NO
+General moments                         ...  NO (MaxL=10)
+Static polarizability (Dipole/Dipole)   ...  NO
+Static polarizability (Dipole/Quad.)    ...  NO
+Static polarizability (Quad./Quad.)     ...  NO
+Static polarizability (Velocity)        ...  NO
+Static hyperpolarizability              ...  NO
+
+Atomic electric properties:
+Dipole moment                           ...  NO
+Quadrupole moment                       ...  NO
+Static polarizability                   ...  NO
+
+Choice of electric origin               ... Center of mass
+Position of electric origin             ...     1.231353     0.072744     0.000000
+
+General magnetic properties:
+Magnetizability                         ...  NO
+
+EPR properties:
+g-Tensor (aka g-matrix)                 ...  NO
+Zero-Field splitting spin-orbit         ...  NO
+Zero-field splitting spin-spin          ...  NO
+Hyperfine couplings                     ...  NO (   0 nuclei)
+Quadrupole couplings                    ...  NO (   0 nuclei)
+Contact density                         ...  NO (   0 nuclei)
+
+NMR properties:
+Chemical shifts                         ...  NO (   0 nuclei)
+Spin-rotation constants                 ...  NO (   0 nuclei)
+Spin-spin couplings                     ...  NO (   0 nuclei,    0 pairs)
+
+Choice of magnetic origin               ... GIAO
+Position of magnetic origin             ...     0.000000     0.000000     0.000000
+
+Properties with geometric perturbations:
+SCF Hessian                             ... YES
+IR spectrum                             ... YES
+Raman spectrum                          ...  NO
+Raman option                            ... 0
+VCD spectrum                            ...  NO
+X-ray spectroscopy properties:
+SCF XES/XAS/RIXS spectra                ...  NO
+
+SCF SOC stabilization energy            ...  NO
+Diagonal Born-Oppenheimer correction    ...  NO
+
+-------------
+DIPOLE MOMENT
+-------------
+
+Method             : SCF
+Type of density    : Electron Density
+Multiplicity       :   1
+Irrep              :   0
+Energy             :   -93.2242800936978711 Eh
+Basis              : AO
+                                X                 Y                 Z
+Electronic contribution:      0.181855162      -0.540161563       0.000000000
+Nuclear contribution   :     -0.143388839       1.043427429       0.000000000
+                        -----------------------------------------
+Total Dipole Moment    :      0.038466323       0.503265866       0.000000000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.504733781
+Magnitude (Debye)      :      1.282931315
+
+
+
+--------------------
+Rotational spectrum 
+--------------------
+ 
+Rotational constants in cm-1:            13.549311             1.830089             1.612315 
+Rotational constants in MHz :        406198.132873         54864.676282         48335.993760 
+
+Dipole components along the rotational axes: 
+x,y,z [a.u.] :     0.024305     0.504148     0.000000 
+x,y,z [Debye]:     0.061778     1.281443     0.000000 
+
+ 
+
+Dipole moment calculation done in   0.1 sec 
+
+-----------
+SCF HESSIAN
+-----------
+
+Occupied/Occupied contributions to the Hessian:
+   => Occupied/Occupied contributions              ... done (  0.0 sec)
+Perturbed density contributions to the Hessian:
+   => Perturbed density contributions              ... done (  0.0 sec)
+Explicit contributions to the Hessian:
+   => Nuclear repulsion Hessian                    ... done (  0.0 sec)
+   => HCore and overlap Hessian                    ... done (  0.0 sec)
+   => RI-J Hessian                                 ... done (  1.5 sec)
+   => COSX Hessian (Legacy)                        ... done (  8.1 sec)
+   => XC-Hessian                                   ... done (  2.4 sec)
+   => Van der Waals-Hessian                        ... done (  0.5 sec)
+   => Explicit contributions done
+Dipole derivatives                                 ... done (  0.1 sec)
+Mass weighting the Hessian           ... done
+Calculating normal modes             ... done
+Scaling frequencies                  ... done
+
+-----------------------
+VIBRATIONAL FREQUENCIES
+-----------------------
+
+Scaling factor for frequencies =  1.000000000  (already applied!)
+
+     0:       0.00 cm**-1
+     1:       0.00 cm**-1
+     2:       0.00 cm**-1
+     3:       0.00 cm**-1
+     4:       0.00 cm**-1
+     5:       0.00 cm**-1
+     6:   -1116.51 cm**-1  ***imaginary mode***
+     7:    2089.66 cm**-1
+     8:    2625.18 cm**-1
+
+
+------------
+NORMAL MODES
+------------
+
+These modes are the Cartesian displacements weighted by the diagonal matrix
+M(i,i)=1/sqrt(m[i]) where m[i] is the mass of the displaced atom
+Thus, these vectors are normalized but *not* orthogonal
+
+                  0          1          2          3          4          5    
+      0       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      1       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      2       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      3       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      4       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      5       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      6       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      7       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+      8       0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+                  6          7          8    
+      0      -0.059831   0.719159  -0.019112
+      1      -0.065629  -0.088946  -0.063410
+      2      -0.000000   0.000000   0.000000
+      3      -0.018226  -0.634132   0.003021
+      4       0.072836   0.069389  -0.016167
+      5       0.000000   0.000000  -0.000000
+      6       0.966193   0.242520   0.185748
+      7      -0.230103   0.095628   0.980225
+      8      -0.000000   0.000000   0.000000
+
+
+-----------
+IR SPECTRUM
+-----------
+
+ Mode   freq       eps      Int      T**2         TX        TY        TZ
+       cm**-1   L/(mol*cm) km/mol    a.u.
+----------------------------------------------------------------------------
+  7:   2089.66   0.002069   10.46  0.000309  ( 0.006258  0.016427 -0.000000)
+  8:   2625.18   0.029860  150.90  0.003550  (-0.005165  0.059354  0.000000)
+
+* The epsilon (eps) is given for a Dirac delta lineshape.
+** The dipole moment derivative (T) already includes vibrational overlap.
+
+The first frequency considered to be a vibration is 7
+The total number of vibrations considered is 2
+
+
+--------------------------
+THERMOCHEMISTRY AT 298.15K
+--------------------------
+
+Temperature         ...   298.15 K
+Pressure            ...     1.00 atm
+Total Mass          ...    27.03 AMU
+Quasi RRHO          ...     True
+Cut-Off Frequency   ...     1.00 cm^-1
+
+Throughout the following assumptions are being made:
+  (1) The electronic state is orbitally nondegenerate
+  (2) There are no thermally accessible electronically excited states
+  (3) Hindered rotations indicated by low frequency modes are not
+      treated as such but are treated as vibrations and this may
+      cause some error
+  (4) All equations used are the standard statistical mechanics
+      equations for an ideal gas
+  (5) All vibrations are strictly harmonic
+
+freq.    2089.66  E(vib)   ...       0.00 
+freq.    2625.18  E(vib)   ...       0.00 
+
+------------
+INNER ENERGY
+------------
+
+The inner energy is: U= E(el) + E(ZPE) + E(vib) + E(rot) + E(trans)
+    E(el)   - is the total energy from the electronic structure calculation
+              = E(kin-el) + E(nuc-el) + E(el-el) + E(nuc-nuc)
+    E(ZPE)  - the the zero temperature vibrational energy from the frequency calculation
+    E(vib)  - the the finite temperature correction to E(ZPE) due to population
+              of excited vibrational states
+    E(rot)  - is the rotational thermal energy
+    E(trans)- is the translational thermal energy
+
+Summary of contributions to the inner energy U:
+Electronic energy                ...    -93.22573044 Eh
+Zero point energy                ...      0.01074120 Eh       6.74 kcal/mol
+Thermal vibrational correction   ...      0.00000044 Eh       0.00 kcal/mol
+Thermal rotational correction    ...      0.00141627 Eh       0.89 kcal/mol
+Thermal translational correction ...      0.00141627 Eh       0.89 kcal/mol
+-----------------------------------------------------------------------
+Total thermal energy                    -93.21215627 Eh
+
+
+Summary of corrections to the electronic energy:
+(perhaps to be used in another calculation)
+Total thermal correction                  0.00283298 Eh       1.78 kcal/mol
+Non-thermal (ZPE) correction              0.01074120 Eh       6.74 kcal/mol
+-----------------------------------------------------------------------
+Total correction                          0.01357417 Eh       8.52 kcal/mol
+
+
+--------
+ENTHALPY
+--------
+
+The enthalpy is H = U + kB*T
+                kB is Boltzmann's constant
+Total thermal energy              ...    -93.21215627 Eh 
+Thermal Enthalpy correction       ...      0.00094421 Eh       0.59 kcal/mol
+-----------------------------------------------------------------------
+Total Enthalpy                    ...    -93.21121206 Eh
+
+
+Note: Rotational entropy computed according to Herzberg 
+Infrared and Raman Spectra, Chapter V,1, Van Nostrand Reinhold, 1945 
+Point Group:  Cs, Symmetry Number:   1 
+ 
+Rotational constants in cm-1:    13.549323     1.830090     1.612317 
+
+Vibrational entropy computed according to the QRRHO of S. Grimme
+Chem.Eur.J. 2012 18 9955 using a reference frequency of 100.0 cm-1
+
+
+-------
+ENTROPY
+-------
+
+The entropy contributions are T*S = T*(S(el)+S(vib)+S(rot)+S(trans))
+     S(el)   - electronic entropy
+     S(vib)  - vibrational entropy
+     S(rot)  - rotational entropy
+     S(trans)- translational entropy
+The entropies will be listed as multiplied by the temperature to get
+units of energy
+
+Electronic entropy                ...      0.00000000 Eh      0.00 kcal/mol
+Vibrational entropy               ...      0.00000048 Eh      0.00 kcal/mol
+Rotational entropy                ...      0.00776956 Eh      4.88 kcal/mol
+Translational entropy             ...      0.01701823 Eh     10.68 kcal/mol
+-----------------------------------------------------------------------
+Final entropy term                ...      0.02478827 Eh     15.55 kcal/mol
+
+
+-------------------
+GIBBS FREE ENERGY
+-------------------
+
+The Gibbs free energy is G = H - T*S
+
+Total enthalpy                    ...    -93.21121206 Eh 
+Total entropy correction          ...     -0.02478827 Eh    -15.55 kcal/mol
+-----------------------------------------------------------------------
+Final Gibbs free energy         ...    -93.23600033 Eh
+
+For completeness - the Gibbs free energy minus the electronic energy
+G-E(el)                           ...     -0.01026989 Eh     -6.44 kcal/mol
+
+
+Maximum memory used throughout the entire PROP-calculation: 28.4 MB
+
+[fixture: 118 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]

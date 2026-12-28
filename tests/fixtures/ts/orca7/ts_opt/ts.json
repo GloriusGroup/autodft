@@ -1,0 +1,7 @@
+{
+  "active_bonds": [[0, 2], [1, 2]],
+  "union_bonds": [[0, 1], [0, 2], [1, 2]],
+  "mode_bond": [0, 2],
+  "floor": -100.0,
+  "tolerance": -50.0
+}

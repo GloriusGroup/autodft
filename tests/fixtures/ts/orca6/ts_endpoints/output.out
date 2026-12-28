@@ -1,0 +1,502 @@
+
+[fixture: 52 lines trimmed]
+                         Program Version 6.1.1  -  RELEASE   -
+[fixture: 65 lines trimmed]
+  DOCKER, DRACO, updates on ESD, Fragmentator, GOAT, IRC, LR-CPCM, L-BFGS, MBIS, meta-GGA TD-DFT gradient, ML-optimized integration grids, 
+[fixture: 20 lines trimmed]
+  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis
+[fixture: 25 lines trimmed]
+   Shared memory     :  Shared parallel matrices
+[fixture: 16 lines trimmed]
+***************************************
+The coordinates will be read from file: input.xyz
+***************************************
+
+
+Your calculation utilizes the semiempirical GFN2-xTB method
+Please cite in your paper:
+Bannwarth, C.; Ehlert S.; Grimme, S. J. Chem. Theory Comput. 2019, 15, 1652.
+   
+
+================================================================================
+
+================================================================================
+                                        WARNINGS
+                       Please study these warnings very carefully!
+================================================================================
+
+
+WARNING: Geometry Optimization
+  ===> : Switching off AutoStart
+         For restart on a previous wavefunction, please use MOREAD
+
+WARNING: Found dipole moment calculation with XTB calculation
+  ===> : Switching off dipole moment calculation
+
+
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = input.inp
+|  1> ! XTB Opt
+|  2> %xtb
+|  3>   XTBInputString "--gxtb"
+|  4> end
+|  5> %pal nprocs 4 end
+|  6> %maxcore 1000
+|  7> %geom
+|  8>   Constraints
+|  9>     {B 0 5 3.0 C}
+| 10>   end
+| 11> end
+| 12> *xyzfile -1 1 input.xyz
+| 13> 
+| 14>                          ****END OF INPUT****
+================================================================================
+
+                       *****************************
+                       * Geometry Optimization Run *
+                       *****************************
+
+Geometry optimization settings:
+Update method            Update   .... BFGS
+Choice of coordinates    CoordSys .... (2022) Redundant Internals
+Initial Hessian          InHess   .... Almloef's Model
+Max. no of cycles        MaxIter  .... 50
+
+Convergence Tolerances:
+Energy Change            TolE     ....  5.0000e-06 Eh
+Max. Gradient            TolMAXG  ....  3.0000e-04 Eh/bohr
+RMS Gradient             TolRMSG  ....  1.0000e-04 Eh/bohr
+Max. Displacement        TolMAXD  ....  4.0000e-03 bohr
+RMS Displacement         TolRMSD  ....  2.0000e-03 bohr
+Strict Convergence                .... False
+
+[fixture: 17 lines trimmed]
+    -----------------------------------------------------------------
+         Definition                    Initial Value    Approx d2E/dq
+    -----------------------------------------------------------------
+      1. B(Cl  1,C   0)                  1.7670         0.351002   
+      2. B(H   2,Cl  1)                  2.3615         0.010000   
+      3. B(H   2,C   0)                  1.0922         0.357200   
+      4. B(H   3,Cl  1)                  2.3615         0.010000   
+      5. B(H   3,C   0)                  1.0922         0.357200   
+      6. B(H   4,C   0)                  1.0922         0.357201   
+      7. B(H   4,Cl  1)                  2.3615         0.010000   
+      8. B(F   5,H   2)                  2.8374         0.010000   
+      9. B(F   5,H   4)                  2.8374         0.010000   
+     10. B(F   5,C   0)                  3.0000         0.010000 C 
+     11. B(F   5,H   3)                  2.8374         0.010000   
+     12. A(H   2,C   0,H   3)          109.8592         0.290102   
+     13. A(Cl  1,C   0,H   4)          109.0804         0.333958   
+     14. A(H   2,C   0,H   4)          109.8592         0.290102   
+     15. A(H   3,C   0,H   4)          109.8592         0.290102   
+     16. A(H   2,C   0,F   5)           70.9196         0.154457   
+     17. A(H   3,C   0,F   5)           70.9197         0.154457   
+     18. A(H   4,C   0,F   5)           70.9196         0.154457   
+     19. A(Cl  1,C   0,H   2)          109.0804         0.333958   
+     20. A(Cl  1,C   0,H   3)          109.0803         0.333958   
+    -----------------------------------------------------------------
+
+Number of atoms                         .... 6
+Number of degrees of freedom            .... 20
+
+
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   1            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C    -0.139056   -0.003879   -0.004181
+  Cl    1.626426    0.045366    0.048901
+  H    -0.507635    0.909029   -0.477099
+  H    -0.525032   -0.075632    1.015023
+  H    -0.454703   -0.874884   -0.582643
+  F    -3.136536   -0.087487   -0.094304
+
+[fixture: 115 lines trimmed]
+           -------------------------------------------------
+          |                Calculation Setup                |
+           -------------------------------------------------
+
+          program call               : /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb input_XTB.xyz --grad -c -1 -u 0 -P 4 --namespace input --input input_XTB.input.tmp --acc 0.200000 --gxtb
+          hostname                   : worker.additive_1
+          calculation namespace      : input
+          coordinate file            : input_XTB.xyz
+          omp threads                :                     4
+
+
+molecular fragmentation (1/2 indicates fragments):
+111112
+# atoms in fragment 1/2:     5     1
+ fragment masses (1/2) :       50.49       19.00
+CMA distance (Bohr)    :   7.974
+constraining FC (au)   :  0.0500
+core increment energy         -5.8172207125650E+02 Eh
+dispersion energy              6.9498936774387E-05 Eh
+molecular charge              -1.0000000000000E+00 e
+number of electrons            2.1999999999850E+01 e
+number of unpaired electrons   0.0000000000000E+00 e
+wavefunction                   unrestricted
+integral cutoff                2.6907767250513E+01 bohr
+energy convergence             2.0000000000000E-07 Eh
+density convergence            4.0000000000000E-06 e
+
+------------------------------------------------------------
+  cycle        total energy    energy error   density error
+------------------------------------------------------------
+      1     -599.9636396830  -1.8241638E+01   0.0000000E+00
+      2     -599.9717313365  -8.0916535E-03   6.9160491E-02
+      3     -599.9762291651  -4.4978287E-03   5.5688972E-02
+      4     -599.9835879123  -7.3587471E-03   4.4789389E-02
+      5     -599.9838346245  -2.4671222E-04   1.8762188E-03
+      6     -599.9838629664  -2.8341937E-05   2.2755536E-04
+      7     -599.9838699066  -6.9402195E-06   8.3465444E-05
+      8     -599.9838714381  -1.5314758E-06   3.6509455E-05
+      9     -599.9838714730  -3.4904723E-08   7.6612483E-06
+     10     -599.9838714740  -9.3184838E-10   2.0604889E-06
+------------------------------------------------------------
+
+electronic energy             -1.8261869716399E+01 Eh
+total energy                  -5.9998387147396E+02 Eh
+
+Post processing:
+ | Mayer-Wiberg bond orders
+ | Molecular Multipole Moments
+
+ total:                                   0.011 sec
+ - increment                              0.000 sec (  0%)
+ - repulsion                              0.000 sec (  0%)
+ - dispersion                             0.000 sec (  1%)
+ - coulomb                                0.000 sec (  0%)
+ - exchange                               0.000 sec (  0%)
+ - hamiltonian                            0.002 sec ( 14%)
+ - acp                                    0.001 sec (  5%)
+ - post processing                        0.000 sec (  0%)
+ - scc                                    0.005 sec ( 46%)
+ - coulomb gradient                       0.000 sec (  1%)
+ - dispersion gradient                    0.000 sec (  0%)
+ - exchange gradient                      0.000 sec (  1%)
+ - repulsion gradient                     0.000 sec (  0%)
+ - acp gradient                           0.002 sec ( 13%)
+ - hamiltonian gradient                   0.001 sec (  7%)
+ - gradient                               0.003 sec ( 24%)
+
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         ::                     SUMMARY                     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         :: total energy            -599.983871473962 Eh    ::
+         :: gradient norm              0.050749225600 Eh/a0 ::
+         :: HOMO-LUMO gap              7.727622628430 eV    ::
+         ::.................................................::
+         :: add. restraining           0.000000000000 Eh    ::
+         :: total charge              -1.000000000000 e     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+
+Property printout bound to 'properties.out'
+
+           -------------------------------------------------
+          | TOTAL ENERGY             -599.983871473962 Eh   |
+          | GRADIENT NORM               0.050749225600 Eh/α |
+           -------------------------------------------------
+
+------------------------------------------------------------------------
+ * finished run on 2026/12/27 at 19:00:14.589     
+------------------------------------------------------------------------
+ total:
+ * wall-time:     0 d,  0 h,  0 min,  0.093 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.249 sec
+ * ratio c/w:     2.663 speedup
+ SCF:
+ * wall-time:     0 d,  0 h,  0 min,  0.012 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.048 sec
+ * ratio c/w:     3.955 speedup
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -599.983871473960
+-------------------------   --------------------
+
+
+-------------
+DIPOLE MOMENT
+-------------
+                                X             Y             Z
+Total Dipole Moment    :      0.00000       0.00000       0.00000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.00000
+Magnitude (Debye)      :      0.00000
+
+
+[fixture: 33 lines trimmed]
+Number of atoms                         ....   6
+[fixture: 312 lines trimmed]
+FINAL SINGLE POINT ENERGY      -599.986907253760
+[fixture: 46 lines trimmed]
+Number of atoms                         ....   6
+[fixture: 315 lines trimmed]
+FINAL SINGLE POINT ENERGY      -599.987308661480
+[fixture: 46 lines trimmed]
+Number of atoms                         ....   6
+[fixture: 314 lines trimmed]
+FINAL SINGLE POINT ENERGY      -599.987323576920
+[fixture: 46 lines trimmed]
+Number of atoms                         ....   6
+[fixture: 90 lines trimmed]
+         *************************************************************
+         *                GEOMETRY OPTIMIZATION CYCLE   5            *
+         *************************************************************
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C    -0.145609   -0.004061   -0.004378
+  Cl    1.706175    0.047590    0.051298
+  H    -0.529721    0.898442   -0.472775
+  H    -0.546930   -0.075584    1.003232
+  H    -0.477361   -0.866204   -0.577179
+  F    -3.143089   -0.087670   -0.094501
+
+[fixture: 115 lines trimmed]
+           -------------------------------------------------
+          |                Calculation Setup                |
+           -------------------------------------------------
+
+          program call               : /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb input_XTB.xyz --grad -c -1 -u 0 -P 4 --namespace input --input input_XTB.input.tmp --acc 0.200000 --gxtb
+          hostname                   : worker.additive_1
+          calculation namespace      : input
+          coordinate file            : input_XTB.xyz
+          omp threads                :                     4
+
+
+molecular fragmentation (1/2 indicates fragments):
+111112
+# atoms in fragment 1/2:     5     1
+ fragment masses (1/2) :       50.49       19.00
+CMA distance (Bohr)    :   8.086
+constraining FC (au)   :  0.0500
+Wavefunction read from restart file
+core increment energy         -5.8172207125650E+02 Eh
+dispersion energy              7.0484069852413E-05 Eh
+molecular charge              -1.0000000000000E+00 e
+number of electrons            2.1999999999850E+01 e
+number of unpaired electrons   0.0000000000000E+00 e
+wavefunction                   unrestricted
+integral cutoff                2.6907767250513E+01 bohr
+energy convergence             2.0000000000000E-07 Eh
+density convergence            4.0000000000000E-06 e
+
+------------------------------------------------------------
+  cycle        total energy    energy error   density error
+------------------------------------------------------------
+      1     -599.9873249997  -1.8265324E+01   0.0000000E+00
+      2     -599.9873250040  -4.2866937E-09   1.7073525E-05
+      3     -599.9873250071  -3.0265603E-09   1.3253822E-05
+      4     -599.9873250151  -8.0582581E-09   1.0317072E-05
+      5     -599.9873250154  -3.1401015E-10   7.2730644E-07
+------------------------------------------------------------
+
+electronic energy             -1.8265324242999E+01 Eh
+total energy                  -5.9998732501543E+02 Eh
+
+Post processing:
+ | Mayer-Wiberg bond orders
+ | Molecular Multipole Moments
+
+ total:                                   0.008 sec
+ - increment                              0.000 sec (  0%)
+ - repulsion                              0.000 sec (  0%)
+ - dispersion                             0.000 sec (  2%)
+ - coulomb                                0.000 sec (  1%)
+ - exchange                               0.000 sec (  0%)
+ - hamiltonian                            0.001 sec ( 13%)
+ - acp                                    0.001 sec (  6%)
+ - post processing                        0.000 sec (  1%)
+ - scc                                    0.003 sec ( 36%)
+ - coulomb gradient                       0.000 sec (  1%)
+ - dispersion gradient                    0.000 sec (  0%)
+ - exchange gradient                      0.000 sec (  1%)
+ - repulsion gradient                     0.000 sec (  0%)
+ - acp gradient                           0.002 sec ( 19%)
+ - hamiltonian gradient                   0.001 sec ( 10%)
+ - gradient                               0.003 sec ( 34%)
+
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         ::                     SUMMARY                     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         :: total energy            -599.987325015429 Eh    ::
+         :: gradient norm              0.005400015379 Eh/a0 ::
+         :: HOMO-LUMO gap              7.529775568576 eV    ::
+         ::.................................................::
+         :: add. restraining           0.000000000000 Eh    ::
+         :: total charge              -1.000000000000 e     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+
+Property printout bound to 'properties.out'
+
+           -------------------------------------------------
+          | TOTAL ENERGY             -599.987325015429 Eh   |
+          | GRADIENT NORM               0.005400015379 Eh/α |
+           -------------------------------------------------
+
+------------------------------------------------------------------------
+ * finished run on 2026/12/27 at 19:00:15.016     
+------------------------------------------------------------------------
+ total:
+ * wall-time:     0 d,  0 h,  0 min,  0.099 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.259 sec
+ * ratio c/w:     2.618 speedup
+ SCF:
+ * wall-time:     0 d,  0 h,  0 min,  0.009 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.035 sec
+ * ratio c/w:     3.990 speedup
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -599.987325015430
+-------------------------   --------------------
+
+
+-------------
+DIPOLE MOMENT
+-------------
+                                X             Y             Z
+Total Dipole Moment    :      0.00000       0.00000       0.00000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.00000
+Magnitude (Debye)      :      0.00000
+
+
+[fixture: 33 lines trimmed]
+Number of atoms                         ....   6
+[fixture: 44 lines trimmed]
+                    ***********************HURRAY********************
+[fixture: 49 lines trimmed]
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C    -0.146593   -0.004089   -0.004407
+  Cl    1.706316    0.047594    0.051302
+  H    -0.529118    0.898921   -0.472988
+  H    -0.546336   -0.075598    1.003765
+  H    -0.476732   -0.866618   -0.577445
+  F    -3.144073   -0.087697   -0.094531
+
+[fixture: 115 lines trimmed]
+           -------------------------------------------------
+          |                Calculation Setup                |
+           -------------------------------------------------
+
+          program call               : /mnt/share/public/software/orca-6.1.1-gxtb/otool_xtb input_XTB.xyz --grad -c -1 -u 0 -P 4 --namespace input --input input_XTB.input.tmp --acc 0.200000 --gxtb
+          hostname                   : worker.additive_1
+          calculation namespace      : input
+          coordinate file            : input_XTB.xyz
+          omp threads                :                     4
+
+
+molecular fragmentation (1/2 indicates fragments):
+111112
+# atoms in fragment 1/2:     5     1
+ fragment masses (1/2) :       50.49       19.00
+CMA distance (Bohr)    :   8.088
+constraining FC (au)   :  0.0500
+Wavefunction read from restart file
+core increment energy         -5.8172207125650E+02 Eh
+dispersion energy              7.0561157195298E-05 Eh
+molecular charge              -1.0000000000000E+00 e
+number of electrons            2.1999999999850E+01 e
+number of unpaired electrons   0.0000000000000E+00 e
+wavefunction                   unrestricted
+integral cutoff                2.6907767250513E+01 bohr
+energy convergence             2.0000000000000E-07 Eh
+density convergence            4.0000000000000E-06 e
+
+------------------------------------------------------------
+  cycle        total energy    energy error   density error
+------------------------------------------------------------
+      1     -599.9873262777  -1.8265326E+01   0.0000000E+00
+      2     -599.9873262857  -7.9569418E-09   2.0528509E-05
+      3     -599.9873262910  -5.3597660E-09   1.5728471E-05
+      4     -599.9873263036  -1.2541431E-08   1.2092674E-05
+      5     -599.9873263040  -3.9263526E-10   8.7525344E-07
+------------------------------------------------------------
+
+electronic energy             -1.8265325608607E+01 Eh
+total energy                  -5.9998732630395E+02 Eh
+
+Post processing:
+ | Mayer-Wiberg bond orders
+ | Molecular Multipole Moments
+
+ total:                                   0.011 sec
+ - increment                              0.000 sec (  0%)
+ - repulsion                              0.000 sec (  0%)
+ - dispersion                             0.000 sec (  1%)
+ - coulomb                                0.000 sec (  1%)
+ - exchange                               0.000 sec (  0%)
+ - hamiltonian                            0.002 sec ( 14%)
+ - acp                                    0.001 sec (  6%)
+ - post processing                        0.000 sec (  1%)
+ - scc                                    0.004 sec ( 35%)
+ - coulomb gradient                       0.000 sec (  1%)
+ - dispersion gradient                    0.000 sec (  0%)
+ - exchange gradient                      0.000 sec (  2%)
+ - repulsion gradient                     0.000 sec (  0%)
+ - acp gradient                           0.002 sec ( 20%)
+ - hamiltonian gradient                   0.001 sec ( 12%)
+ - gradient                               0.004 sec ( 36%)
+
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         ::                     SUMMARY                     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+         :: total energy            -599.987326303950 Eh    ::
+         :: gradient norm              0.004950059153 Eh/a0 ::
+         :: HOMO-LUMO gap              7.526647300021 eV    ::
+         ::.................................................::
+         :: add. restraining           0.000000000000 Eh    ::
+         :: total charge              -1.000000000000 e     ::
+         :::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+
+Property printout bound to 'properties.out'
+
+           -------------------------------------------------
+          | TOTAL ENERGY             -599.987326303950 Eh   |
+          | GRADIENT NORM               0.004950059153 Eh/α |
+           -------------------------------------------------
+
+------------------------------------------------------------------------
+ * finished run on 2026/12/27 at 19:00:15.129     
+------------------------------------------------------------------------
+ total:
+ * wall-time:     0 d,  0 h,  0 min,  0.102 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.244 sec
+ * ratio c/w:     2.393 speedup
+ SCF:
+ * wall-time:     0 d,  0 h,  0 min,  0.012 sec
+ *  cpu-time:     0 d,  0 h,  0 min,  0.048 sec
+ * ratio c/w:     3.994 speedup
+
+
+-------------------------   --------------------
+FINAL SINGLE POINT ENERGY      -599.987326303950
+-------------------------   --------------------
+
+
+-------------
+DIPOLE MOMENT
+-------------
+                                X             Y             Z
+Total Dipole Moment    :      0.00000       0.00000       0.00000
+                        -----------------------------------------
+Magnitude (a.u.)       :      0.00000
+Magnitude (Debye)      :      0.00000
+
+                                *** OPTIMIZATION RUN DONE ***
+
+
+[fixture: 81 lines trimmed]
+                             ****ORCA TERMINATED NORMALLY****
+[fixture: 1 lines trimmed]
