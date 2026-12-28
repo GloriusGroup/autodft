@@ -168,6 +168,7 @@ pessimistic.
 | vinyl alcohol → acetaldehyde | 7 | 1→1 | 41 min | 9.0 | 6.1 | 1.6 |
 | CH₃• + C₂H₆ → CH₄ + C₂H₅• | 12 | 2→2 | 79 min | 18.3 | 11.7 (2 IRCs) | 4.4 |
 | CH₃• + C₂H₄ → n-propyl• | 10 | 2→1 | 45 min | 12.8 | 4.5 | 6.5 |
+| F⁻ + CH₃Cl → CH₃F + Cl⁻ (single-atom species, feature/single-atoms) | 6 | 2→2 | 21 min | 5.5 | 2.2 | 2.5 |
 
 Endpoints (20-40 s) and the g-xTB NEB-TS (1-2.5 min on 8 cores) are cheap.
 The DFT IRC (12 cores, up to 2 × 60 steps) and the TS GOAT (32 cores)
