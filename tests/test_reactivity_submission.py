@@ -103,29 +103,30 @@ def test_cli_flag_sets_the_metadata():
     assert json.loads(entry.request_metadata)[categories.REACTIVITY] is True
 
 
-def test_cli_reactivity_needs_an_nbo_executable(tmp_path, monkeypatch, empty_config):
+NBO = '[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n'
+
+
+def test_cli_reactivity_needs_an_nbo_executable(tmp_path, site_config):
     from typer.testing import CliRunner
 
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
     reset_engine()
-    args = ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p", "--reactivity"]
+    args = ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p", "--reactivity"]
     result = CliRunner().invoke(cli.app, args)
     assert result.exit_code == 1 and "nbo_exe" in result.output
-    monkeypatch.setenv("AUTODFT_NBO_EXE", "/path/to/nbo7.i8.exe")
+    site_config.write_text(site_config.read_text() + NBO)
     assert CliRunner().invoke(cli.app, args).exit_code == 0
     reset_engine()
 
 
-def test_cli_option_reaches_the_entrypoint(tmp_path, monkeypatch, empty_config):
+def test_cli_option_reaches_the_entrypoint(tmp_path, site_config):
     from typer.testing import CliRunner
 
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
-    monkeypatch.setenv("AUTODFT_NBO_EXE", "/path/to/nbo7.i8.exe")
+    site_config.write_text(site_config.read_text() + NBO)
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
     init_db(settings)
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p", "--reactivity"])
+    result = CliRunner().invoke(cli.app, ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p", "--reactivity"])
     assert result.exit_code == 0, result.output
     with get_session() as session:
         meta = json.loads(session.exec(select(CalculationEntrypoint)).one().request_metadata)

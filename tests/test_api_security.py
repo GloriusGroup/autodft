@@ -204,20 +204,6 @@ class TestSessionSecret:
         assert not (tmp_path / ".session_secret").exists()
 
 
-class TestConfigCoercion:
-    def test_only_numeric_settings_are_int_coerced(self, monkeypatch):
-        """A numeric-looking secret used to arrive as an int, after which
-        issue_token() raised on .encode() and every request 500'd."""
-        from autodft.config import load_settings
-
-        monkeypatch.setenv("AUTODFT_SESSION_SECRET", "123456")
-        monkeypatch.setenv("AUTODFT_API_PORT", "9999")
-        settings = load_settings()
-
-        assert isinstance(settings.security.session_secret, str)
-        assert settings.api.port == 9999
-
-
 class TestBatchSubmission:
     """A library-sized campaign goes over in one request and one commit.
 

@@ -40,7 +40,7 @@ def controller(tmp_path):
         f'[storage]\ndata_path = "{data}"\n[pipeline]\nloop_interval_seconds = 60\n[api]\nenabled = false\n'
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith("AUTODFT_")}
-    env.update(PYTHONPATH=str(REPO), AUTODFT_DATA_PATH=str(data))
+    env.update(PYTHONPATH=str(REPO))
     proc = subprocess.Popen(
         [sys.executable, "-c", _CONTROLLER, str(config)], cwd=tmp_path, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

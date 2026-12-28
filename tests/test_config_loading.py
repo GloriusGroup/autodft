@@ -87,20 +87,32 @@ def test_shipped_reaction_config_keeps_its_values():
     assert settings.orca.nbo_exe.endswith("nbo7.i8.exe")
 
 
-def test_env_overrides_still_apply(tmp_path, monkeypatch):
-    monkeypatch.setenv("AUTODFT_API_PORT", "9001")
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path / "env"))
-    monkeypatch.setenv("AUTODFT_NBO_EXE", "/opt/nbo")
-    monkeypatch.setenv("AUTODFT_SESSION_SECRET", "12345")
-    settings = load_settings(ROOT / "config" / "reaction.toml")
+def test_an_override_toml_replaces_the_env_overrides(tmp_path):
+    site = _config(tmp_path, f'[storage]\ndata_path = "{tmp_path / "env"}"\n[api]\nport = 9001\n')
+    settings = load_settings(site)
     assert settings.api.port == 9001
-    assert settings.data_path == (tmp_path / "env").resolve()
-    assert (settings.orca.nbo_exe, settings.security.session_secret) == ("/opt/nbo", "12345")
+    assert settings.database_url == f"sqlite:///{(tmp_path / 'env').resolve() / 'autodft.db'}"
 
 
-def test_unregistered_settings_fall_back_with_a_warning(monkeypatch, caplog):
+@pytest.mark.parametrize("name", ["AUTODFT_DATA_PATH", "AUTODFT_DB_URL", "AUTODFT_API_PORT"])
+def test_a_removed_env_override_is_refused(monkeypatch, name):
+    monkeypatch.setenv(name, "9001")
+    with pytest.raises(ValueError, match=rf"{name}.*--config"):
+        load_settings(ROOT / "config" / "reaction.toml")
+
+
+def test_the_api_key_variable_is_not_a_setting(monkeypatch):
+    monkeypatch.setenv("AUTODFT_API_KEY", "adft_x")
+    load_settings(ROOT / "config" / "reaction.toml")
+
+
+@pytest.mark.parametrize("text", ['[database]\nurl = "sqlite:////elsewhere/autodft.db"\n', "[database]\n"])
+def test_a_database_table_is_refused_with_what_to_do(tmp_path, text):
+    with pytest.raises(ValueError, match=r"\[database\] was removed.*<data_path>/autodft\.db.*storage\.data_path"):
+        load_settings(_config(tmp_path, text))
+
+
+def test_unregistered_settings_raise(monkeypatch):
     monkeypatch.setattr(autodft.config, "_active_settings", None)
-    with caplog.at_level("WARNING", logger="autodft.config"):
-        settings = autodft.config.get_active_settings()
-    assert "No active settings registered" in caplog.text
-    assert autodft.config.get_active_settings() is settings
+    with pytest.raises(RuntimeError, match="set_active_settings"):
+        autodft.config.get_active_settings()

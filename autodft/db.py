@@ -24,8 +24,8 @@ def get_engine(settings: Settings | None = None):
     global _engine
     if _engine is None:
         if settings is None:
-            from autodft.config import load_settings
-            settings = load_settings()
+            from autodft.config import get_active_settings
+            settings = get_active_settings()
 
         url = settings.database_url
 
@@ -60,8 +60,8 @@ def get_engine(settings: Settings | None = None):
 def init_db(settings: Settings | None = None) -> None:
     """Create all tables and the data-path directory tree if missing."""
     if settings is None:
-        from autodft.config import load_settings
-        settings = load_settings()
+        from autodft.config import get_active_settings
+        settings = get_active_settings()
 
     # Ensure data_path / comp_data / export_data exist.
     settings.ensure_directories()

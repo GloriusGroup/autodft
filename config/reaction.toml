@@ -11,15 +11,13 @@
 # Keys not set here take config/default.toml, which lists every key with its
 # default; README.md "Configure" has the reference table.
 #
-# Any setting can also be overridden via environment variables, e.g.
-#   AUTODFT_DATA_PATH=/mnt/share/dft_calculations/autodft_data
-#   AUTODFT_PARTITION=CPU
-#   AUTODFT_API_PORT=8085
+# To change a few settings (another data_path, port or partition), copy this
+# file and edit the copy; there are no environment overrides.
 # ==========================================================================
 
 [storage]
 # Single root that holds everything. The loader derives:
-#   <data_path>/autodft.db      (unless [database].url is set explicitly)
+#   <data_path>/autodft.db      (always; controller.lock guards this directory)
 #   <data_path>/comp_data/      (per-molecule SLURM working directories)
 #   <data_path>/export_data/    (CSV / JSON / file exports)
 # This path MUST be on a shared filesystem that controller and compute

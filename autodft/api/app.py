@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
@@ -38,35 +37,18 @@ def _refusal(exc: Refused) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.body())
 
 
-def create_app(settings: Optional[Settings] = None) -> FastAPI:
-    """Build and return a configured FastAPI application.
+def create_app(settings: Settings) -> FastAPI:
+    """The dashboard app over *settings*, which it registers and binds the database engine to."""
+    set_active_settings(settings)
+    # Routes and the auth middleware open sessions with a bare get_session(), through the engine singleton.
+    from autodft.db import get_engine
 
-    Args:
-        settings: The Settings used by the running controller. When
-                  provided, route handlers reach it through
-                  ``autodft.config.get_active_settings()`` so that
-                  ``[storage].data_path`` and friends are honoured even
-                  when env vars / a CLI ``--config`` aren't in scope.
-    """
-    if settings is not None:
-        set_active_settings(settings)
+    get_engine(settings)
 
-        # Bind the database engine to these settings too. Routes and the
-        # auth middleware open sessions with a bare get_session(), which
-        # resolves through the module-level engine singleton -- and if
-        # nothing has created it yet, that falls back to the *default*
-        # data_path. In the controller init_db() runs first and hides
-        # this, so it only shows up when the app is built on its own:
-        # every request then reads a different database than the one
-        # configured, and every API key is rejected as unknown.
-        from autodft.db import get_engine
-
-        get_engine(settings)
-
-        # Bind the signing key now rather than on the first login, so a
-        # data path that cannot be written announces itself at startup
-        # instead of silently logging everyone out on the next restart.
-        settings.session_secret()
+    # Bind the signing key now rather than on the first login, so a
+    # data path that cannot be written announces itself at startup
+    # instead of silently logging everyone out on the next restart.
+    settings.session_secret()
 
     app = FastAPI(
         title="AutoDFT Dashboard",
@@ -87,8 +69,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIX):
             return await call_next(request)
 
-        # Resolve settings lazily so test setups that call create_app()
-        # without a settings argument still work.
         from autodft.api.identity import ADMIN_ONLY, has_key, resolve_identity
         from autodft.db import get_session
 

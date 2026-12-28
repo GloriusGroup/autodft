@@ -104,7 +104,7 @@ pip install -e .             # uses pyproject.toml
 
 ## Configure
 
-The loader merges three layers, highest-priority last:
+The loader merges two layers, highest-priority last:
 
 1. `config/default.toml` — framework defaults (shipped, don't edit)
 2. the file you pass via `--config`. Every command that writes or serves the
@@ -116,7 +116,13 @@ The loader merges three layers, highest-priority last:
    naming the host, before opening the database when
    `<data_path>/controller.lock` names another host (SQLite on NFS: one host
    only); without a lock file it proceeds. `run` refuses through the lock itself
-3. environment variables (`AUTODFT_*`)
+
+There are no environment overrides: a set `AUTODFT_DATA_PATH` (or any other
+of the removed `AUTODFT_*` settings variables) stops every command with an
+error naming it. To change a few values, copy `config/reaction.toml`, edit
+the copy and pass it with `--config`. The database is always
+`<data_path>/autodft.db`, the directory `controller.lock` guards; a
+`[database]` table is refused.
 
 Loading is strict: a `--config` path that does not exist, a key or section
 the loader does not know (e.g. `stall_minute`, `[pipeline.optimisation]`) and a
@@ -130,8 +136,7 @@ with their defaults, and `config/reaction.toml` is the production config
 
 | Key | Default | What it sets |
 | --- | --- | --- |
-| `[database] url` | unset | SQLAlchemy URL; unset means `sqlite:///<data_path>/autodft.db` |
-| `[storage] data_path` | `/data/autodft` | root of the database, `comp_data/` and `export_data/`; must be on a filesystem the compute nodes share |
+| `[storage] data_path` | `/data/autodft` | root of the database (`autodft.db`), `comp_data/` and `export_data/`; must be on a filesystem the compute nodes share |
 | `[storage] comp_data_path`, `export_data_path` | unset | override `<data_path>/comp_data`, `<data_path>/export_data` |
 | `[pipeline] max_simultaneous_entrypoints` | 40 | entrypoints expanded into molecules at once |
 | `[pipeline] queue_slots_per_priority` | 10 | waiting SLURM jobs allowed per unit of priority (see Backpressure) |
@@ -179,23 +184,6 @@ stages, see [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md)):
 
 `[advanced.*]` cores × MB: `confsearch` 32 × 500, `optimization` 12 × 2000,
 `singlepoint` 8 × 1500.
-
-Override individual values without editing the file:
-
-| Variable                | What it sets                              |
-| ----------------------- | ----------------------------------------- |
-| `AUTODFT_DATA_PATH`     | `storage.data_path`                       |
-| `AUTODFT_COMP_DATA`     | `storage.comp_data_path`                  |
-| `AUTODFT_EXPORT_DATA`   | `storage.export_data_path`                |
-| `AUTODFT_DB_URL`        | `database.url` (skip data_path derivation) |
-| `AUTODFT_PARTITION`     | `slurm.partition`                         |
-| `AUTODFT_API_PORT`      | `api.port`                                |
-| `AUTODFT_LOOP_INTERVAL` | `pipeline.loop_interval_seconds`          |
-| `AUTODFT_ORCA_VERSION`  | `orca.default_version`                    |
-| `AUTODFT_ORCA_EXTRA`    | `orca.extra_args`                         |
-| `AUTODFT_NBO_EXE`       | `orca.nbo_exe`                            |
-| `AUTODFT_TMP_DIR`       | `orca.tmp_dir`                            |
-| `AUTODFT_SESSION_SECRET` | `security.session_secret`                |
 
 ### ORCA versions
 
@@ -987,12 +975,15 @@ For embedded use, call the verbs of `autodft.service` that the REST routes
 and the CLI call, on the controller host only — see
 `examples/01_submit_via_python.py`, which opens the database through
 `examples/_database.py`: like the CLI, it exits when `controller.lock`
-names another host.
+names another host. Register the settings first: every verb reads them, and
+with none registered it raises instead of guessing a database.
 
 ```python
 from autodft import service
 from autodft.api.identity import Identity, local_admin
+from autodft.config import load_settings, set_active_settings
 
+set_active_settings(load_settings("config/reaction.toml"))
 alice = Identity(username="alice", is_admin=False, user_id=2)
 service.submit(alice, service.Submission(smiles_list=["CCO", "CCN"], project="alcohols"), dry_run=True)
 service.submit(alice, service.Submission(project="alice/alcohols", extend=True, request_t1=True))

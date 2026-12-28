@@ -37,9 +37,10 @@ def run(
 ) -> None:
     """Start the pipeline worker loop. Refused while <data_path>/controller.lock names a live controller."""
     from autodft import controller_lock
-    from autodft.config import load_settings
+    from autodft.config import load_settings, set_active_settings
 
     settings = load_settings(config)
+    set_active_settings(settings)
     try:
         lock = controller_lock.acquire(settings)
     except controller_lock.LockHeld as exc:

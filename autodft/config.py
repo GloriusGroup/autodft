@@ -3,13 +3,11 @@
 The storage layout is anchored on a single ``data_path``::
 
     <data_path>/
-        autodft.db          # SQLite database (unless ``database.url`` is set)
+        autodft.db          # SQLite database, always here: controller.lock guards this directory
         comp_data/          # per-molecule SLURM working directories
         export_data/        # CSV / JSON / file exports
 
-``database.url`` and the individual sub-paths (``comp_data_path``,
-``export_data_path``) can still be overridden explicitly in the TOML or
-via environment variables.
+``comp_data_path`` and ``export_data_path`` can be overridden in the TOML.
 """
 
 from __future__ import annotations
@@ -37,12 +35,6 @@ REPO_CONFIG = Path(__file__).resolve().parent.parent / "config" / "reaction.toml
 # ---------------------------------------------------------------------------
 # Nested config dataclasses
 # ---------------------------------------------------------------------------
-
-@dataclass
-class DatabaseConfig:
-    # If left as None, the URL is derived from ``storage.data_path``.
-    url: Optional[str] = None
-
 
 @dataclass
 class StorageConfig:
@@ -219,7 +211,6 @@ class AdvancedConfig:
 
 @dataclass
 class Settings:
-    database: DatabaseConfig = field(default_factory=DatabaseConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
     slurm: SlurmConfig = field(default_factory=SlurmConfig)
@@ -251,8 +242,6 @@ class Settings:
 
     @property
     def database_url(self) -> str:
-        if self.database.url:
-            return self.database.url
         return f"sqlite:///{self.data_path / 'autodft.db'}"
 
     def ensure_directories(self) -> None:
@@ -370,6 +359,8 @@ _REPLACED_KEYS = {
     "orca.path": ('orca.path was replaced by [orca.versions], one ORCA binary per version: move the path '
                   'there under its version, e.g. "6.1" = "/path/to/orca-6.1.1/orca", and set '
                   'orca.default_version'),
+    "database": ('[database] was removed: the database is always <data_path>/autodft.db, where '
+                 'controller.lock guards it; delete the table and set storage.data_path to its directory'),
 }
 
 
@@ -397,58 +388,20 @@ def _dict_to_dataclass(cls: type, data: dict[str, Any], prefix: str = "",
     return cls(**kwargs)
 
 
-# Settings whose environment override is genuinely an integer. Everything
-# else is left as the string it arrived as.
-_INT_SETTINGS = {"port", "loop_interval_seconds"}
-
-
-def _apply_env_overrides(data: dict[str, Any]) -> None:
-    """Override config values from the AUTODFT_* environment variables in ``env_map``."""
-    import os
-
-    env_map = [
-        ("AUTODFT_DB_URL",         ["database", "url"]),
-        ("AUTODFT_DATA_PATH",      ["storage", "data_path"]),
-        ("AUTODFT_COMP_DATA",      ["storage", "comp_data_path"]),
-        ("AUTODFT_EXPORT_DATA",    ["storage", "export_data_path"]),
-        ("AUTODFT_PARTITION",      ["slurm", "partition"]),
-        ("AUTODFT_API_PORT",       ["api", "port"]),
-        ("AUTODFT_LOOP_INTERVAL",  ["pipeline", "loop_interval_seconds"]),
-        ("AUTODFT_ORCA_VERSION",   ["orca", "default_version"]),
-        ("AUTODFT_ORCA_EXTRA",     ["orca", "extra_args"]),
-        ("AUTODFT_NBO_EXE",        ["orca", "nbo_exe"]),
-        ("AUTODFT_TMP_DIR",        ["orca", "tmp_dir"]),
-        ("AUTODFT_SESSION_SECRET", ["security", "session_secret"]),
-    ]
-
-    for env_key, path in env_map:
-        value = os.environ.get(env_key)
-        if value is None:
-            continue
-        target = data
-        for part in path[:-1]:
-            target = target.setdefault(part, {})
-        # Only coerce the keys that are genuinely numeric. Coercing every
-        # override meant a numeric-looking secret arrived as an int:
-        # issue_token() then raised AttributeError on .encode() and every
-        # single request 500'd, with nothing pointing at the cause.
-        if path[-1] in _INT_SETTINGS:
-            try:
-                value = int(value)  # type: ignore[assignment]
-            except (ValueError, TypeError):
-                logger.warning(
-                    "Ignoring non-numeric value %r for %s", value, ".".join(path),
-                )
-                continue
-        target[path[-1]] = value
+# Environment overrides a release removed: refused, so a script setting one cannot reach another database.
+_REMOVED_ENV = ("AUTODFT_DB_URL", "AUTODFT_DATA_PATH", "AUTODFT_COMP_DATA", "AUTODFT_EXPORT_DATA",
+                "AUTODFT_PARTITION", "AUTODFT_API_PORT", "AUTODFT_LOOP_INTERVAL", "AUTODFT_ORCA_VERSION",
+                "AUTODFT_ORCA_EXTRA", "AUTODFT_NBO_EXE", "AUTODFT_TMP_DIR", "AUTODFT_SESSION_SECRET")
 
 
 def load_settings(config_path: str | Path | None = None) -> Settings:
-    """Load settings from *config_path* over default.toml; a missing file, unknown key or bad type raises.
+    """Load settings from *config_path* over default.toml; a missing file, unknown key or bad type raises."""
+    import os
 
-    Priority (highest wins): env vars > user config > default.toml
-    """
-    # Start with defaults
+    found = [name for name in _REMOVED_ENV if name in os.environ]
+    if found:
+        raise ValueError(f"config: environment overrides were removed ({', '.join(found)}); unset them "
+                         "and put the settings in a TOML passed with --config (README, Configure)")
     with open(_DEFAULT_CONFIG, "rb") as f:
         data = tomllib.load(f)
 
@@ -459,9 +412,6 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
             raise FileNotFoundError(f"config file not found: {user_path}")
         with open(user_path, "rb") as f:
             _merge(data, tomllib.load(f))
-
-    # Environment variable overrides (highest priority)
-    _apply_env_overrides(data)
 
     from autodft.qm.orca import versions
     from autodft.qm.orca.advanced import check_defaults
@@ -487,10 +437,7 @@ def set_active_settings(settings: Optional[Settings]) -> None:
 
 
 def get_active_settings() -> Settings:
-    """The registered settings; with none registered, default.toml with a warning."""
-    global _active_settings
+    """The settings registered with :func:`set_active_settings`; raises when none are."""
     if _active_settings is None:
-        _active_settings = load_settings()
-        logger.warning("No active settings registered; using default.toml (data_path %s)",
-                       _active_settings.data_path)
+        raise RuntimeError("no settings registered: call autodft.config.set_active_settings(load_settings(path)) first")
     return _active_settings

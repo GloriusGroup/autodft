@@ -160,3 +160,12 @@ def test_run_requires_config(settings, worker):
     assert result.exit_code != 0
     assert "Missing option '--config'" in result.output
     assert not controller_lock.lock_path(settings).exists()
+
+
+def test_the_lock_guards_the_database_directory(tmp_path):
+    from autodft.config import load_settings
+
+    site = tmp_path / "site.toml"
+    site.write_text(f'[storage]\ndata_path = "{tmp_path / "data"}"\n')
+    settings = load_settings(site)
+    assert settings.database_url == f"sqlite:///{controller_lock.lock_path(settings).parent / 'autodft.db'}"
