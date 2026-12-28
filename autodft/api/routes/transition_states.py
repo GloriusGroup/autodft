@@ -74,7 +74,7 @@ def _not_found(reaction_id: int, name: str) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": f"No reaction {reaction_id} in {name}."})
 
 
-def hill(formula: Counter) -> str:
+def _hill(formula: Counter) -> str:
     """Hill-order formula text: C, H, then the rest alphabetically."""
     first = ["C", "H"] if formula.get("C") else []
     order = first + sorted(k for k in formula if k not in first)
@@ -84,7 +84,7 @@ def hill(formula: Counter) -> str:
 def _species(entry: dict) -> dict:
     return {"state_id": entry["state_id"], "molecule_id": entry["molecule_id"], "smiles": entry["smiles"],
             "description": entry["description"], "charge": entry["charge"], "multiplicity": entry["multiplicity"],
-            "formula": hill(entry["formula"])}
+            "formula": _hill(entry["formula"])}
 
 
 def _family(entry: dict) -> str:
@@ -141,17 +141,13 @@ def api_ts_candidates(name: ProjectName, reactants: str = Query(...)):
             reason = skipped.get(state_id, f"not a species of project {name}")
             return JSONResponse(status_code=400, content={"detail": f"reactant state {state_id}: {reason}"})
     picked = [entries[i] for i in ids]
-    versions = sorted({e["orca_version"] for e in picked})
-    if len(versions) > 1:
-        return JSONResponse(status_code=400, content={
-            "detail": f"the species run on different ORCA versions ({' and '.join(versions)}); a reaction runs on one"})
-    if len({e["family_key"] for e in picked}) > 1:
-        return JSONResponse(status_code=400, content={
-            "detail": "the species do not share one method family (headers and Advanced settings)"})
+    try:
+        engine.shared_gates(picked)
+    except engine.ReactionRefused as exc:
+        return _refused(exc)
     formula = sum((e["formula"] for e in picked), Counter())
     if species.has_metal(formula):
-        return JSONResponse(status_code=400, content={
-            "detail": "reactions with a metal are not supported: bonds to metals are not perceived"})
+        return JSONResponse(status_code=400, content={"detail": engine.NO_METALS})
     react_ms = [e["multiplicity"] for e in picked]
     singles, pairs = [], []
     for candidate in species.candidates(found, picked):
@@ -162,7 +158,8 @@ def api_ts_candidates(name: ProjectName, reactants: str = Query(...)):
                                                                   or species.open_shell_singlet_warning(prod_ms, 1))}
         (singles if len(candidate.products) == 1 else pairs).append(item)
     return {"reactants": [_species(e) for e in picked], "family": _family(picked[0]),
-            "orca_version": versions[0], "formula": hill(formula), "charge": sum(e["charge"] for e in picked),
+            "orca_version": picked[0]["orca_version"], "formula": _hill(formula),
+            "charge": sum(e["charge"] for e in picked),
             "spin_set": sorted(int(2 * s) + 1 for s in species.spin_set(react_ms)),
             "singles": singles, "pairs": pairs}
 
@@ -199,7 +196,7 @@ def api_ts_preview(name: ProjectName, body: ReactionBody):
     if not gxtb:
         warnings.append(WARN_NO_GXTB)
     return {
-        "kind": ends.kind, "formula": hill(c.formula), "charge": c.charge, "multiplicity": c.multiplicity,
+        "kind": ends.kind, "formula": _hill(c.formula), "charge": c.charge, "multiplicity": c.multiplicity,
         "allowed": c.allowed, "orca_version": c.orca_version, "neb_level": "gxtb" if gxtb else "gfn2",
         "reactants": [_species(e) for e in c.reactants], "products": [_species(e) for e in c.products],
         "symbols": symbols, "mapping": [int(m) for m in found.mapping],
@@ -435,7 +432,7 @@ def _job_file(name: str, reaction_id: int, kind: str, task_id: Optional[int]):
         task = _file_task(session, reaction, kind, task_id)
         job = ts_results.export_job(session, task) if task is not None else None
     if task is None:
-        return JSONResponse(status_code=404, content={"detail": f"The reaction has no task with a {kind} file."})
+        return JSONResponse(status_code=404, content={"detail": f"The reaction has no task with an {kind} file."})
     job_dir = Path(job.job_path) if job is not None and job.job_path else None
     path = job_dir / _FILES[kind] if job_dir is not None else None
     if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():

@@ -249,6 +249,20 @@ class Checked(NamedTuple):
     multiplicity: int
 
 
+NO_METALS = "reactions with a metal are not supported: bonds to metals are not perceived"
+ONE_FAMILY = "the species do not share one method family (headers and Advanced settings)"
+
+
+def shared_gates(picked: list) -> None:
+    """The ORCA-version and method-family gates, shared by create and the product picker."""
+    used = sorted({e["orca_version"] for e in picked})
+    if len(used) > 1:
+        raise ReactionRefused(f"the species run on different ORCA versions ({' and '.join(used)}); "
+                              "a reaction runs on one")
+    if len({e["family_key"] for e in picked}) > 1:
+        raise ReactionRefused(ONE_FAMILY)
+
+
 def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[int],
                    product_state_ids: Sequence[int], multiplicity: Optional[int] = None,
                    report: Optional[tuple] = None) -> Checked:
@@ -269,14 +283,11 @@ def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[
     products = _picked(entries, skipped, session, project, product_state_ids, "product")
     picked = reactants + products
     molecules = [session.get(Molecule, e["molecule_id"]) for e in picked]
+    if any(m is None for m in molecules):  # wiped since the species report was read
+        raise ReactionRefused("a picked species no longer exists", 409)
     if any(m.archived for m in molecules):
         raise ReactionRefused(f"project {project} is archived", 409)
-    used = sorted({e["orca_version"] for e in picked})
-    if len(used) > 1:
-        raise ReactionRefused(f"the species run on different ORCA versions ({' and '.join(used)}); "
-                              "a reaction runs on one")
-    if len({e["family_key"] for e in picked}) > 1:
-        raise ReactionRefused("the species do not share one method family (headers and Advanced settings)")
+    shared_gates(picked)
     formula = sum((e["formula"] for e in reactants), Counter())
     if formula != sum((e["formula"] for e in products), Counter()):
         raise ReactionRefused("reactants and products do not contain the same atoms")
@@ -284,7 +295,7 @@ def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[
     if charge != sum(e["charge"] for e in products):
         raise ReactionRefused("reactants and products do not have the same total charge")
     if species.has_metal(formula):
-        raise ReactionRefused("reactions with a metal are not supported: bonds to metals are not perceived")
+        raise ReactionRefused(NO_METALS)
     react_ms, prod_ms = [e["multiplicity"] for e in reactants], [e["multiplicity"] for e in products]
     allowed = species.allowed_multiplicities(react_ms, prod_ms)
     if not allowed:
@@ -293,7 +304,7 @@ def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[
         multiplicity = allowed[0]
     elif multiplicity not in allowed:
         raise ReactionRefused(f"multiplicity {multiplicity} is not one of the allowed {allowed}")
-    return Checked(reactants, products, molecules, used[0], formula, charge, react_ms, prod_ms, allowed,
+    return Checked(reactants, products, molecules, picked[0]["orca_version"], formula, charge, react_ms, prod_ms, allowed,
                    multiplicity)
 
 

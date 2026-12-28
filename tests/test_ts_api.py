@@ -8,6 +8,7 @@ import pytest
 from sqlmodel import select
 
 from autodft import accounts
+from autodft.api import admin_ops
 from autodft.api.routes import admin as admin_routes
 from autodft.config import Settings
 from autodft.db import get_session
@@ -21,6 +22,7 @@ from autodft.models import (
 from autodft.models.enums import ProjectJobKind
 from autodft.models.project_job import ProjectJob
 from autodft.models.ts_reaction import TsReaction
+from autodft.ts import species
 from tests.conftest import api_client
 from tests.test_ts_engine import _finish, _xyz
 
@@ -233,6 +235,17 @@ def test_create_refuses_a_foreign_state_and_a_priority(env):
     response = client.post(URL, json={"reactants": [foreign.id], "products": [ids["hnc"]]}, headers=keys["nho"])
     assert response.status_code == 400 and "not a species of project" in response.json()["detail"]
     assert _create(client, keys, ids, priority=50).status_code == 422  # D19
+
+
+def test_a_species_wiped_after_the_report_is_refused_409(env):
+    _, _, _, ids = env
+    with get_session() as session:
+        report = species.species_report(session, PROJECT)
+        admin_ops._delete_molecule_rows(session, [session.get(MoleculeState, ids["hnc"]).molecule_id])
+        session.commit()
+        with pytest.raises(ts.ReactionRefused, match="no longer exists") as info:
+            ts.create_reaction(session, Settings(), PROJECT, [ids["hcn"]], [ids["hnc"]], report=report)
+    assert info.value.status == 409
 
 
 def test_a_list_is_created_all_or_nothing(env):
