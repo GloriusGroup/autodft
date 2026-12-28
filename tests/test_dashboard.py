@@ -376,8 +376,7 @@ def test_advanced_settings_reads_every_control_with_numbers_as_ints():
     script = ("var document = {querySelectorAll: function () { return %s; }};\n" % json.dumps(controls)
               + _functions("advancedSettings")
               + "\nprocess.stdout.write(JSON.stringify(advancedSettings()));\n")
-    out = _node_out(script)
-    assert json.loads(out) == {
+    assert _node(script) == {
         "confsearch": {"nprocs": 32},
         "optimization": {"grid": "DEFGRID3", "solvent": "MeCN"},
         "singlepoint": {"maxcore": 1500},
@@ -419,8 +418,7 @@ def test_submit_header_selects_skip_legacy_headers():
               + _functions("normalizeHeaderText", "populateHeaderSelect")
               + f"\npopulateHeaderSelect(sel, 'optimization', [], {json.dumps(custom)});\n"
               + "process.stdout.write(JSON.stringify(sel.options.map(function (o) { return o.value; })));\n")
-    out = _node_out(script)
-    assert json.loads(out) == ["id:7"]
+    assert _node(script) == ["id:7"]
 
 
 def test_the_headers_page_badges_legacy_headers():
@@ -463,8 +461,7 @@ def test_extend_shows_the_molecules_orca_version_not_the_default(versions, value
               + "var shown = sel.value, added = extendVersionOption && extendVersionOption.textContent;\n"
               + "dropExtendVersionOption();\n"
               + "process.stdout.write(JSON.stringify([shown, added || null, sel.options.length]));\n")
-    out = _node_out(script)
-    assert json.loads(out) == [value, label, 2]
+    assert _node(script) == [value, label, 2]
 
 
 @needs_node

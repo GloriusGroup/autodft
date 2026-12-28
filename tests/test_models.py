@@ -23,14 +23,16 @@ def test_rows_get_their_defaults(session: Session, sample_task: ComputationTask)
     mol = Molecule(smiles="C")
     job = ComputationJob(task_id=sample_task.id)
     entry = CalculationEntrypoint(smiles="CCO", request_metadata="{}", priority=5)
-    session.add_all([mol, job, entry])
+    task = ComputationTask(task_type=TaskType.singlepoint, state_id=sample_task.state_id,
+                           header_id=sample_task.header_id)
+    session.add_all([mol, job, entry, task])
     session.commit()
-    for row in (mol, job, entry, sample_task):
+    for row in (mol, job, entry, task):
         session.refresh(row)
 
     assert mol.project_name == "default"
     assert isinstance(mol.created_at, datetime)
-    assert sample_task.status == TaskStatus.created
+    assert task.status == TaskStatus.created
     assert (job.attempt, job.success, job.fail_reason) == (1, None, None)
     assert entry.time_started is None
 
