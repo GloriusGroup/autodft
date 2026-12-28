@@ -20,11 +20,12 @@ from autodft.extraction import results
 from autodft.models import ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeState, TaskType
 from autodft.models.molecule import species
 from autodft.models.state import state_metadata
+from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
-from autodft.qm.orca.retry import build_strategies
+from autodft.qm.orca.retry import NebLadder, OptTsLadder, TightenTsOpt, build_strategies
 
 # Documented ORCA defaults; the others say "ORCA default" without a value.
 _ORCA_DEFAULTS = {"grid": "DEFGRID2", "geom_convergence": "Normal"}
@@ -214,7 +215,10 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
         stage = getattr(settings.pipeline, name)
         stages[name] = {"time_limit": stage.time_limit, "default_nprocs": stage.default_nprocs,
                         "default_mem_per_core": stage.default_mem_per_core}
-    retry = {type(strategy).__name__: strategy.describe() for strategy in build_strategies(settings)}
+    # The TS ladders are listed only where they can run, so other projects' pages stay as they were.
+    has_ts = session.exec(select(TsReaction.id).where(TsReaction.project_name == project)).first() is not None
+    retry = {type(strategy).__name__: strategy.describe() for strategy in build_strategies(settings)
+             if has_ts or not isinstance(strategy, (NebLadder, OptTsLadder, TightenTsOpt))}
     return {
         "max_attempts": settings.pipeline.max_attempts,
         "retry": retry,
