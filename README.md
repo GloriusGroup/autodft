@@ -335,6 +335,8 @@ and, if `api.enabled = true`, boots the FastAPI dashboard at
 `http://<host>:<port>/`. Press Ctrl-C to stop. The standard way to leave
 it running on this cluster is inside a `screen` session. The log also
 goes to `<data_path>/logs/controller.log` (rotated at 10 MB, five kept).
+Each tick logs one INFO line with its duration and each step's
+(`Tick 0.84 s: 1 0.02, 2 0.31, …`, steps numbered as in `engine/pipeline.py`).
 Production always starts it as
 `.venv/bin/python -m autodft run --config config/reaction.toml` from the repo root.
 

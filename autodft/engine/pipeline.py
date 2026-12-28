@@ -59,6 +59,8 @@ class PipelineWorker:
         # Set by the first SIGINT/SIGTERM under run_forever.
         self.stop = threading.Event()
         self._signals_armed = False
+        # Seconds per step label of the current tick, logged once at its end.
+        self._timings: dict[str, float] = {}
 
     def run_forever(self) -> None:
         """Tick, then wait the configured interval, until a SIGINT/SIGTERM or ``KeyboardInterrupt``."""
@@ -115,6 +117,7 @@ class PipelineWorker:
         if self.stop.is_set():
             return False
         logger.debug("Step: %s", label)
+        start = time.perf_counter()
         try:
             result = fn()
             session.commit()
@@ -123,6 +126,9 @@ class PipelineWorker:
             logger.exception("Pipeline step %r failed; rolling it back and continuing", label)
             session.rollback()
             return False
+        finally:
+            step = label.split(":")[0]
+            self._timings[step] = self._timings.get(step, 0.0) + time.perf_counter() - start
 
     def tick(self) -> None:
         """Execute one complete pipeline cycle.
@@ -132,6 +138,8 @@ class PipelineWorker:
         steps still run.
         """
         logger.debug("--- Pipeline tick start ---")
+        self._timings = {}
+        start = time.perf_counter()
 
         with get_session() as session:
             self._run_step(session, "1: update running job statuses",
@@ -206,6 +214,8 @@ class PipelineWorker:
                            lambda: submit_pending_jobs(session, self.scheduler, self.settings, blocked))
 
         logger.debug("--- Pipeline tick complete ---")
+        logger.info("Tick %.2f s: %s", time.perf_counter() - start,
+                    ", ".join(f"{step} {seconds:.2f}" for step, seconds in self._timings.items()))
 
     @staticmethod
     def _unsubmitted_job_count(session, blocked_owners: Collection[str] = ()) -> int:
