@@ -209,6 +209,17 @@ def _cancel_scheduled_jobs(slurm_ids: list[str], scheduler) -> tuple[int, Option
     return 0, f"{problem}; SLURM may still run job(s) {', '.join(slurm_ids)}: scancel them by hand."
 
 
+def admin_scheduler(settings: Settings):
+    """A scheduler to cancel the wiped jobs with; None without SLURM, so a wipe still works."""
+    try:
+        from autodft.engine.scheduler import SlurmScheduler
+
+        return SlurmScheduler(partition=settings.slurm.partition, nice=settings.slurm.nice)
+    except Exception:  # noqa: BLE001
+        logger.exception("No scheduler available; not cancelling jobs")
+        return None
+
+
 def _refuse_mid_sbatch(session: Session, task_ids: Optional[list[int]] = None) -> None:
     """Raise WipeRefused if SLURM may have a job of *task_ids* (None: any) with no id to scancel.
 
@@ -1287,23 +1298,23 @@ def in_flight_jobs(session: Session, task_ids: list[int]) -> list[ComputationJob
     ]
 
 
-def rerun_blocker(session: Session, task: ComputationTask) -> Optional[str]:
-    """Why *task* may not re-run: its project is archived or has an archive/export job running,
+def rerun_blocker(session: Session, task: ComputationTask) -> Optional[Refused]:
+    """The refusal of a re-run of *task*: its project is archived or has an archive/export job running,
     or it is a ts_* task of a reaction that is not live."""
     state = session.get(MoleculeState, task.state_id)
     molecule = session.get(Molecule, state.molecule_id) if state is not None else None
     if molecule is None:
         return None
     if molecule.archived:
-        return "project archived; nothing can re-run"
+        return WipeRefused("project archived; nothing can re-run")
     try:
         project_jobs.assert_no_active_job(session, molecule.project_name)
     except project_jobs.JobInProgress as exc:
-        return str(exc)
+        return exc
     if task.task_type.value.startswith("ts_"):
         reaction = session.exec(select(TsReaction).where(TsReaction.host_molecule_id == molecule.id)).first()
         if reaction is None or reaction.status not in LIVE:
-            return "its transition-state reaction is not running; use the reaction's retry"
+            return WipeRefused("its transition-state reaction is not running; use the reaction's retry")
     return None
 
 
@@ -1399,26 +1410,46 @@ def _reopen_s0_seeds(session: Session, molecule_id: int, removed: set[int]) -> N
             session.add(state)
 
 
+# fail_reason of an unjudged job a requeue closes; left open it blocks the new run's retries.
+RESET_FAIL_REASON = "superseded by a reset"
+
+
+def requeue_task(session: Session, task: ComputationTask, now: datetime) -> None:
+    """Return a failed *task* to ``created`` with a fresh attempt budget from its jobs so far.
+
+    Callers skip a task with a job in SLURM or awaiting judging, so an unjudged job here was never sent.
+    """
+    jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
+    for job in jobs:
+        if job.success is None:
+            job.success, job.fail_reason, job.time_end = False, RESET_FAIL_REASON, now
+            session.add(job)
+    if jobs:
+        task.retry_base = max(job.attempt for job in jobs)
+    task.status, task.updated_at = TaskStatus.created, now
+    session.add(task)
+
+
 def _under(path: Path, root: Path) -> bool:
     """Whether *path* lies strictly inside *root*."""
     path, root = path.resolve(), root.resolve()
     return path != root and path.is_relative_to(root)
 
 
-def rerun_task(session: Session, task: ComputationTask, comp_root: Path) -> dict:
+def rerun_task(session: Session, task: ComputationTask, comp_root: Path, dry_run: bool = False) -> dict:
     """Return *task* to ``created`` with a fresh run: its jobs, every task built on
-    its results and their jobs, results, geometries and folders are deleted.
+    its results and their jobs, results, geometries and folders are deleted; *dry_run* only counts them.
 
     Checks and writes run under one write lock (:func:`begin_write`).
 
     Raises:
-        WipeRefused: if SLURM may be running any of these jobs, or :func:`rerun_blocker` objects.
+        WipeRefused: if SLURM may be running any of these jobs; :func:`rerun_blocker`'s refusal.
     """
     begin_write(session)
     session.refresh(task)
     blocker = rerun_blocker(session, task)
     if blocker:
-        raise WipeRefused(blocker)
+        raise blocker
     dependents, geometry_ids = task_dependents(session, task)
     task_ids = [task.id, *(t.id for t in dependents)]
     live = in_flight_jobs(session, task_ids)
@@ -1429,6 +1460,8 @@ def rerun_task(session: Session, task: ComputationTask, comp_root: Path) -> dict
     jobs = session.exec(select(ComputationJob).where(col(ComputationJob.task_id).in_(task_ids))).all()
     folders = [Path(t.task_path) for t in dependents if t.task_path]
     folders += [Path(j.job_path) for j in jobs if j.task_id == task.id and j.job_path]
+    if dry_run:
+        return {"tasks": len(dependents), "jobs": len(jobs), "geometries": len(geometry_ids), "folders": len(folders)}
 
     state = session.get(MoleculeState, task.state_id)
     if state is not None:

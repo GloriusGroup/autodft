@@ -12,7 +12,6 @@ from autodft import accounts, categories, service
 from autodft.analysis import methods, reactivity, spectroscopy, state_analysis
 from autodft.api import project_jobs
 from autodft.api.identity import local_admin
-from autodft.api.routes import submit
 from autodft.cli.main import app as cli_app
 from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, reset_engine
@@ -228,7 +227,7 @@ def test_a_host_never_answers_a_lookup_by_smiles(env):
     with get_session() as session:
         assert categories.present(session, PROJECT, "C") == set()
         assert categories.existing_conflict(session, PROJECT, "C", {categories.NMR}) is None
-        assert submit._state_descriptions(session, PROJECT, "C") == set()
+        assert service._state_descriptions(session, PROJECT, "C") == set()
         molecule = entrypoint_processor._get_or_create_molecule(session, "C", {"project_name": PROJECT}, "{}")
         assert molecule.id != host.id and molecule.kind is None
 

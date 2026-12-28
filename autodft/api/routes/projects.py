@@ -13,13 +13,10 @@ from pydantic import BaseModel, ConfigDict
 from autodft import service
 from autodft.analysis import densities
 from autodft.config import get_active_settings
-from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, may_see_project
+from autodft.api import project_jobs
+from autodft.api.identity import Identity
 from autodft.api.routes.common import ProjectName, current_identity
-from autodft.models.molecule import project_is_archived
-from autodft.db import get_session
-from autodft.models import ProjectJobKind
-from autodft.refusals import Refused, confirmation_mismatch
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +143,7 @@ def api_project_state_analysis_export(
     ``GET /api/jobs/{id}/download``. Works on archived projects too (the
     workbook is rebuilt from the frozen archive CSV).
     """
-    return _start_job(name, identity, ProjectJobKind.export_xlsx, {})
+    return _started(name, service.export(identity, name, "xlsx"))
 
 
 @router.get("/api/projects/{name}/photophysics")
@@ -196,29 +193,8 @@ def api_project_archive(
     The job fails, touching nothing, while an NMR molecule's reference is
     still pending -- the frozen shift would stay null forever.
     """
-    if body.confirm != name:
-        raise confirmation_mismatch(name, body.confirm)
-
-    if admin_ops.is_protected(name):
-        raise Refused(f"Project {name!r} is protected and cannot be archived.", 409)
-
-    if _archived(name):
-        raise Refused(f"Project {name!r} is already archived.", 409)
-    return _start_job(name, identity, ProjectJobKind.archive,
-                      {"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw})
-
-
-# Export format -> the background-job kind that produces it. `xlsx` is the
-# state-analysis workbook; `photophysics` and `reactivity` are workbook + JSON;
-# the rest come off the PipelineExtractor.
-_EXPORT_KINDS = {
-    "csv": ProjectJobKind.export_csv,
-    "json": ProjectJobKind.export_json,
-    "files": ProjectJobKind.export_files,
-    "xlsx": ProjectJobKind.export_xlsx,
-    "photophysics": ProjectJobKind.export_photophysics,
-    "reactivity": ProjectJobKind.export_reactivity,
-}
+    return _started(name, service.export(identity, name, archive=True, confirm=body.confirm,
+                                         all_conformers=body.all_conformers, keep_gbw=body.keep_gbw))
 
 
 @router.post("/api/projects/{name}/export")
@@ -249,32 +225,10 @@ def api_project_export(
     for archived projects like ``csv``. A project with a job already in
     flight is refused (409).
     """
-    kind = _EXPORT_KINDS.get(format)
-    if kind is None:
-        raise Refused(f"Unknown format {format!r}")
-
-    if _archived(name) and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
-        raise Refused(f"Project {name!r} is archived — source files are no longer on disk.", 409)
-    params = {"all_conformers": all_conformers,
-              **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})}
-    return _start_job(name, identity, kind, params)
+    return _started(name, service.export(identity, name, format, all_conformers=all_conformers, keep_gbw=keep_gbw))
 
 
-def _archived(name: str) -> bool:
-    """Whether *name* is archived; 409 while a job runs on it, 404 without molecules."""
-    with get_session() as session:
-        project_jobs.assert_no_active_job(session, name)
-        state = project_is_archived(session, name)
-    if state is None:
-        raise Refused(f"Project {name!r} has no molecules", 404)
-    return state
-
-
-def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict) -> JSONResponse:
-    """Start *kind* on *name* in the background: 202 with the job, 409 while another runs, 404 once gone."""
-    job = project_jobs.start_job(
-        owner_id=identity.user_id, qualified_name=name, kind=kind, params=params, settings=get_active_settings(),
-    )
+def _started(name: str, job: dict) -> JSONResponse:
     return JSONResponse(status_code=202, content={"project": name, "job": job})
 
 
@@ -293,11 +247,7 @@ def api_project_jobs(name: ProjectName, identity: Identity = Depends(current_ide
 @router.get("/api/jobs/{job_id}")
 def api_job_detail(job_id: int, identity: Identity = Depends(current_identity)):
     """One background job, scoped to a caller who may see its project."""
-    with get_session() as session:
-        job = project_jobs.get_job(session, job_id)
-        if job is None or not may_see_project(session, identity, job.qualified_name):
-            raise Refused(f"Job {job_id} not found", 404)
-        return project_jobs.serialize(job)
+    return service.status(identity, operation_id=job_id)
 
 
 @router.get("/api/jobs/{job_id}/download")
@@ -308,15 +258,10 @@ def api_job_download(job_id: int, identity: Identity = Depends(current_identity)
     (csv / json / xlsx). ``files`` exports and archives produce a directory
     tree on the server and answer 400 here.
     """
-    with get_session() as session:
-        job = project_jobs.get_job(session, job_id)
-        if job is None or not may_see_project(session, identity, job.qualified_name):
-            raise Refused(f"Job {job_id} not found", 404)
-        result = project_jobs.serialize(job)["result"] or {}
-        status = job.status.value
-
-    if status != "successful":
-        raise Refused(f"Job {job_id} is {status}, not successful.", 409)
+    job = service.status(identity, operation_id=job_id)
+    result = job["result"] or {}
+    if job["status"] != "successful":
+        raise Refused(f"Job {job_id} is {job['status']}, not successful.", 409)
     if not result.get("downloadable") or not result.get("path"):
         raise Refused("This job did not produce a single downloadable file.")
     path = Path(result["path"])

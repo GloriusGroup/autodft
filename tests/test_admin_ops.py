@@ -647,7 +647,7 @@ class TestConcurrentWipeOverHttp:
         autodft_config.set_active_settings(settings)
 
         with admin_ops.exclusive("wipe of project 'victim'"), pytest.raises(admin_ops.WipeInProgress) as refused:
-            api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True))
+            api_project_wipe("other", WipeRequest(confirm="other", delete_exports=True), admin_identity)
 
         assert refused.value.status == 409
         assert "still running" in refused.value.detail
@@ -729,8 +729,8 @@ class TestReassign:
             nho_id = nho.id
         live = spectroscopy.analyze_spectra("nho/p", use_cache=False)
         monkeypatch.setattr(project_jobs, "_wait_for_quiescence", lambda name: None)
-        archive = project_jobs._execute(ProjectJobKind.archive, "nho/p", {}, settings)
-        xlsx = project_jobs._execute(ProjectJobKind.export_xlsx, "nho/p", {}, settings)
+        archive = project_jobs.execute(ProjectJobKind.archive, "nho/p", {}, settings)
+        xlsx = project_jobs.execute(ProjectJobKind.export_xlsx, "nho/p", {}, settings)
         with get_session() as session:
             for kind, result in ((ProjectJobKind.archive, archive), (ProjectJobKind.export_xlsx, xlsx)):
                 session.add(ProjectJob(qualified_name="nho/p", owner_id=nho_id, kind=kind,
@@ -863,7 +863,7 @@ class TestReassign:
         from autodft.models import ProjectJob, ProjectJobKind
 
         ran: list[str] = []
-        monkeypatch.setattr(project_jobs, "_execute", lambda kind, name, params, settings: ran.append(name) or {})
+        monkeypatch.setattr(project_jobs, "execute", lambda kind, name, params, settings: ran.append(name) or {})
         rewrite = accounts._rewrite_project_name
         starter: list[threading.Thread] = []
         raised: list[BaseException] = []

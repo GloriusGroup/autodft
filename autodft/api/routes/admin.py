@@ -6,16 +6,15 @@ confirmation string (project name, molecule SMILES or "RESET THE DATABASE") echo
 
 from __future__ import annotations
 
-import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import col, func, select
 
-from autodft import accounts
+from autodft import accounts, service
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, require_admin, require_molecule
+from autodft.api.identity import Identity, require_admin
 from autodft.api.routes.common import ProjectName, current_identity
 from autodft.config import get_active_settings
 from autodft.db import get_session
@@ -23,8 +22,6 @@ from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole
 from autodft.models.molecule import species
 from autodft.refusals import Refused, confirmation_mismatch
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -41,19 +38,6 @@ class ResetRequest(BaseModel):
     confirm: str
     delete_files: bool = True
     keep_headers: bool = True
-
-
-def _admin_scheduler(settings):
-    """A scheduler to cancel the wiped jobs with; None without SLURM, so a wipe still works."""
-    try:
-        from autodft.engine.scheduler import SlurmScheduler
-
-        return SlurmScheduler(
-            partition=settings.slurm.partition, nice=settings.slurm.nice,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("No scheduler available; not cancelling jobs")
-        return None
 
 
 @router.get("/api/wipe-status")
@@ -78,17 +62,13 @@ def api_wipe_status(identity: Identity = Depends(current_identity)):
 
 
 @router.get("/api/projects/{name}/wipe-preview")
-def api_project_wipe_preview(name: ProjectName):
+def api_project_wipe_preview(name: ProjectName, identity: Identity = Depends(current_identity)):
     """What a wipe of this project would delete. Read-only."""
-    settings = get_active_settings()
-    with get_session() as session:
-        return admin_ops.preview_project_wipe(
-            session, name, settings.comp_data_path, settings.export_data_path,
-        )
+    return service.cancel(identity, project=name)
 
 
 @router.post("/api/projects/{name}/wipe")
-def api_project_wipe(name: ProjectName, body: WipeRequest):
+def api_project_wipe(name: ProjectName, body: WipeRequest, identity: Identity = Depends(current_identity)):
     """Permanently delete a project: DB rows, raw comp_data and, with ``delete_exports``, the export folder.
 
     Requires ``confirm`` to equal the project name exactly. Irreversible.
@@ -97,57 +77,24 @@ def api_project_wipe(name: ProjectName, body: WipeRequest):
     is resolved through :func:`resolve_project`, so someone else's answers
     404 exactly as it does for a read.
     """
-    if body.confirm != name:
-        raise confirmation_mismatch(name, body.confirm)
-
-    settings = get_active_settings()
-    with admin_ops.exclusive(f"wipe of project {name!r}"), project_jobs.wiping(name):
-        with get_session() as session:
-            return admin_ops.wipe_project(
-                session, name, settings.comp_data_path, settings.export_data_path,
-                delete_exports=body.delete_exports,
-                scheduler=_admin_scheduler(settings),
-            )
+    return service.cancel(identity, project=name, confirm=body.confirm, dry_run=False,
+                          delete_exports=body.delete_exports)
 
 
 @router.get("/api/molecules/{molecule_id}/wipe-preview")
-def api_molecule_wipe_preview(
-    molecule_id: int, identity: Identity = Depends(current_identity),
-):
+def api_molecule_wipe_preview(molecule_id: int, identity: Identity = Depends(current_identity)):
     """What wiping this single calculation would delete. Read-only."""
-    settings = get_active_settings()
-    with get_session() as session:
-        require_molecule(session, identity, molecule_id)
-        preview = admin_ops.preview_molecule_wipe(
-            session, molecule_id, settings.comp_data_path,
-        )
-    if preview is None:
-        raise Refused(f"Molecule {molecule_id} not found", 404)
-    return preview
+    return service.cancel(identity, molecule_id=molecule_id)
 
 
 @router.post("/api/molecules/{molecule_id}/wipe")
-def api_molecule_wipe(
-    molecule_id: int, body: WipeRequest,
-    identity: Identity = Depends(current_identity),
-):
+def api_molecule_wipe(molecule_id: int, body: WipeRequest, identity: Identity = Depends(current_identity)):
     """Delete one molecule with its states, tasks, jobs and raw files.
 
     Requires ``confirm`` to equal the molecule's SMILES exactly. A user
     may wipe their own molecules; someone else's answers 404.
     """
-    settings = get_active_settings()
-    with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
-        with get_session() as session:
-            mol = require_molecule(session, identity, molecule_id)
-            if body.confirm != mol.smiles:
-                raise confirmation_mismatch(mol.smiles, body.confirm)
-            project = mol.project_name
-        with project_jobs.wiping(project), get_session() as session:
-            return admin_ops.wipe_molecule(
-                session, molecule_id, settings.comp_data_path,
-                scheduler=_admin_scheduler(settings),
-            )
+    return service.cancel(identity, molecule_id=molecule_id, confirm=body.confirm, dry_run=False)
 
 
 class CreateUserRequest(BaseModel):
@@ -452,5 +399,5 @@ def api_reset_database(
             return admin_ops.reset_database(
                 session, settings.comp_data_path, settings.export_data_path,
                 data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
-                scheduler=_admin_scheduler(settings),
+                scheduler=admin_ops.admin_scheduler(settings),
             )

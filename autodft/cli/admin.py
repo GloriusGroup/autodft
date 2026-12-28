@@ -12,16 +12,14 @@ from rich.console import Console
 from rich.markup import escape
 from sqlmodel import col, select
 
+from autodft import service
+from autodft.api.identity import local_admin
 from autodft.cli.options import (
-    cli_settings, config_option, project_option, require_known_project, required_config_option,
+    DryRunFlag, JsonFlag, call, cli_database, cli_settings, config_option, project_option, require_known_project,
+    required_config_option,
 )
-from autodft.db import get_engine, get_session, init_db
+from autodft.db import get_session, init_db
 from autodft.models.entrypoint import CalculationEntrypoint
-from autodft.models.enums import TaskStatus
-from autodft.models.job import ComputationJob
-from autodft.models.molecule import Molecule
-from autodft.models.state import MoleculeState
-from autodft.models.task import ComputationTask
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -96,25 +94,6 @@ def rotate_key(
     console.print("[yellow]Shown once. The previous key is now invalid.[/yellow]")
 
 
-# fail_reason of an unjudged job a requeue closes; left open it blocks the new run's retries.
-RESET_FAIL_REASON = "superseded by a reset"
-
-
-def _set_retry_base(session, task: ComputationTask) -> None:
-    """Give a requeued task a fresh attempt budget from its jobs so far.
-
-    Callers skip a task with a job in SLURM or awaiting judging, so an unjudged job here was never sent.
-    """
-    jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
-    now = datetime.now(timezone.utc)
-    for job in jobs:
-        if job.success is None:
-            job.success, job.fail_reason, job.time_end = False, RESET_FAIL_REASON, now
-            session.add(job)
-    if jobs:
-        task.retry_base = max(job.attempt for job in jobs)
-
-
 @app.command("reset-task")
 def reset_task(
     task_id: int = typer.Argument(..., help="ID of the task to reset"),
@@ -123,125 +102,52 @@ def reset_task(
         help="Any status: delete the task's jobs and every task built on its results, then re-run it",
     ),
     config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
 ) -> None:
-    """Reset a failed task to 'created'. Refused while one of its jobs is in SLURM, or
+    """Reset a failed task to 'created' (service.rerun). Refused while one of its jobs is in SLURM, or
     its project is archived or has an archive/export job running."""
-    from autodft.api import admin_ops
-
-    settings = cli_settings(config)
-    with get_session(settings) as session:
-        admin_ops.begin_write(session)
-        task = session.get(ComputationTask, task_id)
-        if task is None:
-            console.print(f"[red]Task #{task_id} not found.[/red]")
-            raise typer.Exit(code=1)
-
-        old_status = task.status
-        if not force and old_status != TaskStatus.failed:
-            console.print(
-                f"[red]Task #{task_id} is {old_status.value}, not failed.[/red] "
-                "--force re-runs it and deletes every task built on its results."
-            )
-            raise typer.Exit(code=1)
-
-        if force:
-            try:
-                summary = admin_ops.rerun_task(session, task, settings.comp_data_path)
-            except ValueError as exc:
-                console.print(f"[red]Task #{task_id} not reset:[/red] {exc}")
-                raise typer.Exit(code=1)
-            console.print(
-                f"  deleted {summary['tasks']} dependent task(s), {summary['jobs']} job(s), "
-                f"{summary['geometries']} geometries, {summary['folders_removed']} folder(s)"
-            )
-            for folder in summary["orphaned_dirs"]:
-                console.print(f"  [yellow]could not delete {folder}[/yellow]")
-        else:
-            blocker = admin_ops.rerun_blocker(session, task)
-            if blocker:
-                console.print(f"[red]Task #{task_id} not reset:[/red] {blocker}")
-                raise typer.Exit(code=1)
-            unsettled = admin_ops.unsettled_jobs(session, [task_id])
-            if unsettled:
-                console.print(
-                    f"[red]Task #{task_id} not reset:[/red] {admin_ops.describe_jobs(unsettled)} "
-                    "in SLURM or not yet judged; try again after the controller's next tick."
-                )
-                raise typer.Exit(code=1)
-            _set_retry_base(session, task)
-            task.status = TaskStatus.created
-            task.updated_at = datetime.now(timezone.utc)
-            session.add(task)
-            session.commit()
-
-    console.print(
-        f"[green]Task #{task_id} reset:[/green] {old_status.value} -> {TaskStatus.created.value}"
-    )
-    logger.info("Task #%d reset from %s to created%s",
-                task_id, old_status.value, " (forced)" if force else "")
+    cli_database(config)
+    found = call(service.rerun, local_admin(), task_id=task_id, force=force, dry_run=dry_run, as_json=as_json,
+                 refused=f"Task #{task_id} not reset: ")
+    if as_json:
+        return
+    deleted = found["deleted"]
+    if force:
+        console.print(f"  {'would delete' if dry_run else 'deleted'} {deleted['tasks']} dependent task(s), "
+                      f"{deleted['jobs']} job(s), {deleted['geometries']} geometries, "
+                      f"{deleted.get('folders_removed', deleted.get('folders'))} folder(s)")
+    for folder in deleted.get("orphaned_dirs", []):
+        console.print(f"  [yellow]could not delete {folder}[/yellow]")
+    console.print(f"[green]Task #{task_id} {'would be reset' if dry_run else 'reset'}[/green] to created.")
 
 
 @app.command("requeue-failed")
 def requeue_failed(
     project: Optional[str] = project_option(),
     config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
 ) -> None:
-    """Requeue all failed tasks back to 'created' status, except those with a job in SLURM
+    """Requeue all failed tasks back to 'created' status (service.rerun), except those with a job in SLURM
     or not yet judged, or of an archived project or one with an archive/export job running.
     Transition-state tasks are left to their reaction's retry."""
-    from autodft.api.admin_ops import begin_write, rerun_blocker, unsettled_jobs
-
-    with get_session(cli_settings(config)) as session:
-        require_known_project(project)
-        begin_write(session)
-        stmt = select(ComputationTask).where(ComputationTask.status == TaskStatus.failed)
-
-        if project:
-            # Join through states -> molecules to filter by project
-            stmt = (
-                stmt.join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == project)
-            )
-
-        failed_tasks = session.exec(stmt).all()
-
-        if not failed_tasks:
-            console.print("[yellow]No failed tasks found.[/yellow]")
-            return
-
-        busy = {j.task_id for j in unsettled_jobs(session, [t.id for t in failed_tasks])}
-        blocked = 0
-        count = 0
-        ts_tasks = 0
-        now = datetime.now(timezone.utc)
-        for task in failed_tasks:
-            if task.id in busy:
-                continue
-            if task.task_type.value.startswith("ts_"):
-                ts_tasks += 1
-                continue
-            if rerun_blocker(session, task):
-                blocked += 1
-                continue
-            _set_retry_base(session, task)
-            task.status = TaskStatus.created
-            task.updated_at = now
-            session.add(task)
-            count += 1
-
-        session.commit()
-
+    cli_database(config)
+    require_known_project(project)
+    found = call(service.rerun, local_admin(), project=project, dry_run=dry_run, as_json=as_json)
+    if as_json:
+        return
+    skipped = found["skipped"]
     project_msg = f" (project={project})" if project else ""
-    console.print(f"[green]Requeued {count} failed task(s){project_msg}.[/green]")
-    if busy:
-        console.print(f"[yellow]Skipped {len(busy)} with a job in SLURM or not yet judged.[/yellow]")
-    if blocked:
-        console.print(f"[yellow]Skipped {blocked} of an archived project or one with an "
+    console.print(f"[green]{'Would requeue' if dry_run else 'Requeued'} {len(found['reset'])} failed task(s)"
+                  f"{project_msg}.[/green]")
+    if skipped["in_slurm"]:
+        console.print(f"[yellow]Skipped {skipped['in_slurm']} with a job in SLURM or not yet judged.[/yellow]")
+    if skipped["blocked"]:
+        console.print(f"[yellow]Skipped {skipped['blocked']} of an archived project or one with an "
                       "archive/export job running.[/yellow]")
-    if ts_tasks:
-        console.print(f"[yellow]Skipped {ts_tasks} transition-state task(s); use the reaction's retry.[/yellow]")
-    logger.info("Requeued %d failed tasks%s", count, project_msg)
+    if skipped["ts"]:
+        console.print(f"[yellow]Skipped {skipped['ts']} transition-state task(s); use the reaction's retry.[/yellow]")
 
 
 @app.command("backfill-results")
@@ -305,68 +211,42 @@ def cleanup(
     logger.info("Cleaned up %d completed entrypoints older than %d days", count, days)
 
 
-def _refuse_while_a_job_runs(project: str) -> None:
-    """Exit 1 on an unknown bare name, or while *project* has an archive or export job running."""
-    from autodft.api.project_jobs import JobInProgress, assert_no_active_job
-
-    with get_session() as session:
-        require_known_project(project)
-        try:
-            assert_no_active_job(session, project)
-        except JobInProgress as exc:
-            console.print(f"[red]{exc}[/red]")
-            raise typer.Exit(code=1)
+def _export(project: str, format: str, output: Optional[Path], config: str, as_json: bool, **options) -> None:
+    """service.export in this process (wait), for *project* as owner/project."""
+    cli_database(config)
+    require_known_project(project)
+    job = call(service.export, local_admin(), project, format, wait=True,
+               output=str(output) if output is not None else None, as_json=as_json, **options)
+    result = job["result"] or {}
+    if as_json:
+        pass
+    elif job["error"]:
+        console.print(f"[red]{escape(job['error'])}[/red]")
+    elif result.get("message"):
+        console.print(f"[yellow]{escape(result['message'])}[/yellow]")
+    elif format == "files":
+        console.print(f"[green]Exported {result['files_copied']} files of {result['molecules']} molecules "
+                      f"to {result['root']}[/green]")
+    else:
+        console.print(f"[green]Exported to {result['path']}[/green]")
+    if job["error"]:
+        raise typer.Exit(code=1)
 
 
 @app.command()
 def export(
     project: str = project_option(required=True),
-    format: str = typer.Option("csv", "--format", help="Export format: csv or json"),
+    format: str = typer.Option("csv", "--format", help="csv, json, xlsx, photophysics or reactivity"),
     output: Optional[Path] = typer.Option(
         None, "--output", "-o",
-        help="Output file path (default: <export_data>/<owner>/<project>/<project>.<format>)",
+        help="Output file of csv or json (default: <export_data>/<owner>/<project>/<project>.<format>)",
     ),
     config: str = required_config_option(),
     all_conformers: bool = typer.Option(False, "--all-conformers", help="Include all conformers (not just primary)"),
+    as_json: JsonFlag = False,
 ) -> None:
-    """Export energy summary for a project (reads ORCA output files)."""
-    from autodft.extraction.extractor import PipelineExtractor
-
-    if format not in ("csv", "json"):
-        console.print(f"[red]Unknown format:[/red] {format}. Use 'csv' or 'json'.")
-        raise typer.Exit(code=1)
-    settings = cli_settings(config)
-    settings.ensure_directories()
-    get_engine(settings)  # bind the session to --config before the first query
-    _refuse_while_a_job_runs(project)
-
-    # The archive's kept CSV/JSON is the only copy; a re-export must not replace it.
-    with get_session() as session:
-        archived = session.exec(
-            select(Molecule.id).where(Molecule.project_name == project, Molecule.archived == True)  # noqa: E712
-        ).first()
-    if archived is not None:
-        console.print(f"[red]Project {project!r} is archived:[/red] its source files are gone, nothing to re-export.")
-        raise typer.Exit(code=1)
-
-    if output is None:
-        # <export>/<owner>/<project>/<project>.<format>: the bare name as the file stem.
-        from autodft.paths import project_file_stem, safe_subdirectory
-
-        out_dir = safe_subdirectory(settings.export_data_path, project)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output = out_dir / f"{project_file_stem(project)}.{format}"
-
-    extractor = PipelineExtractor(project, settings)
-
-    write = extractor.export_summary_csv if format == "csv" else extractor.export_summary_json
-    if not write(output, all_conformers=all_conformers):
-        from autodft.api.project_jobs import NOTHING_TO_EXPORT
-
-        console.print(f"[yellow]{NOTHING_TO_EXPORT}[/yellow]")
-        return
-
-    console.print(f"[green]Exported to {output}[/green]")
+    """Export a project's results in this process (service.export, reads ORCA output files)."""
+    _export(project, format, output, config, as_json, all_conformers=all_conformers)
 
 
 @app.command("export-files")
@@ -381,47 +261,26 @@ def export_files(
         False, "--all-conformers", help="Every conformer, not only the reported one per state",
     ),
     keep_gbw: bool = typer.Option(False, "--keep-gbw", help="Copy singlepoint .gbw files"),
+    as_json: JsonFlag = False,
 ) -> None:
     """Write the export tree ("Export Project"): summary files and molecules/<id>/, replacing a previous one."""
-    from autodft.extraction.extractor import PipelineExtractor
-
-    settings = cli_settings(config)
-    settings.ensure_directories()
-    get_engine(settings)  # bind the session to --config before the first query
-    _refuse_while_a_job_runs(project)
-
-    try:
-        summary = PipelineExtractor(project, settings).export_tree(
-            output_dir or settings.export_data_path, all_conformers=all_conformers, keep_gbw=keep_gbw,
-        )
-    except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(code=1)
-    console.print(
-        f"[green]Exported {summary['files_copied']} files of {summary['molecules']} molecules "
-        f"to {summary['root']}[/green]"
-    )
+    _export(project, "files", output_dir, config, as_json, all_conformers=all_conformers, keep_gbw=keep_gbw)
 
 
 @app.command("progress")
 def progress(
     project: str = project_option(required=True),
     config: Optional[str] = config_option(),
+    as_json: JsonFlag = False,
 ) -> None:
-    """Show submission progress and success rate for a project."""
+    """Show submission progress and success rate for a project (service.status)."""
     from rich.table import Table
 
-    from autodft import service
-    from autodft.api.identity import local_admin
-    from autodft.refusals import Refused
-
-    get_engine(cli_settings(config))  # bind the session to --config before the first query
+    cli_database(config)
     require_known_project(project)
-    try:
-        found = service.status(local_admin(), project=project)
-    except Refused as exc:
-        console.print(f"[red]{escape(exc.detail)}[/red]")
-        raise typer.Exit(code=1)
+    found = call(service.status, local_admin(), project=project, as_json=as_json)
+    if as_json:
+        return
 
     table = Table(title=f"Project: {project}")
     table.add_column("Metric", style="bold")

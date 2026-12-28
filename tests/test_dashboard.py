@@ -2721,7 +2721,7 @@ def test_the_banner_of_a_project_without_reactions_is_unchanged():
 @needs_node
 def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     from autodft.analysis import transition_states as tsr
-    from autodft.api.routes import transition_states as routes
+    from autodft import service
     from autodft.models import Molecule
     from autodft.models.ts_reaction import TsReaction
 
@@ -2740,7 +2740,7 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
                           "species": {"reactants": [species], "products": [dict(species, e_sp=-93.28, g=-93.27)]}},
                          reaction)
     reaction.results_json = json.dumps(payload)
-    row = routes._row(reaction, Molecule(id=9, smiles="C#N>>[C-]#[NH+]" + evil, project_name="nho/p"), {})
+    row = service.reaction_row(reaction, Molecule(id=9, smiles="C#N>>[C-]#[NH+]" + evil, project_name="nho/p"), {})
     detail = {**row, "spin_sets": None, "active_bonds": None, "mapped_smiles": evil, "results": payload}
     script = (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"

@@ -14,7 +14,6 @@ from autodft import accounts, paths, schemas, service
 from autodft.analysis import densities
 from autodft.api import admin_ops, project_jobs, submission
 from autodft.api.identity import local_admin
-from autodft.api.submission import SubmitBatchRequest, plan_batch, queue_entries
 from autodft.controller_lock import LockHeld
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
@@ -31,11 +30,9 @@ def finished(tmp_path, monkeypatch):
     """Butanone S0 with T1, its optimisations and singlepoints run to completion."""
     monkeypatch.setattr(entrypoint_processor, "_generate_initial_xyz", lambda smiles: BUTANONE_XYZ)
     with fake_cluster(tmp_path) as (worker, _, _):
-        body = SubmitBatchRequest(smiles_list=["CCC(C)=O"], project="p", request_t1=True, skip_confsearch=True,
-                                  request_singlepoint_vertical_excitations=False, imag_freq_tolerance=-50)
-        with get_session() as session:
-            project, accepted, _ = plan_batch(session, body, "admin", body.smiles_list, True)
-            queue_entries(session, project, [entry for _, entry, _ in accepted], owner="admin")
+        service.submit(ADMIN, service.Submission(smiles_list=["CCC(C)=O"], project="p", request_t1=True,
+                                                 skip_confsearch=True, imag_freq_tolerance=-50,
+                                                 request_singlepoint_vertical_excitations=False))
         run_until_idle(worker)
         yield
 

@@ -1,7 +1,4 @@
-"""Workflow-graph tests on a FakeCluster: real ticks and submit scripts, fixture outputs (refactor Tier 1 item 5).
-
-The service assertions are a later phase's contract, kept here as a strict xfail.
-"""
+"""Workflow-graph tests on a FakeCluster: real ticks and submit scripts, fixture outputs (refactor Tier 1 item 5)."""
 
 from __future__ import annotations
 
@@ -13,7 +10,8 @@ from pathlib import Path
 import pytest
 from sqlmodel import col, select
 
-from autodft.api.submission import SubmitBatchRequest, plan_batch, queue_entries
+from autodft import service
+from autodft.api.identity import local_admin
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
 from autodft.models import CalculationEntrypoint, ComputationJob, ComputationTask, MoleculeState, TaskStatus
@@ -33,11 +31,8 @@ def run(tmp_path, monkeypatch):
 
 
 def _submit(**options) -> None:
-    body = SubmitBatchRequest(smiles_list=["CCC(C)=O"], project="p", **options)
-    with get_session() as session:
-        project, accepted, refused = plan_batch(session, body, "admin", body.smiles_list, True)
-        assert refused == []
-        queue_entries(session, project, [entry for _, entry, _ in accepted], owner="admin")
+    out = service.submit(local_admin(), service.Submission(smiles_list=["CCC(C)=O"], project="p", **options))
+    assert out["rejected"] == []
 
 
 def _tasks() -> list[dict]:
@@ -242,10 +237,7 @@ def test_an_unchanged_rerun_stops_the_task(run):
 # -- reruns and submissions ---------------------------------------------------------
 
 
-def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
-    """Through today's admin reset-task --force; Phase 4 moves this to service.rerun."""
-    from autodft.cli import admin as cli_admin
-
+def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run):
     worker, cluster, settings = run
     _submit(**{**LEAN, "request_singlepoint_vertical_excitations": True})
     run_until_idle(worker)
@@ -254,9 +246,8 @@ def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
     assert {t["type"] for t in before if t["parent"] == "optimization"} == {
         "singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red", "singlepoint_vert_spin_change"}
 
-    config = tmp_path / "rerun.toml"
-    config.write_text(f'[storage]\ndata_path = "{settings.data_path}"\n')
-    cli_admin.reset_task(opt["id"], force=True, config=str(config))
+    out = service.rerun(local_admin(), task_id=opt["id"], force=True)
+    assert out["reset"] == [opt["id"]] and out["deleted"]["tasks"] == len(before) - 1
     [reset] = _tasks()
     assert (reset["id"], reset["status"], reset["jobs"]) == (opt["id"], TaskStatus.created, [])
 
@@ -268,10 +259,7 @@ def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
     assert sorted(t["jobs"][0].slurm_jobid for t in after) == list(range(len(before) + 1, 2 * len(before) + 1))
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="Phase 4: service.submit(dry_run=True); check Identity and Submission then")
 def test_a_dry_run_submission_writes_nothing(run, tmp_path):
-    from autodft import service
     from autodft.api.identity import Identity
 
     def rows():

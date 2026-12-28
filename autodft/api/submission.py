@@ -328,33 +328,6 @@ def check_molecule(session, body: SubmitRequest, smiles: str, project: str, head
     return check
 
 
-def plan_batch(
-    session, body: SubmitRequest, username: str, smiles_list: list[str], admin: bool,
-) -> tuple[str, list[tuple[str, CalculationEntrypoint, dict]], list[tuple[str, str]]]:
-    """``(project, accepted, rejected)`` for *smiles_list* under *body*, nothing added to *session*.
-
-    *accepted* holds ``(smiles, entrypoint, SMILES check)``, *rejected* ``(smiles, reason)``;
-    a refusal of the whole batch (options, headers, project, NBO, Advanced, ORCA version) raises SubmissionRefused.
-    """
-    check_options(body, admin)
-    check_header_access(session, admin, body)
-    headers = resolved_headers(session, body)
-    project = target_project(username, body)
-    check_nbo(body)
-    advanced = submission_advanced(session, body, project, headers)
-    orca_version = submission_orca_version(body)
-    accepted, rejected = [], []
-    for smiles in smiles_list:
-        try:
-            check = check_molecule(session, body, smiles, project, headers, advanced, orca_version)
-        except SubmissionRefused as exc:
-            rejected.append((smiles, exc.detail))
-            continue
-        entry = new_entrypoint(body, smiles, project, username, headers, advanced, orca_version)
-        accepted.append((smiles, entry, check))
-    return project, accepted, rejected
-
-
 def queue_entries(session, project: str, entries: list[CalculationEntrypoint], owner: Optional[str] = None) -> None:
     """Commit *entries* to *project* (created for *owner* when given and new), unless it is being wiped or busy.
 

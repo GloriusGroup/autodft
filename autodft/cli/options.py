@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import json
+from typing import Annotated, Optional
 
 import typer
 from rich.console import Console
@@ -40,6 +41,15 @@ def cli_settings(config: Optional[str]):
     return settings
 
 
+def cli_database(config: Optional[str]):
+    """:func:`cli_settings` with the database bound to them, for the library's verbs."""
+    from autodft.db import get_engine
+
+    settings = cli_settings(config)
+    get_engine(settings)
+    return settings
+
+
 def project_option(required: bool = False):
     """--project, named as owner/project."""
     return typer.Option(
@@ -62,3 +72,28 @@ def require_known_project(project: Optional[str]) -> None:
     if known is None:
         console.print(f"[red]No project {project!r}.[/red] Name it as owner/project, e.g. admin/{project}.")
         raise typer.Exit(code=1)
+
+
+# --json prints exactly what the verb returns; Annotated, so a direct call defaults to False.
+JsonFlag = Annotated[bool, typer.Option("--json", help="Print the result as JSON")]
+DryRunFlag = Annotated[bool, typer.Option("--dry-run", help="Check and plan only; write nothing")]
+
+
+def call(verb, *args, as_json: bool = False, refused: str = "", quiet: bool = False, **kwargs):
+    """``verb(*args, **kwargs)``, printed as JSON with *as_json* unless *quiet*; a refusal is printed
+    (``{detail, code, status}`` with *as_json*, else after *refused*) and exits 1."""
+    from rich.markup import escape
+
+    from autodft.refusals import Refused
+
+    try:
+        result = verb(*args, **kwargs)
+    except Refused as exc:
+        if as_json:
+            typer.echo(json.dumps({**exc.body(), "status": exc.status}))
+        else:
+            console.print(f"[red]{escape(refused + exc.detail)}[/red]")
+        raise typer.Exit(code=1)
+    if as_json and not quiet:
+        typer.echo(json.dumps(result))
+    return result

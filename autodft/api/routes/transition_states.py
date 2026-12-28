@@ -8,32 +8,27 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 from collections import Counter
 from pathlib import Path
 from typing import Optional, Union
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session
 
+from autodft import service
 from autodft.analysis import transition_states as ts_results
-from autodft.api import admin_ops, project_jobs, ts_ops
-from autodft.api.routes import admin as admin_routes
-from autodft.api.routes.common import ProjectName
+from autodft.api.identity import Identity
+from autodft.api.routes.common import ProjectName, current_identity
 from autodft.api.routes.projects import _ReadResponse, _while_reading
-from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import transition_states as engine
-from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
-from autodft.models.molecule import project_is_archived
-from autodft.models.ts_reaction import LIVE, TsReaction
-from autodft.refusals import Refused, confirmation_mismatch
-from autodft.schemas import ReactionSpec
+from autodft.models import ComputationHeader, TaskStatus, TaskType
+from autodft.models.ts_reaction import TsReaction
+from autodft.refusals import Refused
+from autodft.schemas import ReactionSpec, Submission
 from autodft.ts import endpoints, mapping, species
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -191,92 +186,33 @@ def api_ts_preview(name: ProjectName, body: ReactionSpec):
     }
 
 
-def _task_counts(session: Session, host_ids: list[int]) -> dict:
-    """{host molecule id: {status: n}} of the hosts' tasks."""
-    out: dict = {}
-    if not host_ids:
-        return out
-    for molecule_id, status, n in session.exec(
-        select(MoleculeState.molecule_id, ComputationTask.status, func.count())
-        .select_from(ComputationTask).join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-        .where(col(MoleculeState.molecule_id).in_(host_ids))
-        .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
-    ).all():
-        out.setdefault(molecule_id, {})[getattr(status, "value", status)] = n
-    return out
-
-
 def _payload(reaction: TsReaction) -> dict:
     return json.loads(reaction.results_json) if reaction.results_json else {}
 
 
-def _kcal(barriers: Optional[dict], side: str, key: str) -> Optional[float]:
-    return ((barriers or {}).get(side) or {}).get(key)
-
-
-def _row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -> dict:
-    """One reaction as the list shows it; a live reaction whose host is archived reads ``archived`` (T12-9)."""
-    payload = _payload(reaction)
-    archived = bool(host is not None and host.archived)
-    reactant_ids, product_ids = json.loads(reaction.reactant_state_ids), json.loads(reaction.product_state_ids)
-    b = payload.get("barriers")
-    reported = next((c for c in payload.get("conformers", []) if c.get("reported")), None)
-    by_status = counts.get(reaction.host_molecule_id, {})
-    return {
-        "id": reaction.id, "reaction": host.smiles if host is not None else None,
-        "host_molecule_id": reaction.host_molecule_id, "kind": endpoints.kind(len(reactant_ids), len(product_ids)),
-        "reactant_state_ids": reactant_ids, "product_state_ids": product_ids,
-        "charge": reaction.charge, "multiplicity": reaction.multiplicity, "orca_version": reaction.orca_version,
-        "neb_level": reaction.neb_level, "stage": reaction.stage,
-        "status": "archived" if archived and reaction.status in LIVE else reaction.status,
-        "archived": archived, "flag": reaction.flag, "error": reaction.error,
-        "tasks": {"total": sum(by_status.values()),
-                  "successful": by_status.get(TaskStatus.successful.value, 0),
-                  "failed": by_status.get(TaskStatus.failed.value, 0),
-                  "open": by_status.get(TaskStatus.created.value, 0) + by_status.get(TaskStatus.pending.value, 0)},
-        "summary": {
-            "dG_fwd_kcal": _kcal(b, "forward", "dG_kcal"), "dE_fwd_kcal": _kcal(b, "forward", "dE_kcal"),
-            "dG_rev_kcal": _kcal(b, "reverse", "dG_kcal"), "dE_rev_kcal": _kcal(b, "reverse", "dE_kcal"),
-            "dG_r_kcal": _kcal(b, "reaction", "dG_kcal"), "dE_r_kcal": _kcal(b, "reaction", "dE_kcal"),
-            "imaginary_cm": reported.get("imaginary_cm") if reported else None,
-            "irc": (payload.get("irc") or {}).get("verdict"),
-            "conformers": len(payload.get("conformers", [])),
-            "reported_conformer": payload.get("reported_conformer"),
-            "neb_barrier_kcal": (payload.get("neb") or {}).get("barrier_kcal"),
-            "no_barrier": payload.get("no_barrier"), "warnings": payload.get("warnings", []),
-        },
-        "created_at": reaction.created_at.isoformat() if reaction.created_at else None,
-        "updated_at": reaction.updated_at.isoformat() if reaction.updated_at else None,
-    }
-
-
-def _rows(session: Session, reactions: list[TsReaction]) -> list[dict]:
-    counts = _task_counts(session, [r.host_molecule_id for r in reactions])
-    return [_row(r, session.get(Molecule, r.host_molecule_id), counts) for r in reactions]
+def _rows(identity: Identity, name: str, ids: Optional[list[int]] = None) -> list[dict]:
+    """The project's reactions as the list shows them (of *ids* when given)."""
+    rows = service.search(identity, "reactions", project=name, limit=None)["items"]
+    return [r for r in rows if ids is None or r["id"] in ids]
 
 
 @router.post("/api/projects/{name}/ts")
-def api_ts_create(name: ProjectName, body: Union[ReactionsBody, ReactionSpec]):
+def api_ts_create(name: ProjectName, body: Union[ReactionsBody, ReactionSpec],
+                  identity: Identity = Depends(current_identity)):
     """Create one reaction, or a list (D20) all-or-nothing; no priority field (D19)."""
-    specs = [r.model_dump() for r in body.reactions] if isinstance(body, ReactionsBody) else [body.model_dump()]
-    with get_session() as session:
-        try:
-            ids = ts_ops.create_reactions(session, get_active_settings(), name, specs)
-        except Refused as exc:
-            exc.extra["policy"] = POLICY
-            raise
-        reactions = session.exec(select(TsReaction).where(col(TsReaction.id).in_(ids))
-                                 .order_by(col(TsReaction.id))).all()
-        return {"created": _rows(session, reactions), "policy": POLICY}
+    specs = body.reactions if isinstance(body, ReactionsBody) else [body]
+    try:
+        ids = service.submit(identity, Submission(project=name, reactions=specs))["reactions"]
+    except Refused as exc:
+        exc.extra["policy"] = POLICY
+        raise
+    return {"created": _rows(identity, name, ids), "policy": POLICY}
 
 
 @router.get("/api/projects/{name}/ts")
-def api_ts_list(name: ProjectName):
+def api_ts_list(name: ProjectName, identity: Identity = Depends(current_identity)):
     """The project's reactions with stage, status, flag, NEB level and the barrier summary."""
-    with get_session() as session:
-        reactions = session.exec(select(TsReaction).where(TsReaction.project_name == name)
-                                 .order_by(col(TsReaction.id))).all()
-        return _rows(session, reactions)
+    return _rows(identity, name)
 
 
 def _reaction(session: Session, name: str, reaction_id: int) -> Optional[TsReaction]:
@@ -285,77 +221,29 @@ def _reaction(session: Session, name: str, reaction_id: int) -> Optional[TsReact
 
 
 @router.get("/api/projects/{name}/ts/{reaction_id}")
-def api_ts_detail(name: ProjectName, reaction_id: int):
+def api_ts_detail(name: ProjectName, reaction_id: int, identity: Identity = Depends(current_identity)):
     """One reaction: the list row (live stage and status), its spin sets, active bonds and cached results."""
-    with get_session() as session:
-        reaction = _reaction(session, name, reaction_id)
-        if reaction is None:
-            raise _not_found(reaction_id, name)
-        [row] = _rows(session, [reaction])
-        bonds = json.loads(reaction.active_bonds_json) if reaction.active_bonds_json else None
-        return {
-            **row,
-            "spin_sets": json.loads(reaction.spin_sets_json) if reaction.spin_sets_json else None,
-            "active_bonds": {k: bonds.get(k) for k in ("formed", "broken", "mode")} if bonds else None,
-            "mapped_smiles": engine.reaction_options(reaction).get("mapped_smiles"),
-            "results": _payload(reaction),
-        }
+    return service.status(identity, project=name, reaction_id=reaction_id)
 
 
 @router.post("/api/projects/{name}/ts/{reaction_id}/retry")
-def api_ts_retry(name: ProjectName, reaction_id: int):
+def api_ts_retry(name: ProjectName, reaction_id: int, identity: Identity = Depends(current_identity)):
     """Restart a failed reaction at the stage it failed (its tasks there and later are rebuilt)."""
-    with project_jobs.creation_lock(), get_session() as session:
-        reaction = _reaction(session, name, reaction_id)
-        if reaction is None:
-            raise _not_found(reaction_id, name)
-        ts_ops.refuse_write(session, name)
-        ts_ops.retry_reaction(session, reaction)
-        session.commit()
-        [row] = _rows(session, [reaction])
-        return row
+    service.rerun(identity, project=name, reaction_id=reaction_id)
+    [row] = _rows(identity, name, [reaction_id])
+    return row
 
 
 @router.get("/api/projects/{name}/ts/{reaction_id}/delete-preview")
-def api_ts_delete_preview(name: ProjectName, reaction_id: int):
+def api_ts_delete_preview(name: ProjectName, reaction_id: int, identity: Identity = Depends(current_identity)):
     """What deleting the reaction removes (its host molecule's rows and files). Read-only."""
-    settings = get_active_settings()
-    with get_session() as session:
-        reaction = _reaction(session, name, reaction_id)
-        if reaction is None:
-            raise _not_found(reaction_id, name)
-        preview = admin_ops.preview_molecule_wipe(session, reaction.host_molecule_id, settings.comp_data_path)
-    if preview is None:
-        raise _not_found(reaction_id, name)
-    return {"reaction_id": reaction_id, **preview}
+    return service.cancel(identity, project=name, reaction_id=reaction_id)
 
 
 @router.post("/api/projects/{name}/ts/{reaction_id}/delete")
-def api_ts_delete(name: ProjectName, reaction_id: int, body: DeleteBody):
+def api_ts_delete(name: ProjectName, reaction_id: int, body: DeleteBody, identity: Identity = Depends(current_identity)):
     """Delete the reaction with its host molecule; ``confirm`` must equal the reaction SMILES. Irreversible."""
-    settings = get_active_settings()
-    with admin_ops.exclusive(f"delete of reaction {reaction_id}"), project_jobs.wiping(name):
-        with get_session() as session:
-            reaction = _reaction(session, name, reaction_id)
-            host = session.get(Molecule, reaction.host_molecule_id) if reaction is not None else None
-            if reaction is None or host is None:
-                raise _not_found(reaction_id, name)
-            if body.confirm != host.smiles:
-                raise confirmation_mismatch(host.smiles, body.confirm)
-            if project_is_archived(session, name):
-                raise Refused(f"project {name} is archived", 409)
-            host_id = host.id
-            result = ts_ops.delete_reaction(session, reaction)
-            session.commit()
-        live = result.pop("live_slurm_ids")
-        cancelled, scancel_warning = admin_ops._cancel_scheduled_jobs(
-            live, admin_routes._admin_scheduler(settings) if live else None)
-        removed, freed = admin_ops._remove_tree(settings.comp_data_path / f"mol_{host_id}")
-        admin_ops._reset_disk_usage()
-    logger.warning("DELETED reaction %d of %r with host molecule %d", reaction_id, name, host_id)
-    return {"reaction_id": reaction_id, "deleted": True, "rows": result, "comp_data_removed": removed,
-            "jobs_cancelled": cancelled, "scancel_warning": scancel_warning,
-            "bytes_freed": freed, "freed_human": admin_ops.human_bytes(freed)}
+    return service.cancel(identity, project=name, reaction_id=reaction_id, confirm=body.confirm, dry_run=False)
 
 
 def _file_task(session: Session, reaction: TsReaction, kind: str, task_id: Optional[int]):

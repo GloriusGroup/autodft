@@ -6,7 +6,7 @@ import csv
 import functools
 import inspect
 import itertools
-import logging
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -15,19 +15,14 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 
-from autodft import accounts
-from autodft.api.submission import (
-    SubmitRequest,
-    plan_batch,
-    queue_entries,
-)
-from autodft.cli.options import cli_settings, required_config_option
-from autodft.config import set_active_settings
-from autodft.db import get_session, init_db
+from autodft import service
+from autodft.api.identity import Identity
+from autodft.api.submission import SubmitRequest
+from autodft.cli.options import DryRunFlag, JsonFlag, call, cli_settings, required_config_option
+from autodft.db import init_db
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
-from autodft.refusals import Refused
+from autodft.schemas import Submission
 
-logger = logging.getLogger(__name__)
 console = Console()
 
 app = typer.Typer(name="submit", help="Submit molecules for DFT calculations.")
@@ -201,11 +196,11 @@ def _read_header_file(path: Optional[Path]) -> Optional[str]:
     return path.read_text(encoding="utf-8")
 
 
-def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
-    """The API's request for these CLI options; exit 1 on a value it refuses."""
+def submit_request(opts: dict, project: str, **fields) -> Submission:
+    """The API's request for these CLI options (and *fields*); exit 1 on a value it refuses."""
     try:
-        return SubmitRequest(
-            smiles=smiles, project=project, priority=opts["priority"],
+        return Submission(
+            project=project, priority=opts["priority"],
             request_t1=opts["request_t1"], request_ox=opts["request_ox"], request_red=opts["request_red"],
             skip_confsearch=opts["skip_confsearch"], seed_from_s0=opts["seed_from_s0"],
             verticals_lowest_s0=opts["verticals_lowest_s0"],
@@ -230,6 +225,7 @@ def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
             header_confsearch=_read_header_file(opts["header_confsearch"]),
             header_optimization=_read_header_file(opts["header_opt"]),
             header_singlepoint=_read_header_file(opts["header_sp"]),
+            **fields,
         )
     except ValidationError as exc:
         for error in exc.errors():
@@ -237,36 +233,30 @@ def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
         raise typer.Exit(code=1)
 
 
-def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[int]:
-    """Queue every SMILES under *opts* as ``--user`` or none of them, checked as POST /api/submit checks them.
-
-    The project is created only once everything passed. Exits 1 on any refusal.
-    """
+def _queue(settings, opts: dict, project: str, smiles_list: list[str], dry_run: bool, as_json: bool) -> dict:
+    """Queue every SMILES under *opts* as ``--user`` (service.submit), or none of them: the batch is
+    checked first (a dry run) and queued only if nothing was refused. Exits 1 on any refusal."""
     init_db(settings)
-    set_active_settings(settings)  # the checks read nbo_exe and the [advanced] defaults from it
-    body = submit_request(opts, project)
-    with get_session() as session:
-        if accounts.get_user_by_username(session, opts["user"]) is None:
-            console.print(f"[red]No user named {opts['user']!r}. Create one on the admin page, "
-                          f"or pass --user with an existing name.[/red]")
-            raise typer.Exit(code=1)
-        try:
-            # The operator on the controller may set priority and header text, as admin may.
-            qualified, accepted, refused = plan_batch(session, body, opts["user"], smiles_list, admin=True)
-            for _, _, check in accepted:
-                if check.get("warning"):
-                    console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
-            if refused:
-                for smiles, detail in refused:
-                    console.print(f"[red]{escape(f'{detail} — {smiles[:120]}')}[/red]")
-                console.print(f"[red]Nothing queued:[/red] {len(refused)} of {len(smiles_list)} refused.")
-                raise typer.Exit(code=1)
-            entries = [entry for _, entry, _ in accepted]
-            queue_entries(session, qualified, entries, owner=opts["user"])
-            return [entry.id for entry in entries]
-        except Refused as exc:
-            console.print(f"[red]{escape(exc.detail)}[/red]")
-            raise typer.Exit(code=1)
+    spec = submit_request(opts, project, smiles_list=smiles_list)
+    # The operator on the controller may set priority and header text, as admin may.
+    caller = Identity(username=opts["user"], is_admin=True)
+    planned = call(service.submit, caller, spec, dry_run=True, as_json=as_json, quiet=not dry_run)
+    if planned["rejected"]:
+        if as_json and not dry_run:
+            typer.echo(json.dumps(planned))
+        elif not as_json:
+            for refusal in planned["rejected"]:
+                console.print(f"[red]{escape(refusal['detail'] + ' — ' + refusal['smiles'])}[/red]")
+            console.print(f"[red]Nothing queued:[/red] {len(planned['rejected'])} of {len(smiles_list)} refused.")
+        raise typer.Exit(code=1)
+    if not as_json:
+        for check in planned["validation"].values():
+            if check.get("warning"):
+                console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
+    if dry_run and not as_json:
+        console.print(f"[green]Dry run:[/green] {len(planned['queued'])} molecule(s) would be queued "
+                      f"in {planned['project']}.")
+    return planned if dry_run else call(service.submit, caller, spec, as_json=as_json)
 
 
 @app.command()
@@ -276,12 +266,16 @@ def submit(
     smiles: str = typer.Option(..., "--smiles", help="SMILES string of the molecule"),
     project: str = typer.Option(..., "--project", help="Project name, bare: it lands in --user's namespace"),
     config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
 ) -> None:
     """Submit a single molecule by SMILES string."""
-    [entry_id] = _queue(cli_settings(config), options, project, [smiles])
+    found = _queue(cli_settings(config), options, project, [smiles], dry_run, as_json)
+    if as_json or dry_run:
+        return
+    [entry] = found["queued"]
     cs = "skip" if options["skip_confsearch"] else ("custom" if options["header_confsearch"] else "default")
-    console.print(f"[green]Submitted[/green] {escape(smiles)} (entry #{entry_id}, project={project}, confsearch={cs})")
-    logger.info("Submitted SMILES=%s entry_id=%d project=%s", smiles, entry_id, project)
+    console.print(f"[green]Submitted[/green] {escape(smiles)} (entry #{entry['id']}, project={project}, confsearch={cs})")
 
 
 def _read_smiles(file: Path) -> list[str]:
@@ -314,6 +308,8 @@ def submit_batch(
     file: Path = typer.Option(..., "--file", help="CSV file with SMILES (one per line or with header)"),
     project: str = typer.Option(..., "--project", help="Project name, bare: it lands in --user's namespace"),
     config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
 ) -> None:
     """Submit molecules from a CSV file: all of them, or none if any is refused."""
     settings = cli_settings(config)
@@ -324,7 +320,6 @@ def submit_batch(
     if not smiles_list:
         console.print("[yellow]No SMILES found in file.[/yellow]")
         raise typer.Exit(code=1)
-    ids = _queue(settings, options, project, smiles_list)
-    console.print(f"[green]Submitted {len(ids)} molecule(s)[/green] from {file} (project={project})")
-    logger.info("Batch submitted %d molecules from %s project=%s", len(ids), file, project)
-
+    found = _queue(settings, options, project, smiles_list, dry_run, as_json)
+    if not (as_json or dry_run):
+        console.print(f"[green]Submitted {len(found['queued'])} molecule(s)[/green] from {file} (project={project})")

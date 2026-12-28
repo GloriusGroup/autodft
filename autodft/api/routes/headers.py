@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlmodel import col, func, select
 
+from autodft import service
 from autodft.api.identity import Identity, require_admin
 from autodft.api.routes.common import current_identity
 from autodft.db import get_session
@@ -79,30 +80,9 @@ def api_headers(
     for d in defaults:
         d["legacy"] = is_legacy_header(d["text"], d["kind"])
 
-    with get_session() as session:
-        stmt = select(ComputationHeader).order_by(ComputationHeader.id.desc())  # type: ignore[union-attr]
-        if not (include_deleted and identity.is_admin):
-            stmt = stmt.where(ComputationHeader.deleted == False)  # noqa: E712
-        if kind:
-            # Strict match — untagged custom headers are intentionally
-            # excluded from slot-filtered listings.
-            stmt = stmt.where(ComputationHeader.kind == kind)
-        headers = session.exec(stmt).all()
-        db_headers = [
-            {
-                "id": h.id,
-                "label": (h.description or f"Header #{h.id}")[:80],
-                "description": h.description,
-                "kind": h.kind,
-                "validated": h.validated,
-                "deleted": h.deleted,
-                "text": h.header_text,
-                "legacy": is_legacy_header(h.header_text, h.kind),
-            }
-            for h in headers
-        ]
-
-    return {"defaults": defaults, "custom": db_headers}
+    custom = service.search(identity, "headers", type=kind or None, status="all" if include_deleted else None,
+                            limit=None)["items"]
+    return {"defaults": defaults, "custom": custom}
 
 
 @router.post("/api/headers")

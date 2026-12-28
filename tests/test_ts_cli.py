@@ -118,7 +118,7 @@ def test_requeue_and_rerun_leave_a_stopped_reaction_to_its_retry(ids, empty_conf
         reaction.status = "failed"
         session.add(reaction)
         session.commit()
-        assert "use the reaction's retry" in admin_ops.rerun_blocker(session, neb)
+        assert "use the reaction's retry" in admin_ops.rerun_blocker(session, neb).detail
     result = runner.invoke(app, ["admin", "requeue-failed", "--config", str(empty_config)])
     assert result.exit_code == 0, result.output
     assert "Requeued 0 failed task(s)" in result.output and "Skipped 1 transition-state task(s)" in result.output

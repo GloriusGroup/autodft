@@ -3,28 +3,24 @@
 from __future__ import annotations
 
 import csv
-import json
-import logging
 from pathlib import Path
 from typing import Optional
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
-from sqlmodel import col, select
 
-from autodft.api.ts_ops import create_reactions
+from autodft import service
+from autodft.api.identity import local_admin
 from autodft.cli.options import (
-    cli_settings, config_option, project_option, require_known_project, required_config_option,
+    DryRunFlag, JsonFlag, call, cli_database, cli_settings, config_option, project_option, require_known_project,
+    required_config_option,
 )
-from autodft.config import set_active_settings
-from autodft.db import get_engine, get_session, init_db
-from autodft.models.molecule import Molecule
-from autodft.models.ts_reaction import LIVE, TsReaction
-from autodft.refusals import Refused
+from autodft.db import init_db
+from autodft.schemas import Submission
 
-logger = logging.getLogger(__name__)
 console = Console()
 
 app = typer.Typer(name="ts", help="Transition-state reactions between a project's species.")
@@ -81,6 +77,8 @@ def create(
     ),
     user: str = typer.Option("admin", "--user", help="Owner of a bare --project"),
     config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
 ) -> None:
     """Create one reaction, or every reaction of --csv; all or none, checked as POST /api/projects/{name}/ts."""
     if csv_file is not None and (reactants or products or mult or mapped_smiles):
@@ -90,49 +88,44 @@ def create(
     specs = _read_csv(csv_file) if csv_file is not None else [
         {"reactants": _ids(reactants, "--reactants"), "products": _ids(products, "--products"),
          "multiplicity": mult, "mapped_smiles": mapped_smiles}]
-    settings = cli_settings(config)
-    init_db(settings)
-    set_active_settings(settings)
+    init_db(cli_settings(config))
     qualified = _qualified(project, user)
-    with get_session() as session:
-        try:
-            ids = create_reactions(session, settings, qualified, specs)
-        except Refused as exc:
-            console.print(f"[red]{escape(exc.detail)}[/red]")
-            console.print("[red]Nothing created.[/red]")
-            raise typer.Exit(code=1)
+    try:
+        spec = Submission(project=qualified, reactions=specs)
+    except ValidationError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    ids = call(service.submit, local_admin(), spec, dry_run=dry_run, as_json=as_json,
+               refused="Nothing created: ")["reactions"]
+    if as_json:
+        return
+    if dry_run:
+        console.print(f"[green]Dry run:[/green] {len(specs)} reaction(s) would be created in {escape(qualified)}.")
+        return
     console.print(f"[green]Created[/green] {len(ids)} reaction(s) in {escape(qualified)}: "
                   f"{', '.join(f'#{i}' for i in ids)}")
-    logger.info("Created TS reactions %s in %s", ids, qualified)
-
-
-def _barrier(reaction: TsReaction, side: str) -> str:
-    payload = json.loads(reaction.results_json) if reaction.results_json else {}
-    value = ((payload.get("barriers") or {}).get(side) or {}).get("dG_kcal")
-    return f"{value:.1f}" if value is not None else "-"
 
 
 @app.command("list")
 def list_reactions(
     project: str = project_option(required=True),
     config: Optional[str] = config_option(),
+    as_json: JsonFlag = False,
 ) -> None:
-    """List a project's reactions with stage, status and ΔG‡ (kcal/mol)."""
-    get_engine(cli_settings(config))  # bind the session to --config before the first query
+    """List a project's reactions with stage, status and ΔG‡ (kcal/mol) (service.search reactions)."""
+    cli_database(config)
     require_known_project(project)
-    table = Table(title=f"Transition states: {project}")
-    for column in ("#", "Reaction", "M", "Stage", "Status", "NEB", "ΔG‡ fwd", "ΔG‡ rev", "Note"):
-        table.add_column(column)
-    with get_session() as session:
-        rows = session.exec(select(TsReaction, Molecule)
-                            .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
-                            .where(TsReaction.project_name == project).order_by(col(TsReaction.id))).all()
-        for reaction, host in rows:
-            status = "archived" if host.archived and reaction.status in LIVE else reaction.status
-            table.add_row(str(reaction.id), escape(host.smiles), str(reaction.multiplicity), reaction.stage,
-                          status, reaction.neb_level, _barrier(reaction, "forward"), _barrier(reaction, "reverse"),
-                          escape(reaction.error or reaction.flag or ""))
+    rows = call(service.search, local_admin(), "reactions", project=project, limit=None, as_json=as_json)["items"]
+    if as_json:
+        return
     if not rows:
         console.print(f"No transition-state reactions in {escape(project)}.")
         return
+    table = Table(title=f"Transition states: {project}")
+    for column in ("#", "Reaction", "M", "Stage", "Status", "NEB", "ΔG‡ fwd", "ΔG‡ rev", "Note"):
+        table.add_column(column)
+    for r in rows:
+        barriers = [f"{v:.1f}" if v is not None else "-" for v in (r["summary"]["dG_fwd_kcal"],
+                                                                   r["summary"]["dG_rev_kcal"])]
+        table.add_row(str(r["id"]), escape(r["reaction"] or ""), str(r["multiplicity"]), r["stage"], r["status"],
+                      r["neb_level"], *barriers, escape(r["error"] or r["flag"] or ""))
     console.print(table)

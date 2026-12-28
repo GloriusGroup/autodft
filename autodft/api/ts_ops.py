@@ -1,4 +1,6 @@
-"""Creating, retrying and deleting transition-state reactions (the stage machine lives in engine/transition_states)."""
+"""Creating and retrying transition-state reactions (the stage machine lives in engine/transition_states).
+
+A reaction is deleted with its host molecule (``admin_ops.wipe_molecule``)."""
 
 from __future__ import annotations
 
@@ -8,10 +10,7 @@ from datetime import datetime, timezone
 from sqlmodel import Session, col, select
 
 from autodft.api import project_jobs
-from autodft.api.admin_ops import (
-    _delete_molecule_rows, _delete_task_rows, _descendants, _live_slurm_ids, _refuse_mid_sbatch, begin_write,
-    in_flight_jobs,
-)
+from autodft.api.admin_ops import _delete_task_rows, _refuse_mid_sbatch, begin_write, in_flight_jobs
 from autodft.config import Settings
 from autodft.engine.transition_states import (
     ReactionRefused, create_reaction, host_state, host_tasks, reaction_options,
@@ -31,8 +30,9 @@ def refuse_write(session: Session, project: str) -> None:
         raise ReactionRefused(f"project {project} is archived", 409)
 
 
-def create_reactions(session: Session, settings: Settings, project: str, specs: list[dict]) -> list[int]:
-    """Create every reaction of *specs* or none (D20); commits and returns their ids.
+def create_reactions(session: Session, settings: Settings, project: str, specs: list[dict],
+                     dry_run: bool = False) -> list[int]:
+    """Create every reaction of *specs* or none (D20); commits and returns their ids, *dry_run* rolls back and [].
 
     A spec holds ``reactants``, ``products`` (state ids) and optionally ``multiplicity``, ``mapped_smiles``.
     The first refusal rolls back all and raises, naming the reaction's 1-based position when there are several.
@@ -52,6 +52,9 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
                     raise ReactionRefused(f"reaction {n}: {exc.detail}; none was created", exc.status) from exc
                 raise
             ids.append(reaction.id)
+        if dry_run:
+            session.rollback()
+            return []
         session.commit()
     return ids
 
@@ -95,22 +98,3 @@ def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:
     session.flush()
     logger.info("Reaction %d restarted at %s", reaction.id, stage)
     return reaction
-
-
-def delete_reaction(session: Session, reaction: TsReaction) -> dict:
-    """Delete *reaction* with its host molecule, tasks, jobs and geometries.
-
-    Returns the row counts and ``live_slurm_ids``, the jobs the caller scancels after committing
-    (as ``admin_ops.wipe_molecule`` does); ``comp_data/mol_<host>`` is the caller's to remove. Flushes only.
-    """
-    begin_write(session)
-    session.refresh(reaction)
-    reaction_id, host_id = reaction.id, reaction.host_molecule_id
-    _, task_ids, _, job_ids = _descendants(session, [host_id])
-    _refuse_mid_sbatch(session, task_ids)
-    live = _live_slurm_ids(session, job_ids)
-    # The reaction row goes with its host (_delete_molecule_rows).
-    counts = _delete_molecule_rows(session, [host_id])
-    session.flush()
-    logger.info("Reaction %d deleted with host molecule %d", reaction_id, host_id)
-    return {**counts, "live_slurm_ids": live}

@@ -11,6 +11,8 @@ import typer
 from sqlmodel import select
 
 import autodft.config
+from autodft import service
+from autodft.api import admin_ops
 from autodft.cli import admin as cli_admin
 from autodft.config import Settings
 from autodft.engine.scheduler import Scheduler
@@ -32,8 +34,8 @@ from autodft.models.result import JobResult
 @pytest.fixture()
 def settings(session, tmp_path, monkeypatch):
     s = Settings()
-    s.storage.comp_data_path = str(tmp_path / "comp")
-    monkeypatch.setattr(cli_admin, "get_session", lambda *a, **k: contextlib.nullcontext(session))
+    s.storage.data_path, s.storage.comp_data_path = str(tmp_path), str(tmp_path / "comp")
+    monkeypatch.setattr(service, "get_session", lambda *a, **k: contextlib.nullcontext(session))
     monkeypatch.setattr(autodft.config, "load_settings", lambda config=None: s)
     return s
 
@@ -378,7 +380,7 @@ def test_requeue_failed_skips_a_task_in_flight_and_judges_a_stale_job(
         session.refresh(row)
     assert (busy.status, busy_job.success) == (TaskStatus.failed, None)
     assert (stale.status, stale.retry_base) == (TaskStatus.created, 1)
-    assert (stale_job.success, stale_job.fail_reason) == (False, cli_admin.RESET_FAIL_REASON)
+    assert (stale_job.success, stale_job.fail_reason) == (False, admin_ops.RESET_FAIL_REASON)
 
 
 @pytest.mark.parametrize("fields", [

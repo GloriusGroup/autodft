@@ -218,7 +218,6 @@ def _seed(tmp_path_factory):
     from autodft.analysis import spectroscopy, state_analysis
     from autodft.api import admin_ops
     from autodft.api.app import create_app
-    from autodft.api.routes import admin as admin_routes
     from autodft.config import set_active_settings
     from autodft.db import get_engine, get_session, reset_engine
     from autodft.engine import entrypoint_processor
@@ -230,7 +229,7 @@ def _seed(tmp_path_factory):
     root = tmp_path_factory.mktemp("goldens")
     mp = pytest.MonkeyPatch()
     mp.setattr(entrypoint_processor, "_generate_initial_xyz", _initial_xyz)
-    mp.setattr(admin_routes, "_admin_scheduler", lambda settings: _NoSlurm())
+    mp.setattr(admin_ops, "admin_scheduler", lambda settings: _NoSlurm())
     mp.setattr(admin_ops, "_disk_usage", None)
     mp.setattr(admin_ops, "_removal", None)
     mp.setattr(state_analysis, "_ANALYSIS_CACHE", {})
