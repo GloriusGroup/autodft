@@ -255,8 +255,14 @@ def _atom_rejection(check: dict, metadata: dict, wanted: set[str],
     if found:
         return (f"The optimisation header has {found[0]}, which ORCA cannot run on a single atom; "
                 f"its optimisation stage runs as Freq alone.")
-    if metadata.get("request_ox") and (check.get("max_atomic_number") or 0) - (check.get("charge") or 0) == 1:
+    z, charge = check.get("max_atomic_number") or 0, check.get("charge") or 0
+    if metadata.get("request_ox") and z - charge == 1:
         return "Oxidising a one-electron atom leaves no electrons to calculate."
+    if metadata.get("request_red"):
+        from autodft.engine.entrypoint_processor import full_shell
+
+        if full_shell(z, charge):
+            return "Reducing an atom with a full valence shell puts the electron into the next shell, unbound."
     refused = sorted(LABELS[key] for key in wanted if key in _NEEDS_VIBRATIONS)
     if refused:
         return f"{', '.join(refused)} needs molecular vibrations, which a single atom does not have."

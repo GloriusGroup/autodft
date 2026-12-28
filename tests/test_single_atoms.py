@@ -120,6 +120,34 @@ def test_a_one_electron_atom_cannot_be_oxidised():
     assert categories.rejection(check, {"request_red": True}, None, None) is None
 
 
+@pytest.mark.parametrize("smiles,full", [
+    ("[F-]", True), ("[Cl-]", True), ("[O-2]", True), ("[Ar]", True), ("[He]", True), ("[H-]", True),
+    ("[Na+]", False), ("[Mg+2]", False), ("[Cl]", False), ("[H]", False), ("[Zn+2]", False), ("[Zn]", False),
+])
+def test_reduction_of_a_full_valence_shell_is_refused(smiles, full):
+    check = ep.validate_smiles(smiles)
+    reason = categories.rejection(check, {"request_red": True}, None, None)
+    assert ep.full_shell(check["max_atomic_number"], check["charge"]) is full
+    assert (reason is not None and "full valence shell" in reason) is full
+
+
+@pytest.mark.parametrize("smiles,verticals", [
+    ("[F-]", ["singlepoint_vert_ox", "singlepoint_vert_spin_change"]),
+    ("[Ar]", ["singlepoint_vert_ox", "singlepoint_vert_spin_change"]),
+    ("[Na+]", ["singlepoint_vert_ox", "singlepoint_vert_red", "singlepoint_vert_spin_change"]),
+])
+def test_a_full_valence_shell_gets_no_vertical_reduction(engine, tmp_path, smiles, verticals):
+    with Session(engine) as session:
+        _queue(session, smiles)
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        state, opt = _s0(session)
+        create_verticals(session, state, state.singlepoint_header_id, opt.input_geometry_id, opt.id)
+        session.commit()
+        made = session.exec(select(ComputationTask).where(ComputationTask.depends_on_task_id == opt.id)).all()
+        assert sorted(t.task_type.value for t in made) == verticals
+
+
 @pytest.mark.parametrize("token", ["COpt", "L-Opt", "OptTS", "ScanTS", "OptH"])
 def test_an_opt_job_type_freq_cannot_strip_is_refused(token):
     reason = categories.rejection(ATOM, {}, f"!B3LYP {token} Freq\n", DEFAULT_HEADER_SINGLEPOINT)
@@ -158,18 +186,26 @@ def _settings(tmp_path) -> Settings:
 def test_states_skip_the_conformer_search(engine, tmp_path):
     settings = _settings(tmp_path)
     with Session(engine) as session:
-        _queue(session, "[F-]", request_T1=True, request_ox=True, request_red=True)
+        _queue(session, "[F-]", request_T1=True, request_ox=True)
         assert ep.process_next_entrypoint(session, settings)
         session.commit()
         states = session.exec(select(MoleculeState)).all()
         assert {s.description: (s.charge, s.multiplicity) for s in states} == {
-            "S0": (-1, 1), "T1": (-1, 3), "ox": (0, 2), "red": (-2, 2)}
+            "S0": (-1, 1), "T1": (-1, 3), "ox": (0, 2)}
         for state in states:
             assert json.loads(state.metadata_json)[SINGLE_ATOM] == 9
             [task] = session.exec(select(ComputationTask).where(ComputationTask.state_id == state.id)).all()
             assert task.task_type == TaskType.optimization
             geometry = session.get(MoleculeGeometry, task.input_geometry_id)
             assert geometry.xyz_data == "1\nSingle atom\nF 0.000000 0.000000 0.000000"
+
+
+def test_red_of_a_full_shell_is_refused_at_expansion(engine, tmp_path):
+    with Session(engine) as session:
+        entry = _queue(session, "[F-]", request_red=True)
+        ep.process_next_entrypoint(session, _settings(tmp_path))
+        session.commit()
+        assert "full valence shell" in session.get(CalculationEntrypoint, entry.id).processing_error
 
 
 def test_ir_is_refused_at_expansion(engine, tmp_path):
@@ -351,3 +387,11 @@ def test_the_api_refuses_ir_for_an_atom():
     reason, check = reject_reason(SubmitRequest(smiles="[Br-]", request_spec_ir=True), "[Br-]", headers, {})
     assert check["single_atom"] and reason == "IR needs molecular vibrations, which a single atom does not have."
     assert reject_reason(SubmitRequest(smiles="[Br-]", request_ox=True), "[Br-]", headers, {})[0] is None
+
+
+def test_the_api_refuses_red_for_a_full_shell():
+    from autodft.api.submission import SubmitRequest, reject_reason
+
+    headers = ("!GOAT XTB\n", DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT)
+    assert "full valence shell" in reject_reason(SubmitRequest(smiles="[F-]", request_red=True), "[F-]", headers, {})[0]
+    assert reject_reason(SubmitRequest(smiles="[Na+]", request_red=True), "[Na+]", headers, {})[0] is None

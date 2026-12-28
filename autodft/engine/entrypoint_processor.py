@@ -730,6 +730,15 @@ def atom_multiplicity(z: int, electrons: int) -> Optional[int]:
     return min(p, 6 - p) + 1
 
 
+def full_shell(z: int, charge: int) -> bool:
+    """Whether a lone main-group atom with *charge* <= 0 has a full valence shell (1s2, s2p6): an added
+    electron would go into the next shell, unbound."""
+    if z in _D_F_BLOCK or charge > 0:
+        return False
+    core = next(c for last, c in _CORES if z <= last)
+    return z - charge - core == (2 if z <= 2 else 8)
+
+
 def _atom_error(z: int, charge: int, multiplicity: int) -> Optional[str]:
     """Why a lone atom of element *z* cannot run with this charge and multiplicity, or None."""
     electrons = z - charge

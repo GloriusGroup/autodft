@@ -149,6 +149,7 @@ def category_flags(body: SubmitRequest) -> dict:
         "request_optimization": body.request_optimization,
         "request_singlepoint": body.request_singlepoint,
         "request_ox": body.request_ox,
+        "request_red": body.request_red,
     }
 
 

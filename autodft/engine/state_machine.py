@@ -708,6 +708,12 @@ def create_verticals(
     if atom and atom - state.charge <= 1 and TaskType.singlepoint_vert_ox in task_types:
         # Oxidising a one-electron atom leaves no electrons.
         task_types.remove(TaskType.singlepoint_vert_ox)
+    if atom and TaskType.singlepoint_vert_red in task_types:
+        from autodft.engine.entrypoint_processor import full_shell
+
+        if full_shell(atom, state.charge):
+            # F- + e, Ar + e: the electron goes into the next shell, unbound.
+            task_types.remove(TaskType.singlepoint_vert_red)
     for task_type in task_types:
         create_singlepoint_task(session, state.id, sp_header_id, output_geom_id, opt_task_id, task_type)
 
