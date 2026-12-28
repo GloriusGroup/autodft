@@ -2711,3 +2711,84 @@ def test_the_banner_of_a_project_without_reactions_is_unchanged():
     """, _projects_code(), _functions("fmtTime"))
     assert out["text"] == "<strong>2</strong> molecule(s) still running (1 active task)"
     assert out["detail"] == "1 of 3 complete"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_table_and_card_read_the_routes_fields_and_escape_them():
+    from autodft.analysis import transition_states as tsr
+    from autodft.api.routes import transition_states as routes
+    from autodft.models import Molecule
+    from autodft.models.ts_reaction import TsReaction
+
+    evil = "<img src=x onerror=alert(1)>"
+    species = {"smiles": "C#N" + evil, "molecule_id": 1, "description": "S0" + evil, "multiplicity": 1,
+               "charge": 0, "conformer": 1, "e_sp": -93.30, "g": -93.29, "pinned": True}
+    conf = {"conformer": 0, "ts_opt_task_id": 7, "sp_task_id": 9, "status": "successful",
+            "e_sp": -93.22, "g": -93.21,
+            "imaginary_cm": -1116.5, "ts_character": 0.93, "rmsd": 0.0, "duplicate": False, "xyz": "1\n\nH 0 0 0\n",
+            "mode": [[0.1, 0.0, 0.0]], "active_bonds": [{"label": "N2-H3" + evil, "length": 1.21}],
+            "irc": {"task_id": 8, "status": "successful", "verdict": "ok"}}
+    reaction = TsReaction(id=3, project_name="nho/p", host_molecule_id=9, reactant_state_ids="[1]",
+                          product_state_ids="[2]", orca_version="7.0", stage="done", status="successful",
+                          error=evil)
+    payload = tsr.finish({"conformers": [conf], "solvated": False, "tasks": [], "neb": None,
+                          "species": {"reactants": [species], "products": [dict(species, e_sp=-93.28, g=-93.27)]}},
+                         reaction)
+    reaction.results_json = json.dumps(payload)
+    row = routes._row(reaction, Molecule(id=9, smiles="C#N>>[C-]#[NH+]" + evil, project_name="nho/p"), {})
+    detail = {**row, "spin_sets": None, "active_bonds": None, "mapped_smiles": evil, "results": payload}
+    script = (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+        r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
+        + "var tsState = {open: {}, viewers: {}};\nvar TS_OPEN_SHELL = 'x';\n"
+        + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsStageCell", "tsRow",
+                     "tsTable", "tsBarrierItems", "tsProfileSvg", "tsNebSvg", "tsConformerRows", "tsSpeciesLine",
+                     "tsOpenShellSinglet", "tsCard")
+        + f"\nprocess.stdout.write(JSON.stringify([tsTable([{json.dumps(row)}], 'kcal'),"
+        + f" tsCard({json.dumps(detail)}, 'kcal')]));")
+    table, card = _node(script)
+    dg = payload["barriers"]["forward"]["dG_kcal"]
+    assert row["summary"]["dG_fwd_kcal"] == dg
+    for html in (table, card):
+        assert evil not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
+        assert f"{dg:.2f}" in html and "1117i" in html
+    assert 'data-ts-id="3"' in table and "✓" in table
+    assert 'data-ts-card="3"' in card and 'data-conf="0"' in card and "reported" in card
+    assert "ts-profile-svg" in card
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_every_3d_viewer_is_stopped_and_released_when_it_goes():
+    script = (r"""
+        var log = [];
+        function V(name) {
+            return {stopAnimate: function () { log.push(name + ' stop'); },
+                    clear: function () { log.push(name + ' clear'); }};
+        }
+        var tsState = {viewers: {tsModeViewer1: {viewer: V('m1')}, tsModeViewer2: {viewer: V('m2')}},
+                       preview: V('p')};
+        """ + _functions("tsReleaseViewer", "tsDropViewer", "tsStopViewers") + r"""
+        tsDropViewer('tsModeViewer1');
+        var after = Object.keys(tsState.viewers);
+        tsStopViewers();
+        process.stdout.write(JSON.stringify([log, after, Object.keys(tsState.viewers), tsState.preview]));
+    """)
+    log, after, left, preview = _node(script)
+    assert log == ["m1 stop", "m1 clear", "m2 stop", "m2 clear", "p stop", "p clear"]
+    assert after == ["tsModeViewer2"] and left == [] and preview is None
+    core = (STATIC / "core.js").read_text()
+    assert "if (route !== 'projects.transition-states' && typeof tsStopViewers === 'function') tsStopViewers();" in core
+    js = (STATIC / "transition_states.js").read_text()
+    # Hide, a closed card, a project switch and a new preview release theirs.
+    assert "tsDropViewer('tsModeViewer' + id);\n        tsRender();" in js
+    assert "else tsDropViewer(k);" in js and "tsStopViewers();\n        tsState.open = {};" in js
+    assert "if (tsState.preview) tsReleaseViewer(tsState.preview);\n    tsState.preview = null;" in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_reload_restores_the_product_by_its_species_not_its_place():
+    script = _functions("tsCandidateKeys") + r"""
+        var c = {singles: [{products: [{state_id: 31}]}, {products: [{state_id: 33}]}],
+                 pairs: [{products: [{state_id: 31}, {state_id: 40}]}]};
+        process.stdout.write(JSON.stringify(tsCandidateKeys(c)));
+    """
+    assert _node(script) == [["s0", "31"], ["s1", "33"], ["p0", "31,40"]]

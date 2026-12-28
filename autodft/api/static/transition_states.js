@@ -1,11 +1,30 @@
 // ── Project Overview > Transition states subpage ────────────────
 
 // species: /ts/species; candidates: /ts/candidates of the picked reactants; open: {id: detail} of the open cards.
+// viewers: {element id: {viewer, label}} of the mode views; preview: the preview's viewer.
 var tsState = { project: null, species: null, reactions: null, candidates: null, open: {}, unit: 'kcal',
-                viewers: {} };
+                viewers: {}, preview: null, deleting: null };
 
 var TS_OPEN_SHELL = 'Open-shell singlet side: barriers from restricted references are unreliable ' +
                     '(broken-symmetry UKS is out of scope).';
+
+// A viewer stops animating and lets its WebGL context go.
+function tsReleaseViewer(viewer) {
+    try { viewer.stopAnimate(); } catch (_) {}
+    try { viewer.clear(); } catch (_) {}
+}
+
+function tsDropViewer(vid) {
+    if (tsState.viewers[vid]) tsReleaseViewer(tsState.viewers[vid].viewer);
+    delete tsState.viewers[vid];
+}
+
+// Every 3D view of the page: on leaving it and on a project switch.
+function tsStopViewers() {
+    Object.keys(tsState.viewers).forEach(tsDropViewer);
+    if (tsState.preview) tsReleaseViewer(tsState.preview);
+    tsState.preview = null;
+}
 
 function tsApi(path) {
     return '/api/projects/' + projectPath(tsState.project) + '/ts' + path;
@@ -120,6 +139,8 @@ function tsSyncForm(want) {
 }
 
 function tsClearPreview() {
+    if (tsState.preview) tsReleaseViewer(tsState.preview);
+    tsState.preview = null;
     document.getElementById('tsPreview').innerHTML = '';
 }
 
@@ -174,7 +195,8 @@ async function tsLoadCandidates(keep) {
         document.getElementById('tsCharge').textContent = c.charge + ' (' + c.formula + ')';
         tsRenderProducts(c);
         if (keep && keep.product) {
-            var radio = host.querySelector('input[value="' + keep.product + '"]');
+            var key = tsCandidateKeys(c).filter(function (k) { return k[1] === keep.product; })[0];
+            var radio = key && host.querySelector('input[value="' + key[0] + '"]');
             if (radio) radio.checked = true;
         }
     } catch (err) {
@@ -208,11 +230,20 @@ function tsRenderForm(keep) {
     return tsLoadCandidates(keep);
 }
 
+// [[radio value, product state ids]] of every candidate.
+function tsCandidateKeys(c) {
+    function ids(x) { return x.products.map(function (p) { return p.state_id; }).join(','); }
+    return c.singles.map(function (x, i) { return ['s' + i, ids(x)]; })
+        .concat(c.pairs.map(function (x, i) { return ['p' + i, ids(x)]; }));
+}
+
+// The picks to restore after a reload; the product by its state ids, not its place in the list.
 function tsFormSnapshot() {
-    var picked = document.querySelector('input[name="tsProduct"]:checked');
+    var c = tsCandidate();
     return { family: document.getElementById('tsFamily').value,
              r1: document.getElementById('tsReactant1').value, r2: document.getElementById('tsReactant2').value,
-             product: picked ? picked.value : null, mult: document.getElementById('tsMult').value };
+             product: c ? c.products.map(function (p) { return p.state_id; }).join(',') : null,
+             mult: document.getElementById('tsMult').value };
 }
 
 // ── Preview (3D: active bonds as red cylinders, broken ones dashed) ──
@@ -258,7 +289,8 @@ async function tsDrawPreview(xyz, p) {
         var $3D = await load3Dmol();
         if (document.getElementById('tsPreviewViewer') !== el) return;
         var atoms = tsAtoms(xyz);
-        var viewer = $3D.createViewer(el, { backgroundColor: 'white' });
+        if (tsState.preview) tsReleaseViewer(tsState.preview);
+        var viewer = tsState.preview = $3D.createViewer(el, { backgroundColor: 'white' });
         viewer.addModel(xyz, 'xyz');
         viewer.setStyle({}, { stick: { radius: 0.12 }, sphere: { scale: 0.22 } });
         var labelled = {};
@@ -327,6 +359,11 @@ async function tsStart() {
     feedback.textContent = 'Reaction #' + row.id + ' created; the controller maps it on its next tick.';
     feedback.className = 'submit-feedback success';
     invalidateProjects();
+    // No product stays picked: a second click would start the same reaction again.
+    tsLoadCandidates().then(function () {
+        feedback.textContent = 'Reaction #' + row.id + ' created; the controller maps it on its next tick.';
+        feedback.className = 'submit-feedback success';
+    });
     await tsLoadReactions().catch(ignoreAbort);
 }
 
@@ -386,7 +423,7 @@ function tsTable(rows, unitKey) {
            '<th>Stage</th><th>ΔG‡ fwd (' + u + ')</th><th>ΔE‡ fwd</th><th>ΔG‡ rev</th><th>ΔG<sub>r</sub></th>' +
            '<th>ν‡ (cm⁻¹)</th><th>IRC</th><th>NEB</th><th></th></tr></thead>' +
            '<tbody id="tsReactionsBody">' + rows.map(function (r) { return tsRow(r, unitKey); }).join('') +
-           '</tbody></table></div><div id="tsDeleteSlot"></div></div>';
+           '</tbody></table></div></div>';
 }
 
 // ── Reaction card ──
@@ -563,10 +600,11 @@ function tsRender() {
     Object.keys(tsState.viewers).forEach(function (k) {
         var slot = document.getElementById(k);
         if (slot && keep[k]) slot.replaceWith(keep[k]);
-        else delete tsState.viewers[k];
+        else tsDropViewer(k);
     });
     var meta = tsState.reactions && tsState.reactions.length
-        ? tsState.reactions.length + ' reaction(s); barriers from the separated species, the reported TS = lowest G whose IRC confirmed it'
+        ? tsState.reactions.length + ' reaction(s); barriers from the separated species; the reported TS = ' +
+          'lowest-G conformer, barriers once its IRC confirms it'
         : '';
     document.getElementById('tsMeta').textContent = meta;
 }
@@ -599,7 +637,7 @@ async function tsLoadReactions() {
 function tsToggle(id) {
     if (tsState.open[id]) {
         delete tsState.open[id];
-        delete tsState.viewers['tsModeViewer' + id];
+        tsDropViewer('tsModeViewer' + id);
         tsRender();
         return;
     }
@@ -623,11 +661,13 @@ async function tsPrepareDelete(id) {
     var project = tsState.project;
     var res;
     try { res = await sendJSON('GET', tsApi('/' + id + '/delete-preview'), undefined, 'Measuring what a delete removes…'); }
-    catch (err) { ignoreAbort(err); return; }
+    catch (err) {
+        if (isAbort(err)) return;
+        res = { ok: false, status: 0, data: { detail: err.message } };
+    }
     if (tsState.project !== project) return;
     if (!res.ok) { alert('Could not load preview: ' + (detailText(res.data.detail) || res.status)); return; }
     var p = res.data;
-    slot = document.getElementById('tsDeleteSlot');
     slot.innerHTML = '<div class="admin-confirm" id="tsDeleteBox"><div class="admin-summary">' +
         'This permanently deletes reaction #' + escHtml(id) + ' and its host molecule:\n  ' +
         escHtml(adminRowsLine(p.rows)) + '\n  raw data   ' + escHtml(atLeast(p.files) + p.files.human) + '</div>' +
@@ -646,7 +686,9 @@ async function tsPrepareDelete(id) {
             return;
         }
         this.disabled = true;
-        var out = await sendJSON('POST', tsApi('/' + id + '/delete'), { confirm: typed }, 'Deleting reaction #' + id + '…');
+        var out;
+        try { out = await sendJSON('POST', tsApi('/' + id + '/delete'), { confirm: typed }, 'Deleting reaction #' + id + '…'); }
+        catch (err) { out = { ok: false, status: 0, data: { detail: err.message } }; }
         if (!out.ok) {
             feedback.textContent = detailText(out.data.detail) || 'HTTP ' + out.status;
             feedback.className = 'submit-feedback error';
@@ -654,30 +696,18 @@ async function tsPrepareDelete(id) {
             return;
         }
         invalidateProjects();
+        slot.innerHTML = '';
         delete tsState.open[id];
+        tsDropViewer('tsModeViewer' + id);
         await tsLoadReactions().catch(ignoreAbort);
     });
 }
 
 // ── Downloads and the imaginary mode ──
 
-async function tsDownload(id, kind, task) {
-    var status = document.getElementById('tsFileStatus' + id);
+function tsDownload(id, kind, task) {
     var url = tsApi('/' + id + '/files/' + kind) + (task ? '?task_id=' + encodeURIComponent(task) : '');
-    try {
-        var resp = await loadingFetch('Downloading ' + kind + '…', url, { headers: { Range: 'bytes=0-0' } });
-        // 416: an empty file.
-        if (!resp.ok && resp.status !== 416) throw await apiError(resp);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = '';  // the server's filename
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        if (status) status.textContent = '';
-    } catch (e) {
-        if (status) status.innerHTML = errHtml('Download failed: ', e);
-    }
+    return downloadProbed('Downloading ' + kind + '…', url, document.getElementById('tsFileStatus' + id));
 }
 
 function tsConformer(id, n) {
@@ -748,6 +778,15 @@ function tsModeFrames(xyz, mode, frames) {
     return out.join('\n') + '\n';
 }
 
+// The conformer's mode from the payload; read from its .out for a payload collected before the mode was stored.
+async function tsModeOf(id, c) {
+    if (c.mode) return { freq: c.imaginary_cm, mode: c.mode };
+    var resp = await loadingFetch('Reading the imaginary mode…',
+        tsApi('/' + id + '/files/out') + '?task_id=' + encodeURIComponent(c.ts_opt_task_id));
+    if (!resp.ok) throw await apiError(resp);
+    return tsImaginaryMode(await resp.text());
+}
+
 async function tsShowMode(id, n) {
     var c = tsConformer(id, n);
     var vid = 'tsModeViewer' + id;
@@ -760,27 +799,30 @@ async function tsShowMode(id, n) {
     }
     var project = tsState.project;
     status.className = 'sa-card-note';
-    status.textContent = 'Reading the frequencies of conformer ' + n + '…';
+    status.textContent = 'Reading the imaginary mode of conformer ' + n + '…';
     try {
         var lib = load3Dmol();
-        var resp = await loadingFetch('Reading the imaginary mode…',
-            tsApi('/' + id + '/files/out') + '?task_id=' + encodeURIComponent(c.ts_opt_task_id));
-        if (!resp.ok) throw await apiError(resp);
-        var found = tsImaginaryMode(await resp.text());
+        var found = await tsModeOf(id, c);
         var $3D = await lib;
-        if (tsState.project !== project) return;
+        if (tsState.project !== project || !tsState.open[id]) return;
         status = document.getElementById('tsModeStatus' + id);
         var el = document.getElementById(vid);
         if (!status || !el) return;
         if (!found || found.mode.length !== tsAtoms(c.xyz).length) {
-            status.textContent = 'Conformer ' + n + ': its output has no imaginary mode to animate.';
+            status.textContent = 'Conformer ' + n + ': no imaginary mode to animate.';
             return;
         }
         var label = 'Conformer ' + n + ' · ν‡ ' + tsImag(found.freq) + ' cm⁻¹ (displacements exaggerated)';
         el.style.display = '';
-        if (tsState.viewers[vid]) { try { tsState.viewers[vid].viewer.clear(); } catch (_) {} }
-        el.innerHTML = '';
-        var viewer = $3D.createViewer(el, { backgroundColor: 'white' });
+        // One viewer per card: Mode again swaps its frames.
+        var viewer = tsState.viewers[vid] && tsState.viewers[vid].viewer;
+        if (viewer) {
+            viewer.stopAnimate();
+            viewer.removeAllModels();
+        } else {
+            el.innerHTML = '';
+            viewer = $3D.createViewer(el, { backgroundColor: 'white' });
+        }
         viewer.addModelsAsFrames(tsModeFrames(c.xyz, found.mode, 20), 'xyz');
         viewer.setStyle({}, { stick: { radius: 0.12 }, sphere: { scale: 0.22 } });
         viewer.zoomTo();
@@ -803,15 +845,23 @@ async function loadTransitionStatesPage() {
     var body  = document.getElementById('tsBody');
     var same = tsState.project === name;
     var keep = same && tsState.species ? tsFormSnapshot() : {};
+    tsState.species = tsState.reactions = tsState.candidates = null;
     if (!same) {
+        tsStopViewers();
         tsState.open = {};
-        tsState.viewers = {};
         document.getElementById('tsMapped').value = '';
         tsClearPreview();
         document.getElementById('tsNewFeedback').textContent = '';
+        document.getElementById('tsDeleteSlot').innerHTML = '';
+        // Nothing of the last project's form stays pickable.
+        ['tsFamily', 'tsReactant1', 'tsReactant2'].forEach(function (id) {
+            document.getElementById(id).innerHTML = '';
+        });
+        document.getElementById('tsCharge').textContent = '–';
+        tsRenderProducts(null);
+        tsSyncForm();
     }
     tsState.project = name;
-    tsState.species = tsState.reactions = tsState.candidates = null;
     if (!name) {
         empty.style.display = 'block';
         body.style.display = 'none';

@@ -84,11 +84,9 @@ async function applySpExtras() {
 }
 
 // One byte probed under the overlay, so a missing file says so; then the browser streams it to disk.
-async function downloadTaskFile(tid, kind) {
-    var status = document.getElementById('spExtrasStatus');
-    var url = '/api/projects/' + projectPath(molsSp.project) + '/tasks/' + encodeURIComponent(tid) + '/files/' + kind;
+async function downloadProbed(label, url, status) {
     try {
-        var resp = await loadingFetch('Downloading .' + kind + '…', url, { headers: { Range: 'bytes=0-0' } });
+        var resp = await loadingFetch(label, url, { headers: { Range: 'bytes=0-0' } });
         // 416: an empty file.
         if (!resp.ok && resp.status !== 416) throw await apiError(resp);
         var a = document.createElement('a');
@@ -97,10 +95,15 @@ async function downloadTaskFile(tid, kind) {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        status.textContent = '';
+        if (status) status.textContent = '';
     } catch (e) {
-        status.innerHTML = errHtml('Download failed: ', e);
+        if (status) status.innerHTML = errHtml('Download failed: ', e);
     }
+}
+
+function downloadTaskFile(tid, kind) {
+    var url = '/api/projects/' + projectPath(molsSp.project) + '/tasks/' + encodeURIComponent(tid) + '/files/' + kind;
+    return downloadProbed('Downloading .' + kind + '…', url, document.getElementById('spExtrasStatus'));
 }
 
 // Pinned with SRI; loaded on the first viewer opened.

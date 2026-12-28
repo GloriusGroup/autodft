@@ -399,6 +399,8 @@ function currentRoute() {
 function activateRoute(route) {
     if (ROUTES.indexOf(route) === -1) route = 'submit';
     loadingRetireReads();
+    // A hidden page keeps no 3D viewer animating.
+    if (route !== 'projects.transition-states' && typeof tsStopViewers === 'function') tsStopViewers();
     document.querySelectorAll('.cancelled-note').forEach(function (el) { el.remove(); });
     document.querySelectorAll('.page').forEach(function (el) {
         el.classList.toggle('active', el.dataset.page === route);

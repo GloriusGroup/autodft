@@ -799,7 +799,8 @@ class TestPerKindFlags:
 def test_a_download_click_probes_one_byte_then_navigates_or_says_what_is_missing():
     from tests.test_dashboard import _functions
 
-    script = (_functions("projectPath", "escHtml", "isAbort", "errHtml", "detailText", "apiError", "downloadTaskFile") + """
+    script = (_functions("projectPath", "escHtml", "isAbort", "errHtml", "detailText", "apiError", "downloadProbed",
+                         "downloadTaskFile") + """
 var CANCELLED_HTML = 'cancelled';
 var status = { textContent: 'old', innerHTML: '' };
 var clicked = [], probes = [], blobs = 0;
