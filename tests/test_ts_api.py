@@ -329,6 +329,21 @@ def test_retry_restarts_a_failed_reaction_and_refuses_a_running_one(env):
     assert (response.json()["status"], response.json()["error"]) == ("created", None)
 
 
+def test_reassigning_a_project_moves_its_reactions(env):
+    client, keys, _, ids = env
+    [row] = _create(client, keys, ids).json()["created"]
+    with get_session() as session:
+        accounts.create_user(session, "lab")
+    response = client.post("/api/admin/projects/nho:p/reassign", json={"owner": "lab"}, headers=keys["admin"])
+    assert response.status_code == 200, response.text
+    [listed] = client.get("/api/projects/lab:p/ts", headers=keys["admin"]).json()
+    assert listed["id"] == row["id"]
+    assert client.get(URL, headers=keys["nho"]).status_code == 404
+    assert client.get(URL, headers=keys["admin"]).json() == []
+    with get_session() as session:
+        assert session.get(TsReaction, row["id"]).project_name == "lab/p"
+
+
 # -- delete ----------------------------------------------------------------------
 
 def test_delete_preview_and_typed_confirmation(env):
