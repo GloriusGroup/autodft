@@ -233,3 +233,39 @@ def test_ts_goat_ensemble(version, tmp_path):
     result = OrcaParser().check_output(copied(version, "ts_goat", tmp_path), "confsearch")
     assert result.success and result.conformers
     assert all(block.splitlines()[0].strip() == "7" for block in result.conformers)
+
+
+def test_ts_opt_reads_its_own_geometry_whatever_else_is_in_the_folder(version, tmp_path):
+    work = copied(version, "ts_opt", tmp_path)
+    shutil.copy(FIXTURES / version / "ts_neb" / ts_parser.NEB_TS_XYZ, work)
+    assert OrcaParser().check_output(work, "ts_opt").success
+    (work / "input.xyz").write_text((FIXTURES / version / "ts_neb" / ts_parser.NEB_TS_XYZ).read_text())
+    assert failed(OrcaParser().check_output(work, "ts_opt")) == {TS_MODE}
+
+
+def test_verdict_geometry_of_another_size_fails_ts_mode():
+    assert not ts_parser.ts_mode_verdict([-500.0], [STRETCH], np.zeros((7, 3)), GATE)[TS_MODE]
+
+
+@pytest.mark.parametrize("gate", ["[1, 2]", '{"floor": -100.0}', json.dumps({**GATE, "active_bonds": [[0, 9]]}),
+                                  json.dumps({**GATE, "union_bonds": None}), "{broken"])
+def test_malformed_ts_json_fails_ts_mode(version, gate, tmp_path):
+    work = copied(version, "ts_opt", tmp_path)
+    (work / "ts.json").write_text(gate)
+    assert failed(OrcaParser().check_output(work, "ts_opt")) == {TS_MODE}
+
+
+def test_ts_types_log_no_imaginary_frequency_warning(version, tmp_path, caplog):
+    OrcaParser().check_output(copied(version, "ts_opt", tmp_path), "ts_opt")
+    assert "imaginary frequencies" not in caplog.text.lower()
+
+
+def test_state_tolerance_replaces_the_ts_json_one(version, tmp_path):
+    # Synthetic: the first real mode of the OptTS output turned into a second imaginary one at -60 cm-1.
+    work = copied(version, "ts_opt", tmp_path)
+    text = (work / "output.out").read_text()
+    start = text.rindex("     7:  ")
+    end = text.index("\n", start)
+    (work / "output.out").write_text(text[:start] + "     7:     -60.00 cm**-1" + text[end:])
+    assert failed(OrcaParser().check_output(work, "ts_opt")) == {TS_MODE}
+    assert OrcaParser().check_output(work, "ts_opt", imag_freq_tolerance=-80).success

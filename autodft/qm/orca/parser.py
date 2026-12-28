@@ -16,8 +16,8 @@ from typing import Callable, Optional
 import numpy as np
 
 from autodft.qm.base import QMResult
-from autodft.qm.orca.blocks import has_keyword
 from autodft.qm.orca import ts_parser
+from autodft.qm.orca.blocks import has_keyword
 from autodft.qm.orca.spectra_parser import last_float
 from autodft.qm.orca.ts_parser import IRC_ENDPOINTS, NEB_CONVERGENCE, NEB_INTERMEDIATE, TS_MODE, TS_MODE_SOFT
 
@@ -256,17 +256,28 @@ def _neb_checks(out: _Output) -> dict[str, bool]:
             NEB_INTERMEDIATE: not summary.intermediate_found}
 
 
-def _ts_mode_checks(out: _Output) -> dict[str, bool]:
+def _ts_mode_checks(out: _Output, xyz_name: str) -> dict[str, bool]:
+    """The TS mode gate on the geometry in *xyz_name*; a missing or malformed ts.json fails it."""
     gate = ts_parser.read_ts_json(out.job_path)
-    if gate is None:
+    if not isinstance(gate, dict):
         return {TS_MODE: False}
     if out.imag_freq_tolerance is not None:
         gate = {**gate, "tolerance": out.imag_freq_tolerance}
-    # A NEB-TS writes its TS to its own file; OptTS writes it over input.xyz.
-    xyz_name = ts_parser.NEB_TS_XYZ if (out.job_path / ts_parser.NEB_TS_XYZ).exists() else "input.xyz"
-    return ts_parser.ts_mode_verdict(
-        OrcaParser._extract_frequencies(out.content), OrcaParser.extract_imaginary_modes(out.content),
-        ts_parser.read_xyz(out.job_path / xyz_name), gate)
+    try:
+        return ts_parser.ts_mode_verdict(
+            OrcaParser._extract_frequencies(out.content), OrcaParser.extract_imaginary_modes(out.content),
+            ts_parser.read_xyz(out.job_path / xyz_name), gate)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return {TS_MODE: False}
+
+
+def _neb_ts_mode_checks(out: _Output) -> dict[str, bool]:
+    return _ts_mode_checks(out, ts_parser.NEB_TS_XYZ)
+
+
+def _opt_ts_mode_checks(out: _Output) -> dict[str, bool]:
+    # OptTS writes its final geometry over input.xyz.
+    return _ts_mode_checks(out, "input.xyz")
 
 
 def _irc_checks(out: _Output) -> dict[str, bool]:
@@ -285,8 +296,8 @@ _TYPE_CHECKS: dict[str, tuple[_Check, ...]] = {
     "singlepoint_soc": (_soc_checks,),
     "optimization_excited": (_libxc_checks, _excited_opt_checks),
     "ts_endpoints": (),
-    "ts_neb": (_neb_checks, _ts_mode_checks),
-    "ts_opt": (_ts_mode_checks,),
+    "ts_neb": (_neb_checks, _neb_ts_mode_checks),
+    "ts_opt": (_opt_ts_mode_checks,),
     "ts_irc": (_irc_checks,),
 }
 _RATE_CHECKS: tuple[_Check, ...] = (_libxc_checks, _rate_checks)
@@ -341,15 +352,16 @@ class OrcaParser:
             "Termination": main_content is not None or self._check_normal_termination(content),
             "Optimization Convergence": self._check_for_optimization_convergence(content, task_type),
             "SCF Convergence": self._check_scf_convergence(lowered),
-            "Imaginary Frequencies": self._check_for_imaginary_frequencies(
-                content,
-                IMAGINARY_FREQ_THRESHOLD if imag_freq_tolerance is None else imag_freq_tolerance,
-            ),
+            # TS types are judged by the TS mode gate instead.
+            **({} if task_type in _TS_MODE_TYPES else {
+                "Imaginary Frequencies": self._check_for_imaginary_frequencies(
+                    content,
+                    IMAGINARY_FREQ_THRESHOLD if imag_freq_tolerance is None else imag_freq_tolerance,
+                ),
+            }),
             # ORCA prints its normal-termination banner even after a module gave up.
             "No Error Banner": self._check_no_error_banner(lowered),
         }
-        if task_type in _TS_MODE_TYPES:
-            del checks["Imaginary Frequencies"]
         out = _Output(job_path, content, main_jobs, checks, imag_freq_tolerance)
         for check in _type_checks(task_type):
             checks.update(check(out))

@@ -157,7 +157,7 @@ def ts_mode_verdict(freqs: Sequence[float], modes: Sequence[np.ndarray], xyz: Op
     """
     imaginary = sorted(f for f in freqs if f < 0)
     floor, tolerance = ts_json["floor"], ts_json["tolerance"]
-    if not imaginary or not modes or xyz is None:
+    if not imaginary or not modes or xyz is None or np.shape(xyz) != np.shape(modes[0]):
         return {TS_MODE: False, TS_MODE_SOFT: True}
     character = active_bond_character(xyz, modes[0], ts_json["active_bonds"], ts_json["union_bonds"])
     others_ok = all(f >= tolerance and f >= floor for f in imaginary[1:])
