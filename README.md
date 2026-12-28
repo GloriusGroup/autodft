@@ -121,7 +121,7 @@ The loader merges two layers, highest-priority last:
    package), whatever the current directory. Every command but `run` exits 1,
    naming the host, before opening the database when
    `<data_path>/controller.lock` names another host (SQLite on NFS: one host
-   only); without a lock file it proceeds. `run` refuses through the lock itself
+   only); without a lock file it proceeds. `run` refuses through the lock itself.
 
 There are no environment overrides: a set `AUTODFT_DATA_PATH` (or any other
 of the removed `AUTODFT_*` settings variables) stops every command with an

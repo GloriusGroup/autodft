@@ -61,7 +61,8 @@ def _webapp_installed() -> bool:
     from importlib.util import find_spec
 
     try:
-        return all(find_spec(name) is not None for name in ("fastapi", "uvicorn", "multipart"))
+        multipart = find_spec("python_multipart") is not None or find_spec("multipart") is not None
+        return multipart and all(find_spec(name) is not None for name in ("fastapi", "uvicorn"))
     except ImportError:
         return False
 
