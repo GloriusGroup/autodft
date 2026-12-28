@@ -14,14 +14,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Collection, Optional, Tuple
 
-from sqlalchemy import case, func
+from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from autodft import accounts, categories
 from autodft.config import Settings
 from autodft.engine import circuit_breaker, conformer_selection, nmr_references, s0_seed
 from autodft.engine.state_machine import SINGLE_ATOM
-from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.geometry import MoleculeGeometry
 from autodft.models.header import ComputationHeader, header_ids_for
 from autodft.models.job import ComputationJob
@@ -535,10 +535,7 @@ def _get_next_entrypoint(
 
     # A tripped owner's entrypoints wait, so their backlog stays bounded. SQL
     # drops their known projects; project_owner() then decides each candidate.
-    meta = col(CalculationEntrypoint.request_metadata)
-    project = func.coalesce(
-        case((func.json_valid(meta), func.json_extract(meta, "$.project_name"))), "default",
-    )
+    project = func.coalesce(entry_project_column(), "default")
     statement = statement.where(
         project.notin_(circuit_breaker.projects_of(session, blocked_owners))
     )

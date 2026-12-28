@@ -15,7 +15,7 @@ from typing import Literal, Optional
 
 from sqlmodel import col, func, select
 
-from autodft import accounts, paths, schemas
+from autodft import paths, schemas
 from autodft.analysis import densities, spectroscopy
 from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
@@ -32,6 +32,7 @@ from autodft.extraction.extractor import _TREE_STEMS
 from autodft.models import (
     CalculationEntrypoint, ComputationJob, ComputationTask, JobResult, Molecule, MoleculeState, TaskStatus, TaskType,
 )
+from autodft.models.entrypoint import entry_project_column
 from autodft.models.enums import SLURM_STATUS_GROUPS
 from autodft.models.molecule import project_is_archived, species
 from autodft.models.state import state_metadata, state_order
@@ -127,10 +128,8 @@ def _project(name: str) -> dict:
             .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
         ).all():
             by_mol.setdefault(molecule_id, {})[TaskStatus(task_status).value] = count
-        # Entrypoints have no project column: matched on their metadata.
-        entries = [started for metadata, started in session.exec(
-            select(CalculationEntrypoint.request_metadata, CalculationEntrypoint.time_started)).all()
-            if accounts.metadata_project(metadata) == name]
+        entries = session.exec(select(CalculationEntrypoint.time_started)
+                               .where(entry_project_column() == name)).all()
         archived = bool(mols) and bool(project_is_archived(session, name))
         reactions = _reactions(session, name)
 
@@ -450,9 +449,10 @@ def _jobs(session, caller, name, status, type, limit, offset):
 
 
 def _entries(session, caller, name, where, order):
-    entries = visible_entrypoints(session.exec(select(CalculationEntrypoint).where(where).order_by(*order)).all(),
-                                  session, caller)
-    return [e for e in entries if not name or accounts.entry_project(e) == name]
+    if name:
+        where = where & (entry_project_column() == name)
+    return visible_entrypoints(session.exec(select(CalculationEntrypoint).where(where).order_by(*order)).all(),
+                               session, caller)
 
 
 def _queue(session, caller, name, status, type, limit, offset):

@@ -6,7 +6,7 @@ import json
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlmodel import case, col, func, select
+from sqlmodel import col, select
 
 from autodft import categories
 from autodft.api.identity import Identity
@@ -36,6 +36,7 @@ from autodft.engine import entrypoint_processor
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.extraction.results import imaginary_cutoff
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
+from autodft.models.entrypoint import entry_project_column
 from autodft.models.molecule import species
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
@@ -273,10 +274,9 @@ _EXTEND_STATES = (("T1", "request_T1"), ("ox", "request_ox"), ("red", "request_r
 
 def _extend_waiting(session, project: str, canonical: str, added: set, states: set) -> bool:
     """Whether an unprocessed extend entrypoint of *project* already covers *added* and *states*."""
-    meta = col(CalculationEntrypoint.request_metadata)
     for entry in session.exec(select(CalculationEntrypoint).where(
         CalculationEntrypoint.smiles == canonical, col(CalculationEntrypoint.time_started).is_(None),
-        case((func.json_valid(meta), func.json_extract(meta, "$.project_name"))) == project,
+        entry_project_column() == project,
     )).all():
         stored = json.loads(entry.request_metadata)
         have = {d for d, key in _EXTEND_STATES if stored.get(key)}

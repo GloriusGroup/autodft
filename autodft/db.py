@@ -143,6 +143,8 @@ def _migrate_sqlite_schema(engine) -> None:
 
     from sqlalchemy import text
 
+    from autodft.models.entrypoint import PROJECT_EXPRESSION
+
     additions = [
         # (table, column, type)
         ("computation_headers", "kind", "TEXT"),
@@ -173,6 +175,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("ix_computation_headers_owner_id",       "computation_headers(owner_id)"),
         ("ix_calculation_entrypoints_queue",
          "calculation_entrypoints(time_started, priority, time_created)"),
+        ("ix_calculation_entrypoints_project",    f"calculation_entrypoints({PROJECT_EXPRESSION})"),
     ]
 
     with engine.connect() as conn:

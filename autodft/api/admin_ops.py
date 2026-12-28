@@ -48,13 +48,12 @@ from typing import Optional
 from sqlmodel import Session, col, delete, func, select, update
 
 from autodft.models.enums import TERMINAL_SLURM_STATES, TRANSIENT_SLURM_STATES, TaskStatus, TaskType
-from autodft import accounts
 from autodft.api import project_jobs
 from autodft.config import Settings
 from autodft.db import get_session
 from autodft.engine.state_machine import SBATCH_FAILED
 from autodft.paths import safe_subdirectory
-from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.geometry import MoleculeGeometry
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
@@ -837,16 +836,10 @@ def _project_molecule_ids(session: Session, name: str) -> list[int]:
 def _queued_entrypoint_ids(session: Session, name: str) -> list[int]:
     """Entrypoint rows belonging to *name*.
 
-    ``CalculationEntrypoint`` has no project column -- the project lives
-    inside the ``request_metadata`` JSON -- so this filters in Python.
     Without it, wiping a project would leave its unprocessed submissions in
     the queue, and the controller would rebuild the project on the next tick.
     """
-    out: list[int] = []
-    for entry in session.exec(select(CalculationEntrypoint)).all():
-        if entry.id is not None and accounts.entry_project(entry) == name:
-            out.append(entry.id)
-    return out
+    return list(session.exec(select(CalculationEntrypoint.id).where(entry_project_column() == name)).all())
 
 
 def _descendants(session: Session, molecule_ids: list[int]) -> tuple[list[int], list[int], list[int], list[int]]:
