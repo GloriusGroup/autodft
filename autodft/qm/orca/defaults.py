@@ -4,15 +4,20 @@ Also holds the QZVPD and GFN2-xTB alternates and the ``SEED_HEADERS``
 rows a fresh database is seeded with.
 """
 
+# Selects g-xTB in a "! XTB" job (the patched xtb of the -gxtb ORCA builds).
+GXTB_BLOCK = (
+    "%xtb\n"
+    '  XTBInputString "--gxtb"\n'
+    "end\n"
+)
+
 # Method only: grid, convergence, RI, solvation, cores and memory are Advanced settings.
 # Conformer search at g-xTB through ORCA's GOAT driver: the bare "!GOAT XTB"
 # tag plus ``%xtb XTBInputString "--gxtb" end``.
 DEFAULT_HEADER_CONFSEARCH = (
     "!GOAT XTB\n"
-    "%xtb\n"
-    '  XTBInputString "--gxtb"\n'
-    "end\n"
-    "%GOAT\n"
+    + GXTB_BLOCK
+    + "%GOAT\n"
     "MAXEN 10.0\n"
     "ENDIFF 0.2\n"
     "RMSD 0.15\n"

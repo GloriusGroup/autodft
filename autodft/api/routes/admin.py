@@ -22,6 +22,7 @@ from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole
+from autodft.models.molecule import species
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ def _user_summary(session, user, counts: Optional[dict] = None) -> dict:
         molecules = session.exec(
             select(func.count())
             .select_from(Molecule)
-            .where(col(Molecule.project_name).in_([p.qualified_name for p in projects] or [""]))
+            .where(col(Molecule.project_name).in_([p.qualified_name for p in projects] or [""]), species())
         ).one()
     else:
         molecules = sum(counts.get(p.qualified_name, 0) for p in projects)
@@ -213,7 +214,7 @@ def api_users(identity: Identity = Depends(current_identity)):
     with get_session() as session:
         users = session.exec(select(User).order_by(col(User.username))).all()
         counts = dict(session.exec(
-            select(Molecule.project_name, func.count())
+            select(Molecule.project_name, func.count()).where(species())
             .group_by(Molecule.project_name)
         ).all())
         return [_user_summary(session, u, counts) for u in users]

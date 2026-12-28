@@ -7,3 +7,6 @@ CM_TO_EV = 1.239841984e-4
 # Boltzmann constant in eV/K and in Hartree/K.
 BOLTZMANN_EV = 8.617333262e-5
 BOLTZMANN_HARTREE = 3.166811563e-6
+# Hartree energy in kcal/mol; the molar gas constant in kcal/(mol K).
+HARTREE_TO_KCAL = 627.509474
+R_KCAL = 1.987204259e-3

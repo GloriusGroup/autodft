@@ -20,9 +20,10 @@ from autodft import categories
 from autodft.db import get_session
 from autodft.extraction import connectivity
 from autodft.models import ComputationJob, ComputationTask, Molecule, MoleculeState, TaskStatus, TaskType
+from autodft.models.molecule import species
 from autodft.models.result import JobResult
 from autodft.models.state import state_metadata
-from autodft.qm.orca import esd_parser
+from autodft.qm.orca import esd_parser, ts_parser
 from autodft.qm.orca.esd_parser import Rate
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD, IMAGINARY_FREQ_THRESHOLD_S1, OrcaParser
 from autodft.qm.orca.spectra_parser import (
@@ -46,12 +47,14 @@ STORED_TYPES = frozenset(
     if t.value.startswith("esd_") or t.value in {
         "optimization", "singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red",
         "singlepoint_vert_spin_change", "singlepoint_uvvis", "singlepoint_nmr", "singlepoint_soc",
+        "ts_opt", "ts_irc", "ts_singlepoint",
     }
 )
 
 
-def extract(task_type: str, output: str, input_text: Optional[str] = None, ir: bool = False) -> dict:
-    """Everything the analyses and exports read from one successful job."""
+def extract(task_type: str, output: str, input_text: Optional[str] = None, ir: bool = False,
+            job_path: Optional[Path] = None) -> dict:
+    """Everything the analyses and exports read from one successful job; *job_path* only for ts_*."""
     record: dict = {
         "energy": OrcaParser.extract_electronic_energy(output),
         "free_energy_correction": OrcaParser.extract_free_energy_correction(output),
@@ -81,7 +84,27 @@ def extract(task_type: str, output: str, input_text: Optional[str] = None, ir: b
         record["soc"] = _soc(output)
     elif task_type.startswith("esd_"):
         record["rates"] = [asdict(r) for r in esd_parser.rates(output)]
+    elif task_type == "ts_opt":
+        modes = OrcaParser.extract_imaginary_modes(output)
+        record["imaginary"] = OrcaParser.extract_imaginary_frequencies(output)
+        record["imaginary_modes"] = [m.tolist() for m in modes]
+        record["ts_character"] = _ts_character(job_path, modes)
+    elif task_type == "ts_irc":
+        ends = ts_parser.irc_ends(job_path) if job_path is not None else (None, None)
+        record["irc_end_xyz"] = list(ends)
     return record
+
+
+def _ts_character(job_path: Optional[Path], modes: list) -> Optional[float]:
+    """The OptTS mode's active-bond character (ts.json, final input.xyz); None when unreadable."""
+    gate = ts_parser.read_ts_json(job_path) if job_path is not None else None
+    xyz = ts_parser.read_xyz(job_path / "input.xyz") if job_path is not None else None
+    if not modes or not isinstance(gate, dict) or xyz is None or xyz.shape != modes[0].shape:
+        return None
+    try:
+        return ts_parser.active_bond_character(xyz, modes[0], gate["active_bonds"], gate["union_bonds"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
 
 
 def _reactivity(output: str) -> Optional[dict]:
@@ -121,7 +144,8 @@ def parse_job(task_type: str, job_path: Path, wants_ir: bool) -> Optional[dict]:
     if output is None:
         return None
     input_text = _read(job_path / "input.inp") if task_type == "singlepoint_nmr" else None
-    return extract(task_type, output, input_text, ir=wants_ir)
+    return extract(task_type, output, input_text, ir=wants_ir,
+                   job_path=job_path if task_type.startswith("ts_") else None)
 
 
 def _upsert(
@@ -243,7 +267,7 @@ def project_releases(session: Session, project: str) -> dict[str, list[Optional[
         .join(ComputationJob, ComputationJob.task_id == ComputationTask.id)
         .join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
         .join(Molecule, Molecule.id == MoleculeState.molecule_id)
-        .where(Molecule.project_name == project, col(ComputationJob.success).is_(True))
+        .where(Molecule.project_name == project, species(), col(ComputationJob.success).is_(True))
         .group_by(ComputationTask.task_type, ComputationJob.orca_version)
     ).all()
     order = {t: i for i, t in enumerate(TaskType)}
@@ -401,7 +425,8 @@ def resolve(
     if output is None:
         return record if record is not None and all(key in record for key in require) else None
     input_text = _read(path / "input.inp") if task_type == "singlepoint_nmr" else None
-    return extract(task_type, output, input_text, ir="ir_modes" in require)
+    return extract(task_type, output, input_text, ir="ir_modes" in require,
+                   job_path=path if task_type.startswith("ts_") else None)
 
 
 def for_task(session: Session, task: ComputationTask, require: Iterable[str] = ()) -> Optional[dict]:

@@ -158,6 +158,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("molecule_geometries",      "relative_energy", "REAL"),
         ("job_results",              "updated_at",      "DATETIME"),
         ("computation_jobs",         "orca_version",    "TEXT"),
+        ("molecules",                "kind",            "TEXT"),
     ]
     # The hot-path columns each tick filters by; scanned per task they would be quadratic.
     indexes = [
@@ -168,6 +169,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("ix_molecule_geometries_origin_task_id", "molecule_geometries(origin_task_id)"),
         ("ix_molecules_project_name",             "molecules(project_name)"),
         ("ix_molecules_priority",                 "molecules(priority)"),
+        ("ix_ts_reactions_project_name",          "ts_reactions(project_name)"),
         ("ix_computation_headers_owner_id",       "computation_headers(owner_id)"),
         ("ix_calculation_entrypoints_queue",
          "calculation_entrypoints(time_started, priority, time_created)"),

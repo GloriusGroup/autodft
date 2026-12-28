@@ -23,6 +23,7 @@
             <a class="nav-item nav-sub" data-route="projects.molecules"      href="#/projects/molecules">Molecules</a>
             <a class="nav-item nav-sub" data-route="projects.state-analysis" href="#/projects/state-analysis">State Analysis</a>
             <a class="nav-item nav-sub" data-route="projects.photophysics"   href="#/projects/photophysics">Photophysics</a>
+            <a class="nav-item nav-sub" data-route="projects.transition-states" href="#/projects/transition-states">Transition states</a>
             <a class="nav-item nav-sub" data-route="projects.methods"        href="#/projects/methods">Methods</a>
             <a class="nav-item" data-route="headers"  href="#/headers"> <span class="nav-icon">&#9881;</span> Headers</a>
             <a class="nav-item" data-route="admin"    href="#/admin">   <span class="nav-icon">&#9888;</span> Admin</a>
@@ -1029,6 +1030,93 @@
         <!-- /PAGE: Project Overview > Photophysics -->
 
         <!-- ============================================================ -->
+        <!-- PAGE: Project Overview > Transition states                    -->
+        <!-- ============================================================ -->
+        <section class="page" data-page="projects.transition-states">
+        <div class="page-header">
+            <div>
+                <h1>Project Overview · Transition states</h1>
+                <div class="subtitle">Barriers from NEB (g-xTB) → OptTS/Freq at the species' levels → IRC → TS conformers. Open a reaction for its profile, conformers and imaginary mode.</div>
+            </div>
+            <div class="form-group" style="min-width: 240px;">
+                <label for="projectSelectTS">Project</label>
+                <select id="projectSelectTS"><option value="">Loading...</option></select>
+            </div>
+        </div>
+
+        <div id="tsEmptyState" class="empty-state" style="padding: 60px 16px;">
+            Select a project to see its transition states.
+        </div>
+        <div id="tsBody" style="display: none;">
+            <div class="sa-card" id="tsNewSection" style="margin-bottom: 18px;">
+                <div class="sa-col-title">New reaction</div>
+                <div class="sa-card-note" id="tsNewNote">Only species of one method family (headers, Advanced settings, ORCA version) can react; products are listed only when atoms, charge and spin match.</div>
+                <div class="form-row">
+                    <div class="form-group" style="min-width: 320px;">
+                        <label for="tsFamily">Method family</label>
+                        <select id="tsFamily"></select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group" style="min-width: 300px;">
+                        <label for="tsReactant1">Reactant 1</label>
+                        <select id="tsReactant1"></select>
+                    </div>
+                    <div class="form-group" style="min-width: 300px;">
+                        <label for="tsReactant2">Reactant 2 (optional)</label>
+                        <select id="tsReactant2"></select>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 14px;">
+                    <label>Product(s) — only matching atoms, charge and spin are listed</label>
+                    <div id="tsProducts" class="sa-picks"><div class="sa-card-note">Pick a reactant first.</div></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Charge</label>
+                        <div id="tsCharge" class="mono" style="padding: 8px 0;">–</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="tsMult">TS multiplicity</label>
+                        <select id="tsMult" disabled></select>
+                    </div>
+                    <div class="form-group">
+                        <label>Priority</label>
+                        <div id="tsPriority" style="padding: 8px 0; font-size: 0.85rem; color: var(--text-secondary);">project default (the picked species' molecules', highest if they differ), fixed</div>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 14px;">
+                    <label for="tsMapped">Mapped SMILES override (optional)</label>
+                    <input type="text" id="tsMapped" maxlength="2000" autocomplete="off" spellcheck="false"
+                           placeholder="[CH2:1]=[CH:2]... >> ...">
+                </div>
+                <div id="tsWarn"></div>
+                <div class="form-row">
+                    <button type="button" class="btn" id="tsPreviewBtn" disabled>Preview mapping</button>
+                    <button type="button" class="btn" id="tsStartBtn" disabled>Start TS search</button>
+                    <span id="tsNewFeedback" class="submit-feedback"></span>
+                </div>
+                <div id="tsPreview"></div>
+            </div>
+
+            <div class="sa-toolbar">
+                <label for="tsUnit" style="font-size: 0.82rem; color: var(--text-secondary); display: flex; align-items: center; gap: 8px;">
+                    Energy unit
+                    <select id="tsUnit" style="background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 0.85rem;">
+                        <option value="kcal" selected>kcal/mol</option>
+                        <option value="kJ">kJ/mol</option>
+                        <option value="eV">eV</option>
+                    </select>
+                </label>
+                <div class="sa-meta" id="tsMeta"></div>
+            </div>
+            <div id="tsDeleteSlot"></div>
+            <div id="tsCards" class="sa-cards"></div>
+        </div>
+        </section>
+        <!-- /PAGE: Project Overview > Transition states -->
+
+        <!-- ============================================================ -->
         <!-- PAGE: Project Overview > Methods                              -->
         <!-- ============================================================ -->
         <section class="page" data-page="projects.methods">
@@ -1156,6 +1244,7 @@
     <script src="/static/molecules.js?v={{ static_version }}"></script>
     <script src="/static/analysis.js?v={{ static_version }}"></script>
     <script src="/static/methods.js?v={{ static_version }}"></script>
+    <script src="/static/transition_states.js?v={{ static_version }}"></script>
     <script src="/static/app.js?v={{ static_version }}"></script>
 </body>
 </html>

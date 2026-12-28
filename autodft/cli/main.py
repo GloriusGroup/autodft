@@ -10,6 +10,7 @@ from autodft.cli.admin import app as admin_app
 from autodft.cli.run import app as run_app
 from autodft.cli.status import app as status_app
 from autodft.cli.submit import app as submit_app
+from autodft.cli.ts import app as ts_app
 
 # Configure root logger for the CLI
 logging.basicConfig(
@@ -28,6 +29,7 @@ app.add_typer(submit_app, name="submit")
 app.add_typer(run_app, name="run")
 app.add_typer(status_app, name="status")
 app.add_typer(admin_app, name="admin")
+app.add_typer(ts_app, name="ts")
 
 
 @app.callback()

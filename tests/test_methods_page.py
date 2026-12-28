@@ -20,6 +20,7 @@ from autodft.models import (
     ComputationHeader, ComputationJob, ComputationTask, Molecule, MoleculeGeometry, MoleculeState,
     TaskStatus, TaskType,
 )
+from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import advanced
 from tests.conftest import api_client
 from tests.fixtures.advanced.generate import CASES, LEGACY_HEADERS
@@ -294,6 +295,18 @@ def test_pipeline_reports_the_current_config(seeded):
     assert pipeline["orca"] == {"versions": {"6.1": "orca", "7.0": "orca"}, "default_version": "7.0", "mpi_env": ""}
     assert pipeline["orca_versions"] == {"optimization": ["6.1.0"]}
     assert pipeline["orca_mixed"] == []
+
+
+def test_the_ts_ladders_are_listed_only_for_a_project_with_reactions(seeded):
+    session, out = seeded
+    assert not {"NebLadder", "OptTsLadder", "TightenTsOpt"} & set(out["pipeline"]["retry"])
+    host = session.exec(select(Molecule).where(Molecule.project_name == "nho/p")).first()
+    session.add(TsReaction(project_name="nho/p", host_molecule_id=host.id, reactant_state_ids="[]",
+                           product_state_ids="[]", orca_version="7.0"))
+    session.commit()
+    names = list(project_methods(session, _settings(), "nho/p")["pipeline"]["retry"])
+    assert names[3:8] == ["PerturbImaginaryMode", "NebLadder", "OptTsLadder", "TightenTsOpt", "RecoverSinglepointSCF"]
+    assert "NebLadder" not in project_methods(session, _settings(), "eve/q")["pipeline"]["retry"]
 
 
 def test_describe_reads_route_lines_and_blocks():

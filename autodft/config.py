@@ -123,6 +123,10 @@ class PipelineConfig:
     esd_tddft: StageConfig = field(default_factory=lambda: StageConfig(time_limit="10-00:00:00"))
     # Double-hybrid NMR (nmr_method "dh"): relaxed MP2 densities in pcSseg-3 take days for aromatics.
     nmr_dh: StageConfig = field(default_factory=lambda: StageConfig(time_limit="4-00:00:00"))
+    # Transition-state endpoint optimisations and NEB-TS at g-xTB or GFN2-xTB.
+    ts_xtb: StageConfig = field(
+        default_factory=lambda: StageConfig(time_limit="1-00:00:00", default_nprocs=8,
+                                            default_mem_per_core=1000))
     retry: RetryConfig = field(default_factory=RetryConfig)
 
 

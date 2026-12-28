@@ -15,7 +15,7 @@ from autodft.cli.options import cli_settings, config_option, project_option, req
 from autodft.db import get_session
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.job import ComputationJob
-from autodft.models.molecule import Molecule
+from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
 from autodft.models.enums import SLURM_STATUS_GROUPS, TaskStatus, TaskType
@@ -58,7 +58,7 @@ def overview(
 ) -> None:
     """Show an overall summary of the pipeline."""
     with _session(config) as session:
-        n_molecules = session.exec(select(func.count(Molecule.id))).one()
+        n_molecules = session.exec(select(func.count(Molecule.id)).where(species())).one()
         n_active_tasks = session.exec(
             select(func.count(ComputationTask.id)).where(
                 col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending])
@@ -108,7 +108,7 @@ def molecules(
     """List molecules in the database."""
     with _session(config) as session:
         require_known_project(project)
-        stmt = select(Molecule).order_by(col(Molecule.created_at).desc()).limit(limit)
+        stmt = select(Molecule).where(species()).order_by(col(Molecule.created_at).desc()).limit(limit)
         if project:
             stmt = stmt.where(Molecule.project_name == project)
         results = session.exec(stmt).all()

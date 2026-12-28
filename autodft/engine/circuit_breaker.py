@@ -40,14 +40,14 @@ logger = logging.getLogger(__name__)
 
 MARKER_DIRNAME = "circuit_breaker"
 
-# Category task types (UV/Vis, NMR, SOC, ESD rate jobs): their failures are
-# bounded per task already, and a category misconfiguration must not halt
-# every user's submissions. ESD S1/T1 optimisations still count, like every
-# optimisation.
+# Category task types (UV/Vis, NMR, SOC, ESD rate jobs) and transition-state
+# tasks: their failures are bounded per task already, a category misconfiguration
+# must not halt every user's submissions, and a failed TS search is chemistry.
+# ESD S1/T1 optimisations still count, like every optimisation.
 _CATEGORY_TASK_TYPES = tuple(
     v.value for v in TaskType
     if v.value in ("singlepoint_uvvis", "singlepoint_nmr", "singlepoint_soc")
-    or v.value.startswith("esd_")
+    or v.value.startswith("esd_") or v.value.startswith("ts_")
 )
 
 

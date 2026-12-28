@@ -23,6 +23,7 @@ from autodft.analysis.units import BOLTZMANN_HARTREE
 from autodft.db import get_session
 from autodft.extraction import results
 from autodft.models import ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
+from autodft.models.molecule import species
 from autodft.models.state import metadata_value, state_metadata
 from autodft.paths import export_dir, safe_subdirectory
 from autodft.qm.orca.spectra_parser import IRMode
@@ -227,6 +228,7 @@ def pending_nmr_references(project_name: str, settings=None) -> list[str]:
             .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
             .where(
                 Molecule.project_name == project_name,
+                species(),
                 MoleculeState.description == "S0",
                 metadata_value("request_spec_nmr") == 1,
             )
@@ -305,7 +307,7 @@ def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[boo
     directory: Optional[Path] = None
     directory_resolved = False
     with get_session() as session:
-        query = select(Molecule).where(Molecule.project_name == project_name)
+        query = select(Molecule).where(Molecule.project_name == project_name, species())
         if molecule_id is not None:
             query = query.where(Molecule.id == molecule_id)
         for mol in session.exec(query.order_by(col(Molecule.id))).all():
@@ -368,6 +370,7 @@ def freeze(project_name: str, settings) -> int:
         molecules = session.exec(
             select(Molecule).where(
                 Molecule.project_name == project_name,
+                species(),
                 Molecule.archived == False,  # noqa: E712
             ).order_by(col(Molecule.id))
         ).all()

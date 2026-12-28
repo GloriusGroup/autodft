@@ -77,6 +77,16 @@ SCOPED = {
     # someone else's project answers 404 exactly as a read does.
     "/api/projects/{name}/wipe",
     "/api/projects/{name}/wipe-preview",
+    # Transition-state reactions: the owner (or admin) creates, retries and deletes them (D19).
+    "/api/projects/{name}/ts",
+    "/api/projects/{name}/ts/species",
+    "/api/projects/{name}/ts/candidates",
+    "/api/projects/{name}/ts/preview",
+    "/api/projects/{name}/ts/{reaction_id}",
+    "/api/projects/{name}/ts/{reaction_id}/retry",
+    "/api/projects/{name}/ts/{reaction_id}/delete-preview",
+    "/api/projects/{name}/ts/{reaction_id}/delete",
+    "/api/projects/{name}/ts/{reaction_id}/files/{kind}",
     "/api/molecules/{molecule_id}/wipe",
     "/api/molecules/{molecule_id}/wipe-preview",
     "/api/entrypoints/failed",

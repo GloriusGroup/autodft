@@ -22,6 +22,7 @@ from sqlmodel import Session, col, select
 from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
+from autodft.models.ts_reaction import TsReaction
 from autodft.models.user import (
     Project,
     User,
@@ -294,13 +295,16 @@ def _moved_paths(value, old_dir: str, new_dir: str):
 
 
 def _rewrite_project_name(session: Session, old: str, new: str) -> dict[str, int]:
-    """Point molecules and queued entrypoints at a new qualified name."""
+    """Point molecules, TS reactions and queued entrypoints at a new qualified name."""
     molecules = session.exec(
         select(Molecule).where(Molecule.project_name == old)
     ).all()
     for molecule in molecules:
         molecule.project_name = new
         session.add(molecule)
+    for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == old)).all():
+        reaction.project_name = new
+        session.add(reaction)
 
     entrypoints = 0
     for entry in session.exec(select(CalculationEntrypoint)).all():

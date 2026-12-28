@@ -598,12 +598,12 @@ tr:last-child td { border-bottom: none; }
     color: var(--red);
 }
 
-.badge-created {
+.badge-created, .badge-archived {
     background: var(--gray-bg);
     color: var(--text-muted);
 }
 
-.badge-RUNNING {
+.badge-RUNNING, .badge-running {
     background: var(--blue-bg);
     color: var(--blue);
 }

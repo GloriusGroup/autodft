@@ -1,0 +1,10 @@
+!B3LYP D3BJ def2-SVP def2/J RIJCOSX DEFGRID3 TightSCF IRC
+%maxcore 1000
+%pal nprocs 4 end
+%irc
+  MaxIter 60
+  InitHess read
+  Hess_Filename "ts.hess"
+end
+
+*xyzfile 0 1 input.xyz

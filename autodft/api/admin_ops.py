@@ -61,6 +61,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.result import JobResult
 from autodft.models.state import MoleculeState, metadata_value
 from autodft.models.task import ComputationTask
+from autodft.models.ts_reaction import LIVE, TsReaction
 
 logger = logging.getLogger(__name__)
 
@@ -880,16 +881,51 @@ def _job_result_count(session: Session, job_ids: list[int]) -> int:
     ).one()
 
 
+def _hosted_reactions(session: Session, molecule_ids: list[int]) -> list[int]:
+    """Ids of the TS reactions these molecules host."""
+    return list(session.exec(
+        select(TsReaction.id).where(col(TsReaction.host_molecule_id).in_(molecule_ids))
+    ).all()) if molecule_ids else []
+
+
+def _hosted_reaction_counts(session: Session, molecule_ids: list[int]) -> dict:
+    """``{"ts_reactions": n}`` when these molecules host any reaction, else empty (previews unchanged)."""
+    n = len(_hosted_reactions(session, molecule_ids))
+    return {"ts_reactions": n} if n else {}
+
+
+def _reactions_using(session: Session, molecule_id: int) -> list[TsReaction]:
+    """The TS reactions with a reactant or product state of *molecule_id* (D22), by id."""
+    mol = session.get(Molecule, molecule_id)
+    if mol is None:
+        return []
+    states = set(session.exec(select(MoleculeState.id).where(MoleculeState.molecule_id == molecule_id)).all())
+    rows = session.exec(select(TsReaction).where(TsReaction.project_name == mol.project_name)
+                        .order_by(col(TsReaction.id))).all()
+    return [r for r in rows
+            if states & set(json.loads(r.reactant_state_ids) + json.loads(r.product_state_ids))]
+
+
+def _reaction_summary(session: Session, reaction: TsReaction) -> dict:
+    host = session.get(Molecule, reaction.host_molecule_id)
+    return {"id": reaction.id, "reaction": host.smiles if host is not None else None,
+            "host_molecule_id": reaction.host_molecule_id, "stage": reaction.stage, "status": reaction.status}
+
+
 def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str, int]:
     """Delete molecules and everything hanging off them. Returns row counts."""
     state_ids, task_ids, geometry_ids, job_ids = _descendants(session, molecule_ids)
     result_count = _delete_task_rows(session, task_ids, geometry_ids, job_ids)
+    # The reactions these molecules host go with them (the key only when there are any).
+    reactions = _hosted_reactions(session, molecule_ids)
+    if reactions:
+        session.exec(delete(TsReaction).where(col(TsReaction.id).in_(reactions)))
     if state_ids:
         session.exec(delete(MoleculeState).where(col(MoleculeState.id).in_(state_ids)))
     if molecule_ids:
         session.exec(delete(Molecule).where(col(Molecule.id).in_(molecule_ids)))
 
-    return {
+    counts = {
         "molecules": len(molecule_ids),
         "states": len(state_ids),
         "tasks": len(task_ids),
@@ -897,6 +933,7 @@ def _delete_molecule_rows(session: Session, molecule_ids: list[int]) -> dict[str
         "jobs": len(job_ids),
         "job_results": result_count,
     }
+    return {**counts, "ts_reactions": len(reactions)} if reactions else counts
 
 
 def _delete_task_rows(
@@ -967,6 +1004,7 @@ def preview_project_wipe(
             "jobs": len(job_ids),
             "job_results": result_count,
             "queued_entrypoints": len(entrypoint_ids),
+            **_hosted_reaction_counts(session, molecule_ids),
         },
         "files": {
             "comp_data_dirs": sum(1 for d in comp_dirs if d.exists()),
@@ -1095,10 +1133,18 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
     mol = session.get(Molecule, molecule_id)
     if mol is None:
         return None
-    state_ids, task_ids, geometry_ids, job_ids = _descendants(session, [molecule_id])
+    # D22: the reactions built on this species go with it, hosts included (keys only when there are any).
+    using = _reactions_using(session, molecule_id)
+    hosts = [r.host_molecule_id for r in using]
+    state_ids, task_ids, geometry_ids, job_ids = _descendants(session, [molecule_id, *hosts])
     comp_dir = comp_root / f"mol_{molecule_id}"
-    size, _, complete = _scan(comp_dir, monotonic() + PREVIEW_MEASURE_SECONDS)
-    return {
+    deadline = monotonic() + PREVIEW_MEASURE_SECONDS
+    size, _, complete = _scan(comp_dir, deadline)
+    for host_id in hosts:
+        host_size, _, host_complete = _scan(comp_root / f"mol_{host_id}", deadline)
+        size, complete = size + host_size, complete and host_complete
+    reactions = len(_hosted_reactions(session, [molecule_id])) + len(using)
+    preview = {
         "molecule_id": molecule_id,
         "smiles": mol.smiles,
         "project": mol.project_name,
@@ -1108,6 +1154,7 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
             "geometries": len(geometry_ids),
             "jobs": len(job_ids),
             "job_results": _job_result_count(session, job_ids),
+            **({"ts_reactions": reactions} if reactions else {}),
         },
         "files": {
             "comp_data_dir": str(comp_dir),
@@ -1120,6 +1167,9 @@ def preview_molecule_wipe(session: Session, molecule_id: int, comp_root: Path) -
         # they're asked to type back.
         "confirmation_required": mol.smiles,
     }
+    if using:
+        preview["transition_states"] = [_reaction_summary(session, r) for r in using]
+    return preview
 
 
 def wipe_molecule(
@@ -1148,22 +1198,27 @@ def wipe_molecule(
             "NMR reference molecules are managed by the pipeline and cannot be wiped."
         )
 
-    _, task_ids, _, job_ids = _descendants(session, [molecule_id])
+    # D22: the reactions built on this species and their host molecules go with it.
+    using = [(r.id, r.host_molecule_id) for r in _reactions_using(session, molecule_id)]
+    hosts = [host_id for _, host_id in using]
+    _, task_ids, _, job_ids = _descendants(session, [molecule_id, *hosts])
     _refuse_mid_sbatch(session, task_ids)
     live = _live_slurm_ids(session, job_ids)
 
-    counts = _delete_molecule_rows(session, [molecule_id])
+    counts = _delete_molecule_rows(session, [molecule_id, *hosts])
     session.commit()
 
     cancelled, scancel_warning = _cancel_scheduled_jobs(live, scheduler)
 
     removed, freed = _remove_tree(comp_root / f"mol_{molecule_id}")
+    for host_id in hosts:
+        freed += _remove_tree(comp_root / f"mol_{host_id}")[1]
     _reset_disk_usage()  # the cached total no longer describes the tree
     logger.warning(
         "WIPED molecule %d (%s) from project %r, %d job(s) cancelled",
         molecule_id, smiles, project, cancelled,
     )
-    return {
+    result = {
         "molecule_id": molecule_id,
         "smiles": smiles,
         "project": project,
@@ -1175,6 +1230,9 @@ def wipe_molecule(
         "bytes_freed": freed,
         "freed_human": human_bytes(freed),
     }
+    if using:
+        result["transition_states"] = [reaction_id for reaction_id, _ in using]
+    return result
 
 
 # ----------------------------------------------------------------------
@@ -1227,7 +1285,8 @@ def in_flight_jobs(session: Session, task_ids: list[int]) -> list[ComputationJob
 
 
 def rerun_blocker(session: Session, task: ComputationTask) -> Optional[str]:
-    """Why *task* may not re-run: its project is archived or has an archive/export job running."""
+    """Why *task* may not re-run: its project is archived or has an archive/export job running,
+    or it is a ts_* task of a reaction that is not live."""
     state = session.get(MoleculeState, task.state_id)
     molecule = session.get(Molecule, state.molecule_id) if state is not None else None
     if molecule is None:
@@ -1238,6 +1297,10 @@ def rerun_blocker(session: Session, task: ComputationTask) -> Optional[str]:
         project_jobs.assert_no_active_job(session, molecule.project_name)
     except project_jobs.JobInProgress as exc:
         return str(exc)
+    if task.task_type.value.startswith("ts_"):
+        reaction = session.exec(select(TsReaction).where(TsReaction.host_molecule_id == molecule.id)).first()
+        if reaction is None or reaction.status not in LIVE:
+            return "its transition-state reaction is not running; use the reaction's retry"
     return None
 
 
@@ -1433,9 +1496,9 @@ def preview_database_reset(session: Session) -> dict:
 
 # The tables a database reset empties, by the name its counts use.
 _TABLES = (
-    ("molecules", Molecule), ("states", MoleculeState), ("tasks", ComputationTask),
-    ("geometries", MoleculeGeometry), ("jobs", ComputationJob), ("entrypoints", CalculationEntrypoint),
-    ("job_results", JobResult),
+    ("ts_reactions", TsReaction), ("molecules", Molecule), ("states", MoleculeState),
+    ("tasks", ComputationTask), ("geometries", MoleculeGeometry), ("jobs", ComputationJob),
+    ("entrypoints", CalculationEntrypoint), ("job_results", JobResult),
 )
 
 
@@ -1487,6 +1550,7 @@ def reset_database(
     session.exec(update(MoleculeGeometry).values(origin_task_id=None))
     session.exec(delete(ComputationTask))
     session.exec(delete(MoleculeGeometry))
+    session.exec(delete(TsReaction))
     session.exec(delete(MoleculeState))
     session.exec(delete(Molecule))
     session.exec(delete(CalculationEntrypoint))
