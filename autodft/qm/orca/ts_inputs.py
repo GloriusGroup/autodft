@@ -36,7 +36,7 @@ def _resources(nprocs: int, maxcore: int) -> str:
 
 def constraints_block(constraints: Iterable[Sequence]) -> str:
     """A ``%geom Constraints`` block fixing each ``(kind, *atoms, value)``, e.g. ``("B", 0, 5, 3.2)``."""
-    rows = [f"    {{{' '.join(str(x) for x in (kind, *atoms))} {float(value)} C}}\n"
+    rows = [f"    {{{' '.join(str(x) for x in (kind, *atoms))} {round(float(value), 4)} C}}\n"
             for kind, *atoms, value in constraints]
     return "%geom\n  Constraints\n" + "".join(rows) + "  end\nend\n"
 
@@ -85,7 +85,13 @@ def ts_opt_header(header: str, active_atoms: Iterable[int]) -> str:
                for line in blocks.keyword_lines(header)):
         raise blocks.HeaderConflict("The optimisation header has no Opt keyword to turn into OptTS.")
     levels: list = []
+    for key in ("TS_Active_Atoms", "TS_Mode"):
+        if blocks.block_values(header, "geom", key):
+            raise blocks.HeaderConflict(f"The optimisation header already sets %geom {key}; the job sets it itself.")
     text = _opened(blocks._on_keyword_lines(header, lambda body: _to_optts(body, levels)), "geom")
+    if not any(blocks.has_keyword(text, k) for k in ("Freq", "NumFreq", "AnFreq")):
+        # The TS gate and the IRC's ts.hess need the frequencies.
+        text = blocks._on_keyword_lines(text, lambda body: body.rstrip() + " Freq" if "OptTS" in body else body)
     atoms = " ".join(str(i) for i in sorted(set(active_atoms)))
     # Each new key goes first in %geom, so they are set last to first.
     text = blocks.set_block_key(text, "geom", "MaxIter", str(TS_MAXITER),
@@ -121,6 +127,11 @@ def irc_header(header: str) -> str:
 
 def goat_header(header: str, constraints: Iterable[Sequence]) -> str:
     """The confsearch *header* as a GOAT of the constrained TS (stage 6) within ``MAXEN 3.0``."""
+    if not blocks.has_keyword(header, "GOAT"):
+        raise blocks.HeaderConflict("The confsearch header has no GOAT keyword.")
+    constraints = list(constraints)
+    if not constraints:
+        raise ValueError("a TS conformer search needs the active bonds as constraints")
     return blocks.append_block(blocks.set_block_key(header, "goat", "MAXEN", GOAT_MAXEN),
                                constraints_block(constraints))
 

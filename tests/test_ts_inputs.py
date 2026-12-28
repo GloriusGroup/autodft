@@ -236,3 +236,28 @@ def test_ts_json():
                     "mode_bond": [0, 2], "floor": -100.0, "tolerance": -50.0}
     assert data == json.loads((FIXTURES / "orca6" / "ts_opt" / "ts.json").read_text())
     assert ts_json([], [], None, -50, -50)["mode_bond"] is None
+
+
+def test_ts_opt_header_adds_freq_when_missing():
+    assert blocks.keyword_lines(ts_opt_header("!B3LYP def2-SVP Opt\n", [0, 1])) == ["!B3LYP def2-SVP OptTS Freq"]
+    two = ts_opt_header("!B3LYP def2-SVP\n! DEFGRID3 Opt # opt\n", [0, 1])
+    assert blocks.keyword_lines(two) == ["!B3LYP def2-SVP", "! DEFGRID3 OptTS Freq"]
+    assert "Freq" not in ts_opt_header("!B3LYP def2-SVP Opt NumFreq\n", [0, 1]).replace("NumFreq", "")
+
+
+@pytest.mark.parametrize("key", ["TS_Active_Atoms { 5 6 } end", "TS_Mode {B 0 1} end"])
+def test_ts_opt_header_refuses_a_header_setting_ts_keys(key):
+    with pytest.raises(blocks.HeaderConflict, match=key.split()[0]):
+        ts_opt_header(f"!B3LYP def2-SVP Opt Freq\n%geom\n  {key}\nend\n", [0, 1])
+
+
+def test_goat_header_refuses_no_goat_and_no_constraints():
+    with pytest.raises(blocks.HeaderConflict, match="GOAT"):
+        goat_header("!XTB Opt\n", TAUT_CONSTRAINTS)
+    with pytest.raises(ValueError, match="constraints"):
+        goat_header(defaults.DEFAULT_HEADER_CONFSEARCH, [])
+
+
+def test_constraint_values_are_rounded():
+    text = goat_header(defaults.DEFAULT_HEADER_CONFSEARCH, [("B", 0, 6, 2.2699999999999996), ("B", 2, 6, 1.234567)])
+    assert "{B 0 6 2.27 C}" in text and "{B 2 6 1.2346 C}" in text
