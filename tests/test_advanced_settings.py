@@ -119,6 +119,9 @@ def test_method_settings_drops_resources(settings):
 def test_stage_for():
     assert stage_for("confsearch") == "confsearch" and stage_for("optimization") == "optimization"
     assert stage_for("nmr") == "singlepoint"
+    assert stage_for("ts_opt") == stage_for("ts_irc") == "optimization"
+    assert stage_for("ts_confsearch") == "confsearch" and stage_for("ts_singlepoint") == "singlepoint"
+    assert stage_for("ts_endpoints") is None and stage_for("ts_neb") is None
 
 
 def test_effective_header_legacy_and_rendered():

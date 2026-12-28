@@ -120,8 +120,17 @@ def stored_method_settings(metadata: dict) -> Optional[dict]:
     return method_settings(metadata["advanced"]) if metadata.get("advanced") else None
 
 
-def stage_for(task_type: str) -> str:
-    """The Advanced stage whose settings a task of *task_type* uses."""
+# TS stages; None: fixed g-xTB resources, no Advanced settings.
+_TS_STAGES: dict[str, Optional[str]] = {
+    "ts_endpoints": None, "ts_neb": None, "ts_opt": "optimization", "ts_irc": "optimization",
+    "ts_confsearch": "confsearch", "ts_singlepoint": "singlepoint",
+}
+
+
+def stage_for(task_type: str) -> Optional[str]:
+    """The Advanced stage whose settings a task of *task_type* uses; None for one without."""
+    if task_type in _TS_STAGES:
+        return _TS_STAGES[task_type]
     return task_type if task_type in ("confsearch", "optimization") else "singlepoint"
 
 
