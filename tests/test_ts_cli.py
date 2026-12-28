@@ -97,3 +97,29 @@ def test_progress_counts_reactions_only_when_there_are_any(ids, empty_config):
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     assert "Transition-state reactions" in result.output and "1 running, 0 successful, 0 failed of 1" in result.output
+
+
+def test_requeue_and_rerun_leave_a_stopped_reaction_to_its_retry(ids, empty_config):
+    from autodft.api import admin_ops
+    from autodft.engine import transition_states as ts
+    from autodft.models import ComputationTask, TaskStatus
+
+    with get_session() as session:
+        reaction = ts.create_reaction(session, Settings(), PROJECT, [ids["hcn"]], [ids["hnc"]])
+        session.commit()
+        ts.advance_transition_states(session, Settings())
+        session.commit()
+        [neb] = session.exec(select(ComputationTask).where(ComputationTask.task_type == "ts_neb")).all()
+        neb.status = TaskStatus.failed
+        session.add(neb)
+        session.commit()
+        assert admin_ops.rerun_blocker(session, neb) is None  # live: the engine waits for it
+        reaction.status = "failed"
+        session.add(reaction)
+        session.commit()
+        assert "use the reaction's retry" in admin_ops.rerun_blocker(session, neb)
+    result = runner.invoke(app, ["admin", "requeue-failed", "--config", str(empty_config)])
+    assert result.exit_code == 0, result.output
+    assert "Requeued 0 failed task(s)" in result.output and "Skipped 1 transition-state task(s)" in result.output
+    with get_session() as session:
+        assert session.get(ComputationTask, neb.id).status == TaskStatus.failed

@@ -61,7 +61,7 @@ from autodft.models.molecule import Molecule
 from autodft.models.result import JobResult
 from autodft.models.state import MoleculeState, metadata_value
 from autodft.models.task import ComputationTask
-from autodft.models.ts_reaction import TsReaction
+from autodft.models.ts_reaction import LIVE, TsReaction
 
 logger = logging.getLogger(__name__)
 
@@ -1280,7 +1280,8 @@ def in_flight_jobs(session: Session, task_ids: list[int]) -> list[ComputationJob
 
 
 def rerun_blocker(session: Session, task: ComputationTask) -> Optional[str]:
-    """Why *task* may not re-run: its project is archived or has an archive/export job running."""
+    """Why *task* may not re-run: its project is archived or has an archive/export job running,
+    or it is a ts_* task of a reaction that is not live."""
     state = session.get(MoleculeState, task.state_id)
     molecule = session.get(Molecule, state.molecule_id) if state is not None else None
     if molecule is None:
@@ -1291,6 +1292,10 @@ def rerun_blocker(session: Session, task: ComputationTask) -> Optional[str]:
         project_jobs.assert_no_active_job(session, molecule.project_name)
     except project_jobs.JobInProgress as exc:
         return str(exc)
+    if task.task_type.value.startswith("ts_"):
+        reaction = session.exec(select(TsReaction).where(TsReaction.host_molecule_id == molecule.id)).first()
+        if reaction is None or reaction.status not in LIVE:
+            return "its transition-state reaction is not running; use the reaction's retry"
     return None
 
 

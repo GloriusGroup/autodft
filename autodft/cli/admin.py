@@ -187,7 +187,8 @@ def requeue_failed(
     config: str = required_config_option(),
 ) -> None:
     """Requeue all failed tasks back to 'created' status, except those with a job in SLURM
-    or not yet judged, or of an archived project or one with an archive/export job running."""
+    or not yet judged, or of an archived project or one with an archive/export job running.
+    Transition-state tasks are left to their reaction's retry."""
     from autodft.api.admin_ops import begin_write, rerun_blocker, unsettled_jobs
 
     with get_session(cli_settings(config)) as session:
@@ -212,9 +213,13 @@ def requeue_failed(
         busy = {j.task_id for j in unsettled_jobs(session, [t.id for t in failed_tasks])}
         blocked = 0
         count = 0
+        ts_tasks = 0
         now = datetime.now(timezone.utc)
         for task in failed_tasks:
             if task.id in busy:
+                continue
+            if task.task_type.value.startswith("ts_"):
+                ts_tasks += 1
                 continue
             if rerun_blocker(session, task):
                 blocked += 1
@@ -234,6 +239,8 @@ def requeue_failed(
     if blocked:
         console.print(f"[yellow]Skipped {blocked} of an archived project or one with an "
                       "archive/export job running.[/yellow]")
+    if ts_tasks:
+        console.print(f"[yellow]Skipped {ts_tasks} transition-state task(s); use the reaction's retry.[/yellow]")
     logger.info("Requeued %d failed tasks%s", count, project_msg)
 
 

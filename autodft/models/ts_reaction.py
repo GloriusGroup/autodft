@@ -8,6 +8,7 @@ from sqlmodel import Field, SQLModel
 STAGES = ("mapping", "endpoints", "neb", "ts_opt", "irc", "confsearch", "conf_opt",
           "singlepoint", "irc_lowest", "done")
 STATUSES = ("created", "running", "successful", "failed")
+LIVE = ("created", "running")
 
 
 class TsReaction(SQLModel, table=True):
