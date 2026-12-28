@@ -61,11 +61,11 @@ class TestNebLadder:
         assert blocks.block_values(out, "neb", "Interpolation") == ["IDPP"]
         assert out.count("%neb") == 1 and 'Product "product.xyz"' in out and out.endswith("*xyzfile 0 1 input.xyz\n")
 
-    def test_attempt_3_also_xtb2ts(self):
+    def test_attempt_3_more_images_still(self):
         out, _ = NebLadder().modify(NEB, "", _failure([TS_MODE], attempt=3))
-        assert blocks.block_values(out, "neb", "NImages") == ["16"]
+        assert blocks.block_values(out, "neb", "NImages") == ["24"]
         assert blocks.block_values(out, "neb", "Reparam") == ["3"]
-        assert blocks.block_values(out, "neb", "Interpolation") == ["XTB2TS"]
+        assert blocks.block_values(out, "neb", "Interpolation") == ["IDPP"]
 
     def test_more_images_are_kept(self):
         out, _ = NebLadder().modify(NEB.replace("NImages 12", "NImages 24"), "", _failure([TS_MODE]))
@@ -75,7 +75,7 @@ class TestNebLadder:
         once = _chain("ts_neb", [_failure([NEB_CONVERGENCE], attempt=3)], NEB)
         twice = _chain("ts_neb", [_failure([NEB_CONVERGENCE], attempt=3), _failure([TS_MODE], attempt=3)], NEB)
         assert once == twice
-        assert blocks.block_values(twice, "neb", "Interpolation") == ["XTB2TS"]
+        assert blocks.block_values(twice, "neb", "NImages") == ["24"]
 
 
 class TestOptTsLadder:
@@ -200,7 +200,7 @@ class TestImaginaryStrategiesKeepOffTs:
 def test_methods_page_describes_each_ladder():
     retry = {type(s).__name__: s.describe() for s in build_strategies()}
     assert "NImages 16" in retry["NebLadder"] and "Reparam 3" in retry["NebLadder"]
-    assert "XTB2TS" in retry["NebLadder"]
+    assert "NImages 24" in retry["NebLadder"]
     assert "Recalc_Hess 5" in retry["OptTsLadder"] and "TS_Mode" in retry["OptTsLadder"]
     assert "Convergence Tight" in retry["TightenTsOpt"]
     names = list(retry)

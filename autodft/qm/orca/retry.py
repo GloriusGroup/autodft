@@ -440,12 +440,12 @@ class PerturbImaginaryMode(RetryStrategy):
 
 
 class NebLadder(RetryStrategy):
-    """A failed NEB-TS: more images with reparametrisation, then also a GFN2-xTB NEB-TS guess path."""
+    """A failed NEB-TS: more images with reparametrisation, then more images still."""
 
     NIMAGES = 16
+    NIMAGES_LAST = 24
+    LAST_FROM_ATTEMPT = 3
     REPARAM = 3
-    INTERPOLATION = "XTB2TS"
-    INTERPOLATION_FROM_ATTEMPT = 3
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
         """A ts_neb whose NEB or TS mode failed; a found intermediate is deterministic."""
@@ -454,8 +454,7 @@ class NebLadder(RetryStrategy):
 
     def describe(self) -> str:
         return (f"NEB-TS not converged or no TS mode: %neb NImages {self.NIMAGES} (never fewer) and Reparam "
-                f"{self.REPARAM}; from attempt {self.INTERPOLATION_FROM_ATTEMPT} also Interpolation "
-                f"{self.INTERPOLATION}")
+                f"{self.REPARAM}; from attempt {self.LAST_FROM_ATTEMPT} NImages {self.NIMAGES_LAST}")
 
     def modify(
         self,
@@ -464,14 +463,11 @@ class NebLadder(RetryStrategy):
         failure: FailureInfo,
     ) -> tuple[str, str]:
         """Set the ``%neb`` keys of the current rung."""
-        text = blocks.set_block_key(
-            input_content, "neb", "NImages", str(self.NIMAGES),
-            lambda old: str(max(int(old), self.NIMAGES)) if old.isdigit() else str(self.NIMAGES),
-        )
-        text = blocks.set_block_key(text, "neb", "Reparam", str(self.REPARAM))
-        if failure.attempt >= self.INTERPOLATION_FROM_ATTEMPT:
-            text = blocks.set_block_key(text, "neb", "Interpolation", self.INTERPOLATION)
-        return text, submit_content
+        # An XTB2TS path at an xTB NEB ran downhill from the reactant and aborted on 6.1 and 7.0.
+        n = self.NIMAGES_LAST if failure.attempt >= self.LAST_FROM_ATTEMPT else self.NIMAGES
+        text = blocks.set_block_key(input_content, "neb", "NImages", str(n),
+                                    lambda old: str(max(int(old), n)) if old.isdigit() else str(n))
+        return blocks.set_block_key(text, "neb", "Reparam", str(self.REPARAM)), submit_content
 
 
 def _mode_bond(job_path: str) -> Optional[tuple[int, int]]:
