@@ -139,7 +139,7 @@ def make_metadata(
     }
     if advanced is not None:
         metadata["advanced"] = advanced
-    return json.dumps(metadata)
+    return json.dumps(metadata, allow_nan=False)
 
 
 def submit(

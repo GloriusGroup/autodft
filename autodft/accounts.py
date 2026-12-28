@@ -337,6 +337,7 @@ def entry_project(entry: CalculationEntrypoint, default: Optional[str] = None) -
 
 def in_project(session: Session, name: str) -> ColumnElement[bool]:
     """SQL: the entrypoint is *name*'s, by the index, or by Python for rows SQLite reads no project from (NaN)."""
+    # A duplicate project_name key would read differently in SQLite (first) and Python (last); no writer makes one.
     unindexed = [i for i, text in session.exec(
         select(CalculationEntrypoint.id, CalculationEntrypoint.request_metadata)
         .where(entry_project_column().is_(None))).all() if metadata_project(text) == name]
