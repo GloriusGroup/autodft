@@ -103,7 +103,7 @@ SCF strategies apply as for any task, plus:
 | --- | --- | --- | --- |
 | `ts_neb` | NEB not converged or no TS mode | `NImages 16`, `Reparam 3` | `NImages 24` |
 | `ts_opt` | no TS mode or not converged | `Recalc_Hess 5` | also `TS_Mode {B i j} end` on the *mode bond* |
-| `ts_opt` | TS Mode Too Soft | `%geom Convergence Tight` | the same |
+| `ts_opt` | TS Mode Too Soft | `%geom Convergence Tight` | none: a retry that would rerun the failed input unchanged (already Tight or VeryTightOpt) fails the task |
 
 The *mode bond* is the active bond whose length changes most between the two
 NEB ends. Beyond the three attempts the engine escalates once more by creating

@@ -13,8 +13,8 @@ from autodft import categories
 from autodft.config import REPO_CONFIG, Settings, load_settings
 from autodft.engine import circuit_breaker, photophysics, transition_states
 from autodft.engine.state_machine import (
-    TaskCannotRun, _check_type, _create_job_for_task, _get_stage_config, _imag_freq_tolerance,
-    _process_finished_job, _render_job, render_job_input,
+    TaskCannotRun, _build_job, _check_type, _create_job_for_task, _get_stage_config, _imag_freq_tolerance,
+    _process_finished_job, _render_job, create_retry_jobs, render_job_input,
 )
 from autodft.extraction import results
 from autodft.models import (
@@ -284,6 +284,49 @@ def test_optts_job_is_the_fixture_input_on_the_host_version(session, tmp_path, v
     assert f"{binary} input.inp" in submit and "cp *.hess " in submit and "*.interp" not in submit
     assert "--ntasks-per-node=4\n" in submit
     assert 'cp "$WORK_DIR"/input.inp "$TMP_DIR"/\nif' in submit
+
+
+def _fail_soft(session, task):
+    """The task's latest job failed TS Mode Too Soft, its input.xyz overwritten by the OptTS."""
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)
+                       .order_by(col(ComputationJob.attempt).desc())).first()
+    (Path(job.job_path) / "input.xyz").write_text(TS_XYZ.replace("Coordinates", "Last cycle", 1))
+    job.success, job.fail_reason = False, "['TS Mode Too Soft']"
+    session.add(job)
+    session.commit()
+
+
+def _soft_retries(session, tmp_path, opt_header=None):
+    state, ids, geom = _host(session)
+    if opt_header is not None:
+        session.get(ComputationHeader, ids["optimization"]).header_text = opt_header
+    task = _ts_task(session, state, ids, "ts_opt", tmp_path, None, geom.id)
+    task.status = TaskStatus.pending
+    settings = _settings()
+    settings.pipeline.max_attempts = 5
+    assert _build_job(session, task, 1, settings, True)
+    session.commit()
+    for _ in range(4):
+        _fail_soft(session, task)
+        create_retry_jobs(session, settings, True)
+        if task.status == TaskStatus.failed:
+            break
+    return task, session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)
+                              .order_by(col(ComputationJob.attempt))).all()
+
+
+def test_a_soft_mode_rerun_of_an_unchanged_input_fails_the_task(session, tmp_path):
+    task, jobs = _soft_retries(session, tmp_path)
+    # Pilot reaction 5: attempt 3 reran attempt 2's Tight input unchanged.
+    assert "Convergence Tight" in (Path(jobs[1].job_path) / "input.inp").read_text()
+    assert task.status == TaskStatus.failed and len(jobs) == 3 and jobs[-1].job_path is None
+    assert jobs[-1].fail_reason == "['TS Mode Too Soft'] and the retry would rerun it unchanged"
+
+
+def test_a_soft_mode_on_a_verytightopt_input_fails_without_a_rerun(session, tmp_path):
+    task, jobs = _soft_retries(session, tmp_path, LEGACY_OPT.replace(" Opt ", " Opt VeryTightOpt "))
+    assert "VeryTightOpt" in (Path(jobs[0].job_path) / "input.inp").read_text()
+    assert task.status == TaskStatus.failed and len(jobs) == 2 and jobs[-1].job_path is None
 
 
 def test_optts_takes_the_advanced_optimisation_settings(session, tmp_path):
