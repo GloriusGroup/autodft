@@ -224,7 +224,7 @@ def connectivity_by_task(session: Session, task_ids: Iterable[int]) -> dict[int,
     out = {}
     for task_id, job in latest.items():
         row = rows.get(job.id)
-        if not _same_job(row, job):
+        if not same_job(row, job):
             continue
         found = json.loads(row.data_json).get("connectivity")
         if found is not None:
@@ -345,7 +345,7 @@ def stored_values(
     pending: list[tuple] = []
     for task_id, job in latest.items():
         row = rows.get(job.id)
-        if not _same_job(row, job):
+        if not same_job(row, job):
             pending.append((task_id, types[task_id], job.job_path, None, False))
         elif row.parser_version == PARSER_VERSION and row.valid:
             found[task_id] = {key: getattr(row, key) for key in keys}
@@ -398,12 +398,12 @@ def stored(session: Session, job: ComputationJob) -> tuple[Optional[dict], bool]
 
 
 def _row_record(row: Optional[JobResult], job: ComputationJob) -> tuple[Optional[dict], bool]:
-    if not _same_job(row, job):
+    if not same_job(row, job):
         return None, False
     return json.loads(row.data_json), row.parser_version == PARSER_VERSION
 
 
-def _same_job(row, job) -> bool:
+def same_job(row, job) -> bool:
     """Whether a JobResult (row) was parsed from this job (row), not one that reused its id."""
     return (
         row is not None

@@ -523,7 +523,7 @@ _HEADER_FIELDS = ("confsearch_header_id", "optimization_header_id", "singlepoint
 # ======================================================================
 
 # File stems per task type; ESD and SOC tasks keep their task type.
-_TREE_STEMS = {
+TREE_STEMS = {
     "optimization": "opt",
     "singlepoint": "sp",
     "singlepoint_vert_ox": "vert_ox",
@@ -556,7 +556,7 @@ def _tree_files(job: _TreeJob, keep_gbw: bool) -> list[tuple[str, str]]:
     """``(source name, export name)`` pairs: input, output, final geometry and the opted-in extras."""
     if job.task_type == TaskType.confsearch.value:
         return [("output.out", "confsearch.out"), ("input.finalensemble.xyz", "confsearch_ensemble.xyz")]
-    stem = _TREE_STEMS.get(job.task_type, job.task_type) + job.key[len(job.task_type):]
+    stem = TREE_STEMS.get(job.task_type, job.task_type) + job.key[len(job.task_type):]
     files = [("input.inp", f"{stem}.inp"), ("output.out", f"{stem}.out")]
     if job.task_type == TaskType.optimization.value:
         files.append(("input.xyz", f"{stem}.xyz"))

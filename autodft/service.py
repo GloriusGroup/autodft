@@ -28,7 +28,7 @@ from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, submission_hold
 from autodft.extraction import results as stored
-from autodft.extraction.extractor import _TREE_STEMS
+from autodft.extraction.extractor import TREE_STEMS
 from autodft.models import (
     CalculationEntrypoint, ComputationJob, ComputationTask, JobResult, Molecule, MoleculeState, TaskStatus, TaskType,
 )
@@ -557,7 +557,7 @@ def _results(name: str, molecule_id: Optional[int], task_id: Optional[int]) -> l
                 select(ComputationJob, JobResult).join(JobResult, col(JobResult.job_id) == ComputationJob.id)
                 .where(col(ComputationJob.id).in_(ids[start:start + 500]))
             ).all():
-                if not stored._same_job(row, job):
+                if not stored.same_job(row, job):
                     continue
                 task, record = tasks[job.task_id], json.loads(row.data_json)
                 exclusion = (stored.record_exclusion(record, session.get(MoleculeState, task.state_id))
@@ -693,4 +693,4 @@ def _task_file(name: str, task_id: int, kind: str) -> dict:
     if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
         raise Refused(f"The {kind} file is no longer on disk.", 404)
     return _found(path, f"mol{state.molecule_id}_{label}_conf{numbers.get(opt_id, 0)}_"
-                        f"{_TREE_STEMS[task.task_type.value]}.{kind}")
+                        f"{TREE_STEMS[task.task_type.value]}.{kind}")
