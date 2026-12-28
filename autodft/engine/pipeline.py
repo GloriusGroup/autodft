@@ -29,6 +29,7 @@ from autodft.engine.state_machine import (
     update_running_jobs,
     update_task_statuses,
 )
+from autodft.engine.transition_states import advance_transition_states
 from autodft.engine import circuit_breaker
 from autodft.qm.orca.parser import OrcaParser
 
@@ -152,6 +153,9 @@ class PipelineWorker:
 
             self._run_step(session, "4c: start work from S0*",
                            lambda: advance_s0_seeds(session))
+
+            self._run_step(session, "4d: advance transition states",
+                           lambda: advance_transition_states(session, self.settings))
 
             # An owner whose campaign is failing systematically gets no new
             # jobs and no expansion. Their submitted work keeps running; other

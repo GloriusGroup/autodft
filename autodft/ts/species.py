@@ -165,7 +165,7 @@ def species_report(session: Session, project: str) -> tuple[list[dict], dict[int
             "description": state.description, "charge": state.charge,
             "multiplicity": state.multiplicity, "formula": formula(geometry.xyz_data),
             "family_key": family_key(state), "orca_version": versions.of(state_metadata(state)),
-            "priority": molecule.priority, "xyz": geometry.xyz_data,
+            "priority": molecule.priority, "xyz": geometry.xyz_data, "geometry_id": geometry.id,
             "e_sp": pick.e_singlepoint, "g": pick.e_combined,
         })
     return entries, skipped
