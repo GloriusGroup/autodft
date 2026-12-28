@@ -257,7 +257,8 @@ def api_extend(name: ProjectName, body: SubmitBatchRequest, identity: Identity =
                 continue
             queued_now.add(check["canonical"])
             entry = new_entrypoint(body, check["canonical"], name, identity.username, headers, advanced)
-            entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True})
+            entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True},
+                                                allow_nan=False)
             accepted.append((smiles, entry))
         # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
         queue_entries(session, name, [entry for _, entry in accepted])

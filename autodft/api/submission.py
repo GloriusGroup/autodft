@@ -40,8 +40,8 @@ class SubmissionRefused(Refused):
 
 
 class SubmitRequest(BaseModel):
-    # A misspelt option is refused (422), not silently dropped.
-    model_config = ConfigDict(extra="forbid")
+    # A misspelt option is refused (422), not silently dropped; so is a non-finite number.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     smiles: str = Field(max_length=MAX_SMILES_LEN)
     project: str = "default"
@@ -413,9 +413,14 @@ def new_entrypoint(
         request_metadata[versions.METADATA_KEY] = orca_version
 
     h_cs, h_opt, h_sp = headers
+    try:
+        # NaN/Infinity is no JSON to SQLite, whose index finds an entrypoint's project.
+        text = json.dumps(request_metadata, allow_nan=False)
+    except ValueError:
+        raise SubmissionRefused("Options must be finite numbers.") from None
     return CalculationEntrypoint(
         smiles=smiles,
-        request_metadata=json.dumps(request_metadata),
+        request_metadata=text,
         priority=body.priority,
         header_confsearch=h_cs,
         header_optimization=h_opt,

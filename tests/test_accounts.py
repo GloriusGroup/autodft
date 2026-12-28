@@ -185,6 +185,15 @@ class TestMigration:
         }
         assert metadata[0]["project_author"] == "MHT"  # other keys untouched
 
+    def test_an_entrypoint_whose_metadata_is_no_object_is_left_alone(self, session):
+        _legacy_rows(session)
+        session.add(CalculationEntrypoint(smiles="CCC", request_metadata="[1]"))
+        session.commit()
+        admin, _ = accounts.ensure_admin(session)
+        assert accounts.migrate_projects_to_admin(session, admin)["entrypoints"] == 2
+        assert session.exec(select(CalculationEntrypoint).where(CalculationEntrypoint.smiles == "CCC")
+                            ).one().request_metadata == "[1]"
+
     def test_running_it_twice_changes_nothing(self, session):
         _legacy_rows(session)
         admin, _ = accounts.ensure_admin(session)

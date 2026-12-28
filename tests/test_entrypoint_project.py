@@ -1,17 +1,40 @@
-"""The entrypoint's project in SQL: calculation_entrypoints' expression index and entry_project_column."""
+"""The entrypoint's project in SQL: calculation_entrypoints' expression index, entry_project_column and in_project."""
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 import autodft.models  # noqa: F401 - registers every table
-from autodft import accounts
-from autodft.db import _migrate_sqlite_schema
+from autodft import accounts, service
+from autodft.api.admin_ops import _queued_entrypoint_ids
+from autodft.api.identity import local_admin
+from autodft.api.submission import SubmissionRefused, SubmitRequest, new_entrypoint
+from autodft.db import _migrate_sqlite_schema, get_session
 from autodft.models import CalculationEntrypoint
 from autodft.models.entrypoint import entry_project_column
 
 INDEX = "ix_calculation_entrypoints_project"
+# (metadata, started, processing_error); NaN/Infinity is JSON to Python, not to SQLite's json_valid.
+ROWS = [
+    ('{"project_name": "admin/p"}', None, None),
+    ('{"project_name": "admin/q"}', None, None),
+    ('{"project_name": "admin/p", "x": 1}', "2026-01-02", None),
+    ('{"project_name": "admin/p", "x": Infinity}', None, None),
+    ('{"project_name": "admin/p", "x": NaN}', "2026-01-02", "bad"),
+    ('{"project_name": "admin/p", "x": -Infinity}', None, "bad"),
+    ("not json", None, None), ('{"project_name": "admin/p"', None, None), ("[1]", None, None),
+    ('{"project_name": 5}', None, None), ("{}", None, None), ("", None, None),
+]
+NAMES = ("admin/p", "admin/q", "admin/none")
+
+
+def _fill(conn) -> None:
+    for metadata, started, error in ROWS:
+        conn.execute(text("INSERT INTO calculation_entrypoints (smiles, request_metadata, priority, time_created, "
+                          "time_started, processing_error) VALUES ('C', :m, 10, '2026-01-01', :s, :e)"),
+                     {"m": metadata, "s": started, "e": error})
 
 
 def _database(tmp_path):
@@ -19,16 +42,23 @@ def _database(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     SQLModel.metadata.create_all(engine)
     with engine.begin() as conn:
-        for metadata in ('{"project_name": "a/p"}', '{"project_name": "a/q"}', '{"project_name": "a/p", "x": 1}',
-                         "not json", "[1]", '{"project_name": 5}', "{}", ""):
-            conn.execute(text("INSERT INTO calculation_entrypoints (smiles, request_metadata, priority, time_created) "
-                              "VALUES ('C', :m, 10, '2026-01-01')"), {"m": metadata})
+        _fill(conn)
     return engine
 
 
 def _indexes(engine) -> set[str]:
     with engine.connect() as conn:
         return {row[1] for row in conn.execute(text("PRAGMA index_list(calculation_entrypoints)"))}
+
+
+def _plan(session, statement) -> str:
+    sql = str(statement.compile(session.get_bind(), compile_kwargs={"literal_binds": True}))
+    return " ".join(str(row) for row in session.connection().execute(text(f"EXPLAIN QUERY PLAN {sql}")))
+
+
+def _python(session, name) -> list[int]:
+    """The ids the pre-index code matched: every row parsed in Python."""
+    return sorted(e.id for e in session.exec(select(CalculationEntrypoint)).all() if accounts.entry_project(e) == name)
 
 
 def test_an_existing_database_gets_the_index(tmp_path):
@@ -39,16 +69,49 @@ def test_an_existing_database_gets_the_index(tmp_path):
     assert INDEX in _indexes(engine)
 
 
-def test_the_project_query_uses_the_index_and_matches_entry_project(tmp_path):
+def test_the_project_queries_use_the_index(tmp_path):
     engine = _database(tmp_path)
     _migrate_sqlite_schema(engine)
-    statement = select(CalculationEntrypoint.id).where(entry_project_column() == "a/p")
     with Session(engine) as session:
-        sql = str(statement.compile(engine, compile_kwargs={"literal_binds": True}))
-        plan = " ".join(str(row) for row in session.connection().execute(text(f"EXPLAIN QUERY PLAN {sql}")))
-        assert INDEX in plan
-        entries = session.exec(select(CalculationEntrypoint)).all()
-        for name in ("a/p", "a/q", "a/none"):
-            found = session.exec(select(CalculationEntrypoint.id).where(entry_project_column() == name)).all()
-            assert sorted(found) == sorted(e.id for e in entries if accounts.entry_project(e) == name)
-        assert len(found) == 0 and len(session.exec(statement).all()) == 2
+        assert INDEX in _plan(session, select(CalculationEntrypoint.id).where(entry_project_column() == "admin/p"))
+        # in_project's scan of the rows SQLite reads no project from.
+        assert INDEX in _plan(session, select(CalculationEntrypoint.id).where(entry_project_column().is_(None)))
+
+
+def test_in_project_matches_what_python_matched(tmp_path):
+    engine = _database(tmp_path)
+    _migrate_sqlite_schema(engine)
+    with Session(engine) as session:
+        for name in NAMES:
+            found = session.exec(select(CalculationEntrypoint.id).where(accounts.in_project(session, name))).all()
+            assert sorted(found) == _python(session, name)
+            assert sorted(_queued_entrypoint_ids(session, name)) == _python(session, name)
+        # Two of admin/p's five rows are NaN/Infinity: SQL alone misses them.
+        assert len(_python(session, "admin/p")) == 5
+        assert len(session.exec(select(CalculationEntrypoint.id).where(entry_project_column() == "admin/p")).all()) == 2
+
+
+def test_the_project_detail_and_lists_count_every_row(db):
+    with get_session() as session:
+        _fill(session.connection())
+        session.commit()
+        caller = local_admin()
+        queued = {e["id"] for e in service._queue(session, caller, "admin/p", None, None, None, 0)[0]}
+        failed = {e["id"] for e in service._failed_submissions(session, caller, "admin/p", None, None, None, 0)[0]}
+        rows = session.exec(select(CalculationEntrypoint)).all()
+    mine = [e for e in rows if accounts.entry_project(e) == "admin/p"]
+    assert queued == {e.id for e in mine if e.time_started is None} and len(queued) == 3
+    assert failed == {e.id for e in mine if e.processing_error} and len(failed) == 2
+    assert service._project("admin/p")["submission_progress"] == {"total": 5, "started": 2}
+
+
+@pytest.mark.parametrize("option", ["conformer_diversity_window", "imag_freq_tolerance", "esd_temperature_k"])
+def test_a_non_finite_option_is_refused(option):
+    with pytest.raises(ValueError, match="finite"):
+        SubmitRequest(smiles="C", **{option: float("inf")})
+
+
+def test_a_non_finite_number_never_reaches_the_queue():
+    advanced = {"optimization": {"x": float("nan")}}  # free-form, so past the model's check
+    with pytest.raises(SubmissionRefused, match="finite"):
+        new_entrypoint(SubmitRequest(smiles="C"), "C", "admin/p", "admin", (None, None, None), advanced)

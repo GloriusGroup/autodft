@@ -16,10 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import Session, col, select
 
-from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.ts_reaction import TsReaction
@@ -311,7 +313,7 @@ def _rewrite_project_name(session: Session, old: str, new: str) -> dict[str, int
     entrypoints = 0
     for entry in session.exec(select(CalculationEntrypoint)).all():
         metadata = _metadata(entry.request_metadata)
-        if metadata.get("project_name") != old:
+        if not isinstance(metadata, dict) or metadata.get("project_name") != old:
             continue
         metadata["project_name"] = new
         entry.request_metadata = json.dumps(metadata)
@@ -331,6 +333,15 @@ def _metadata(text: Optional[str]) -> dict:
 def entry_project(entry: CalculationEntrypoint, default: Optional[str] = None) -> Optional[str]:
     """The project an entrypoint lands in, from its metadata JSON (entrypoints have no project column)."""
     return metadata_project(entry.request_metadata, default)
+
+
+def in_project(session: Session, name: str) -> ColumnElement[bool]:
+    """SQL: the entrypoint is *name*'s, by the index, or by Python for rows SQLite reads no project from (NaN)."""
+    unindexed = [i for i, text in session.exec(
+        select(CalculationEntrypoint.id, CalculationEntrypoint.request_metadata)
+        .where(entry_project_column().is_(None))).all() if metadata_project(text) == name]
+    match = entry_project_column() == name
+    return or_(match, col(CalculationEntrypoint.id).in_(unindexed)) if unindexed else match
 
 
 def metadata_project(text: Optional[str], default: Optional[str] = None) -> Optional[str]:

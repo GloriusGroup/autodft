@@ -15,7 +15,7 @@ from typing import Literal, Optional
 
 from sqlmodel import col, func, select
 
-from autodft import paths, schemas
+from autodft import accounts, paths, schemas
 from autodft.analysis import densities, spectroscopy
 from autodft.analysis.methods import project_methods
 from autodft.analysis.state_analysis import analyze_project
@@ -32,7 +32,6 @@ from autodft.extraction.extractor import TREE_STEMS
 from autodft.models import (
     CalculationEntrypoint, ComputationJob, ComputationTask, JobResult, Molecule, MoleculeState, TaskStatus, TaskType,
 )
-from autodft.models.entrypoint import entry_project_column
 from autodft.models.enums import SLURM_STATUS_GROUPS
 from autodft.models.molecule import project_is_archived, species
 from autodft.models.state import state_metadata, state_order
@@ -129,7 +128,7 @@ def _project(name: str) -> dict:
         ).all():
             by_mol.setdefault(molecule_id, {})[TaskStatus(task_status).value] = count
         entries = session.exec(select(CalculationEntrypoint.time_started)
-                               .where(entry_project_column() == name)).all()
+                               .where(accounts.in_project(session, name))).all()
         archived = bool(mols) and bool(project_is_archived(session, name))
         reactions = _reactions(session, name)
 
@@ -451,7 +450,7 @@ def _jobs(session, caller, name, status, type, limit, offset):
 
 def _entries(session, caller, name, where, order):
     if name:
-        where = where & (entry_project_column() == name)
+        where = where & accounts.in_project(session, name)
     return visible_entrypoints(session.exec(select(CalculationEntrypoint).where(where).order_by(*order)).all(),
                                session, caller)
 
