@@ -725,7 +725,8 @@ autodft submit submit --config config/reaction.toml --smiles CC --project quick 
 
 `submit` and `submit-batch` refuse an invalid SMILES, a priority outside
 1-1000 and a negative conformer limit before anything is queued;
-`submit-batch` queues the whole file or nothing.
+`submit-batch` queues the whole file or nothing. `--dry-run` checks
+everything and queues nothing.
 
 Every `submit submit` flag (`submit-batch` takes the same with `--file`
 instead of `--smiles`); each maps to the body field of the same name in
@@ -762,10 +763,11 @@ The other commands (each also takes `--config`; global `autodft -v` /
 | `status tasks` | `--status`, `--type`, `--limit` |
 | `status jobs` | `--status`, `--task-id`, `--limit` |
 | `admin init-db`, `admin list-users`, `admin rotate-key <user>` | — |
-| `admin reset-task <task_id>` | `--force` |
-| `admin requeue-failed`, `admin backfill-results` | `--project` |
+| `admin reset-task <task_id>` | `--force`, `--dry-run` |
+| `admin requeue-failed` | `--project`, `--dry-run` |
+| `admin backfill-results` | `--project` |
 | `admin cleanup` | `--days` (30) |
-| `admin export` | `--project`, `--format csv\|json`, `--output`/`-o`, `--all-conformers` |
+| `admin export` | `--project`, `--format csv\|json\|xlsx\|photophysics\|reactivity`, `--output`/`-o` (csv, json), `--all-conformers` |
 | `admin export-files` | `--project`, `--output-dir`/`-o`, `--all-conformers`, `--keep-gbw` |
 | `admin progress` | `--project` |
 
@@ -774,6 +776,12 @@ The other commands (each also takes `--config`; global `autodft -v` /
 `admin progress` takes the qualified `owner/project`; a bare name that
 matches no project exits 1 instead of silently matching nothing.
 `status queue` lists only the waiting entrypoints, most urgent first.
+
+The `status`, `submit` and `ts` commands, `admin reset-task`, `requeue-failed`,
+`export`, `export-files` and `progress` are presenters over the verbs of
+`autodft.service` (see [Python](#python)). `--json` prints exactly what the
+verb returns, as one JSON object; a refusal prints `{"detail", "code",
+"status"}` and exits 1.
 
 ### REST API
 
@@ -975,28 +983,37 @@ Field-level reference for each endpoint, including every option of
 
 ### Python
 
-For embedded use, write directly to the database from Python, on the
-controller host only — see `examples/01_submit_via_python.py`, which opens
-the database through `examples/_database.py`: like the CLI, it exits when
-`controller.lock` names another host. The package exposes:
+For embedded use, call the verbs of `autodft.service` that the REST routes
+and the CLI call, on the controller host only — see
+`examples/01_submit_via_python.py`, which opens the database through
+`examples/_database.py`: like the CLI, it exits when `controller.lock`
+names another host.
 
 ```python
-from autodft.db import get_session, init_db
-from autodft.engine.entrypoint_processor import validate_smiles
-from autodft.models.entrypoint import CalculationEntrypoint
-from autodft.qm.orca.defaults import (
-    DEFAULT_HEADER_CONFSEARCH,        # GOAT g-xTB
-    DEFAULT_HEADER_OPTIMIZATION,      # wB97X-D3 / def2-SVP, method only
-    DEFAULT_HEADER_SINGLEPOINT,       # wB97X-D3 / def2-TZVP, method only
-    GFN2_HEADER_CONFSEARCH,           # GOAT GFN2-xTB alternate
-    QZVPD_HEADER_SINGLEPOINT,         # larger-basis alternate
-)
-from autodft.qm.orca.advanced import for_submission  # resolves `advanced`
+from autodft import service
+from autodft.api.identity import Identity, local_admin
+
+alice = Identity(username="alice", is_admin=False, user_id=2)
+service.submit(alice, service.Submission(smiles_list=["CCO", "CCN"], project="alcohols"), dry_run=True)
+service.submit(alice, service.Submission(project="alice/alcohols", extend=True, request_t1=True))
+service.status(local_admin(), project="alice/alcohols")
+service.export(local_admin(), "alice/alcohols", "csv", wait=True)        # in this process
+service.rerun(local_admin(), task_id=42, force=True, dry_run=True)
+service.cancel(local_admin(), molecule_id=7)                              # a preview; confirm= deletes
 ```
 
-An entrypoint inserted without `advanced` runs its headers as they are,
-so the controller refuses one whose optimization header is method only;
-`for_submission` fills `advanced` from the config defaults.
+| Verb | Does |
+| --- | --- |
+| `submit(caller, spec, dry_run=False)` | molecules (`smiles`/`smiles_list`), an Extend (`extend`) or TS reactions (`reactions`) |
+| `status(caller, project=, molecule_id=, reaction_id=, operation_id=, view=)` | overview, project detail (`view` `molecules`, `extend`), molecule, reaction, background export |
+| `search(caller, kind, ...)` | projects, molecules, tasks, jobs, queue, failed_submissions, operations, reactions, headers |
+| `results(caller, project, view, ...)` | conformers, energies, densities, state_analysis, photophysics, methods, file |
+| `export(caller, project, format, archive=, confirm=, wait=, output=)` | a background export or Export and Delete; `wait` runs it here |
+| `rerun(caller, task_id=, project=, reaction_id=, force=, dry_run=)` | reset a task, requeue failed tasks, retry a reaction |
+| `cancel(caller, molecule_id=, project=, reaction_id=, confirm=, dry_run=True)` | wipe a molecule or project, delete a reaction |
+
+Each returns JSON-serialisable data and raises `autodft.refusals.Refused`
+(`detail`, `code`, `status`) for a request it declines.
 
 ---
 
@@ -1079,12 +1096,12 @@ Or click **Project Overview → Export Project** in the dashboard, which calls
 Programmatically (see `examples/04_export_results.py`):
 
 ```python
-from autodft.extraction.extractor import PipelineExtractor
+from autodft import service
+from autodft.api.identity import local_admin
 
-# The qualified name, exactly as it is stored on the molecules.
-ext = PipelineExtractor("admin/phenols")
-ext.export_summary_csv("phenols.csv")
-ext.export_tree("./export_data", all_conformers=False, keep_gbw=False)  # -> ./export_data/admin/phenols/
+# In this process; returns the finished Operation, its result the written path.
+service.export(local_admin(), "admin/phenols", "csv", wait=True)
+service.export(local_admin(), "admin/phenols", "files", keep_gbw=True, wait=True)  # -> <export_data>/admin/phenols/
 ```
 
 ---
@@ -1245,10 +1262,10 @@ points for your own scripts.
 
 | File                          | What it shows                                                    |
 | ----------------------------- | ---------------------------------------------------------------- |
-| `01_submit_via_python.py`     | `submit()`, `make_metadata()`, `header_by_description()`, `validate_smiles()`. Direct DB submission covering every `request_metadata` option. |
+| `01_submit_via_python.py`     | `submit()` and `header_by_description()` over `service.submit` and `service.search`; every option of `POST /api/submit`, with its checks; a dry-run pre-flight. |
 | `02_submit_via_rest_api.py`   | `submit()`, `validate_smiles()`, `list_headers()`, `overview()`, `queue()`, `failed_entrypoints()`. Stdlib-only HTTP client. |
 | `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. The `autodft.service` read verbs in-process, and the REST routes that call them. |
-| `04_export_results.py`        | `project_progress()` (`service.status`), `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
+| `04_export_results.py`        | `project_progress()` (`service.status`), `export_summary()`, `export_files()`, `archive()` — `service.export(wait=True)`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
 | `05_export_via_rest_api.py`   | `list_projects()`, `inspect_project()`, `export_project()`, `archive_project()` — same operations over the REST API. |
 
 Each script is documented. 01, 03 (`snapshot_via_db()`) and 04 open the

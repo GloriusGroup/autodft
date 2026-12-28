@@ -331,12 +331,3 @@ def test_cli_legacy_project_with_its_headers_stays_legacy(cli_db, tmp_path, monk
     with get_session() as session:
         entry = session.exec(select(CalculationEntrypoint).where(CalculationEntrypoint.smiles == "c1ccccc1")).one()
         assert "advanced" not in json.loads(entry.request_metadata)
-
-
-def test_the_python_example_records_advanced():
-    from tests.test_imag_freq_tolerance import _example_make_metadata
-
-    make_metadata = _example_make_metadata()
-    assert "advanced" not in json.loads(make_metadata("nho/p", "nho"))
-    full = defaults(Settings())
-    assert json.loads(make_metadata("nho/p", "nho", advanced=full))["advanced"] == full

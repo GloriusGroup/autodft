@@ -61,6 +61,7 @@ reactions such as F⁻ + CH₃Cl → CH₃F + Cl⁻ work.
   ```bash
   autodft ts create --config C --project owner/p --reactants 12,15 --products 31 [--mult 1] [--mapped-smiles S]
   autodft ts create --config C --project owner/p --csv reactions.csv   # header: reactants,products[,multiplicity][,mapped_smiles]
+  # both take --dry-run (check, create nothing) and --json; ts list takes --json
   autodft ts list   --config C --project owner/p
   ```
 
