@@ -86,7 +86,9 @@ NBO_RESULTS = "NBO Results"
 # The response block a Reactivity singlepoint must print, by the name its failure reports.
 REACTIVITY_POLARIZABILITY = ("Reactivity: Polarizability missing", "Isotropic polarizability")
 _PLOTS_RE = re.compile(r"^\s*%plots\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
-_CUBE_FILE_RE = re.compile(r'\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
+_CUBE_FILE_RE = re.compile(r'(\w+)\s*\(\s*"([^"]+\.cube)"\s*\)', re.IGNORECASE)
+# "*xyzfile 0 1 input.xyz" / "* xyz 0 1": the job's charge and multiplicity.
+_MULTIPLICITY_RE = re.compile(r"^\s*\*\s*xyz(?:file)?\s+-?\d+\s+(\d+)", re.IGNORECASE | re.MULTILINE)
 _BNDIDX_RE = re.compile(r'NBOKEYLIST\s*=\s*"[^"]*\bBNDIDX\b', re.IGNORECASE)
 # orca_plot's own failure (e.g. a spin density of a closed shell): the job itself is fine.
 _PLOT_ERROR = "orca finished by error termination in plot"
@@ -406,7 +408,11 @@ class OrcaParser:
     def missing_cubes(job_path: Path) -> list[str]:
         """The cube files input.inp's ``%plots`` block asks for that are missing or empty."""
         text = _input_text(job_path) or ""
-        names = [name for block in _PLOTS_RE.findall(text) for name in _CUBE_FILE_RE.findall(block)]
+        found = _MULTIPLICITY_RE.search(text)
+        # orca_plot writes an empty spin density of a closed shell (a hand-written SpinDens): nothing is missing.
+        closed_shell = found is not None and found.group(1) == "1"
+        names = [name for block in _PLOTS_RE.findall(text) for kind, name in _CUBE_FILE_RE.findall(block)
+                 if not (closed_shell and kind.lower() == "spindens")]
         missing = []
         for name in names:
             path = Path(job_path) / name

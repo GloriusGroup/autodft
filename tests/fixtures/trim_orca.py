@@ -4,7 +4,8 @@ Usage: python tests/fixtures/trim_orca.py SOURCE.out DEST.out
 
 The fixtures in orca6/ and orca7/ are the same inputs run on ORCA 6.1.1 and 7.0.0
 (/mnt/share/dft_calculations/orca7_probe and its fixtures_run/); the ts_* cases are the
-transition-state stages (/mnt/share/dft_calculations/ts_research/fixtures_run/). Trimming must not change
+transition-state stages (/mnt/share/dft_calculations/ts_research/fixtures_run/); closed_shell_spindens is
+/mnt/share/dft_calculations/ts_research/atom_probe/orca*/spin_h2o_keep. Trimming must not change
 any parser's result; tests/test_orca_versions.py reads only the trimmed files.
 """
 
