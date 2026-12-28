@@ -1226,16 +1226,18 @@ def rerun(caller: Identity, *, task_id: Optional[int] = None, project: Optional[
             *([col(ComputationTask.id).in_(_task_ids(name))] if name else []))).all()
         busy = {j.task_id for j in admin_ops.unsettled_jobs(session, [t.id for t in failed])}
         out["skipped"]["in_slurm"] = len(busy)
-        for task in failed:
-            if task.id in busy:
-                continue
-            if task.task_type.value.startswith("ts_"):
-                out["skipped"]["ts"] += 1
-            elif admin_ops.rerun_blocker(session, task):
-                out["skipped"]["blocked"] += 1
-            else:
-                admin_ops.requeue_task(session, task, now)
-                out["reset"].append(task.id)
+        # A dry run's changes stay in the session (no flush, no write lock) and are rolled back.
+        with session.no_autoflush:
+            for task in failed:
+                if task.id in busy:
+                    continue
+                if task.task_type.value.startswith("ts_"):
+                    out["skipped"]["ts"] += 1
+                elif admin_ops.rerun_blocker(session, task):
+                    out["skipped"]["blocked"] += 1
+                else:
+                    admin_ops.requeue_task(session, task, now)
+                    out["reset"].append(task.id)
         if not dry_run:
             session.commit()
     return out

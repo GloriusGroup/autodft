@@ -146,6 +146,28 @@ def test_a_rerun_dry_run_writes_nothing(config):
     assert _task(TaskType.singlepoint).status == TaskStatus.created
 
 
+def test_a_requeue_all_dry_run_sends_no_write(config):
+    from sqlalchemy import event
+
+    from autodft.db import get_engine
+
+    sp, opt = _task(TaskType.singlepoint), _task(TaskType.optimization)
+    _fail(sp.id)
+    _fail(opt.id)
+    writes = []
+
+    def record(conn, cursor, statement, *args):
+        if statement.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")):
+            writes.append(statement)
+
+    event.listen(get_engine(), "before_cursor_execute", record)
+    try:
+        out = service.rerun(ADMIN, all_projects=True, dry_run=True)
+    finally:
+        event.remove(get_engine(), "before_cursor_execute", record)
+    assert out["reset"] and writes == []
+
+
 @pytest.mark.parametrize("kwargs, code", [
     ({}, "invalid_request"),
     ({"dry_run": True}, "invalid_request"),
