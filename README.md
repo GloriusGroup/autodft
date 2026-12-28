@@ -1239,8 +1239,8 @@ points for your own scripts.
 | ----------------------------- | ---------------------------------------------------------------- |
 | `01_submit_via_python.py`     | `submit()`, `make_metadata()`, `header_by_description()`, `validate_smiles()`. Direct DB submission covering every `request_metadata` option. |
 | `02_submit_via_rest_api.py`   | `submit()`, `validate_smiles()`, `list_headers()`, `overview()`, `queue()`, `failed_entrypoints()`. Stdlib-only HTTP client. |
-| `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. SQLModel and HTTP backends with the same return shape. |
-| `04_export_results.py`        | `project_progress()`, `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
+| `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. The `autodft.service` read verbs in-process, and the REST routes that call them. |
+| `04_export_results.py`        | `project_progress()` (`service.status`), `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
 | `05_export_via_rest_api.py`   | `list_projects()`, `inspect_project()`, `export_project()`, `archive_project()` — same operations over the REST API. |
 
 Each script is documented. 01, 03 (`snapshot_via_db()`) and 04 open the

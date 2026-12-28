@@ -6,29 +6,22 @@ import json
 
 import pytest
 from pydantic import ValidationError
-from sqlmodel import col, select
+from sqlmodel import select
 
-from autodft import accounts, paths, schemas
+from autodft import accounts, paths, schemas, service
 from autodft.analysis import densities
 from autodft.api import admin_ops, project_jobs, submission
+from autodft.api.identity import Identity
 from autodft.api.submission import SubmitBatchRequest, plan_batch, queue_entries
 from autodft.controller_lock import LockHeld
 from autodft.db import get_session
 from autodft.engine import entrypoint_processor
 from autodft.engine.transition_states import ReactionRefused
-from autodft.extraction import results as stored
-from autodft.models import (
-    ComputationJob, ComputationTask, JobResult, Molecule, MoleculeState, ProjectJob, ProjectJobKind, ProjectJobStatus,
-    TaskStatus, TaskType,
-)
-from autodft.models.state import state_metadata
-from autodft.qm.orca import versions
-from autodft.qm.orca.parser import failed_checks
+from autodft.models import Molecule, ProjectJob, ProjectJobKind, ProjectJobStatus, TaskStatus, TaskType
 from autodft.refusals import CODES, Refused, confirmation_mismatch
 from tests.fakes import BUTANONE_XYZ, fake_cluster, run_until_idle
 
-# The workflow markers the reconcilers write into a state's metadata (engine.photophysics.mark).
-PROGRESS = ("esd_seed", "esd_done", "esd_skipped", "s0_seed", "s0_verticals")
+ADMIN = Identity(username="admin", is_admin=True)
 
 
 @pytest.fixture()
@@ -49,55 +42,15 @@ def _round_trip(model):
     return type(model).model_validate_json(model.model_dump_json())
 
 
-def _molecule(session, row: Molecule) -> schemas.Molecule:
-    states = session.exec(select(MoleculeState).where(MoleculeState.molecule_id == row.id)
-                          .order_by(col(MoleculeState.id))).all()
-    out = []
-    for st in states:
-        meta = state_metadata(st)
-        tasks = session.exec(select(ComputationTask).where(ComputationTask.state_id == st.id)).all()
-        out.append({
-            "id": st.id, "label": st.description, "charge": st.charge, "multiplicity": st.multiplicity,
-            "method": {"header_ids": dict(zip(("confsearch", "optimization", "singlepoint"), stored.method_family(st))),
-                       "advanced": meta.get("advanced"), "orca_version": versions.of(meta)},
-            "request": {k: v for k, v in meta.items() if k not in PROGRESS + ("advanced", "orca_version")},
-            "progress": {k: meta[k] for k in PROGRESS if k in meta},
-            "counts": {s.value: sum(t.status == s for t in tasks) for s in TaskStatus},
-        })
-    return schemas.Molecule(id=row.id, smiles=row.smiles, project=row.project_name, kind=row.kind or "species",
-                            archived=row.archived, priority=row.priority, created_at=row.created_at, states=out)
-
-
-def _task(session, task: ComputationTask) -> schemas.Task:
-    jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)).all()
-    return schemas.Task(
-        id=task.id, molecule_id=session.get(MoleculeState, task.state_id).molecule_id, state_id=task.state_id,
-        type=task.task_type, status=task.status, depends_on=task.depends_on_task_id,
-        input_geometry_id=task.input_geometry_id, output_geometry_id=task.output_geometry_id,
-        jobs=[{"id": j.id, "attempt": j.attempt, "slurm_jobid": j.slurm_jobid, "slurm_status": j.slurm_status,
-               "success": j.success, "failed_checks": sorted(failed_checks(j.fail_reason)),
-               "fail_reason": j.fail_reason, "orca_version": j.orca_version, "path": j.job_path,
-               "started": j.time_start, "ended": j.time_end, "counts": j.attempt > (task.retry_base or 0)}
-              for j in jobs])
-
-
-def _result(session, job: ComputationJob) -> schemas.Result:
-    row = session.exec(select(JobResult).where(JobResult.job_id == job.id)).one()
-    record = json.loads(row.data_json)
-    task = session.get(ComputationTask, job.task_id)
-    state = session.get(MoleculeState, task.state_id)
-    return schemas.Result(
-        task_id=task.id, job_id=job.id, parser_version=row.parser_version, orca_version=job.orca_version,
-        energy_eh=record.pop("energy"), g_minus_e_el_eh=record.pop("free_energy_correction"), observables=record,
-        exclusion=stored.record_exclusion(record, state) if task.task_type == TaskType.optimization else None)
-
-
 def test_the_view_models_validate_on_a_finished_run(finished):
     with get_session() as session:
         [row] = session.exec(select(Molecule)).all()
-        molecule = _round_trip(_molecule(session, row))
-        tasks = [_round_trip(_task(session, t)) for t in session.exec(select(ComputationTask)).all()]
-        results = [_round_trip(_result(session, j)) for j in session.exec(select(ComputationJob)).all()]
+    found = service.status(ADMIN, molecule_id=row.id)
+    molecule = schemas.Molecule.model_validate_json(json.dumps(found["molecule"]))
+    tasks = [schemas.Task.model_validate_json(json.dumps(t)) for t in found["tasks"]]
+    results = [schemas.Result.model_validate_json(json.dumps(r))
+               for r in service.results(ADMIN, "admin/p", "conformers")["results"]]
+    with get_session() as session:
         session.add(ProjectJob(qualified_name="admin/p", kind=ProjectJobKind.export_csv, params_json='{"a": 1}'))
         session.commit()
         operation = _round_trip(schemas.Operation.model_validate(
@@ -165,3 +118,13 @@ def test_extra_fields_follow_the_code():
     refused = submission.SubmissionRefused("RDKit could not parse 'C1'.", code="invalid_smiles", validation={"v": 0})
     assert list(refused.body()) == ["detail", "code", "validation"]
     assert set(CODES.values()) >= {"invalid_request", "forbidden", "not_found", "conflict"}
+
+
+def test_search_pages_and_refuses_what_it_cannot_list(finished):
+    jobs = service.search(ADMIN, "jobs", project="admin/p", limit=1)
+    assert len(jobs["items"]) == 1 and jobs["total"] == 4
+    assert service.search(ADMIN, "tasks", project="admin/p", offset=3)["total"] == 4
+    json.dumps(service.search(ADMIN, "projects"))
+    for kind in ("operations", "nothing"):
+        with pytest.raises(Refused):
+            service.search(ADMIN, kind)

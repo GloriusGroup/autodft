@@ -24,14 +24,6 @@ from autodft.ts import species
 logger = logging.getLogger(__name__)
 
 
-def _refuse_unscancellable(session: Session, task_ids: list) -> None:
-    """Refuse while SLURM may have a job of *task_ids* that has no id to scancel (call under begin_write)."""
-    try:
-        _refuse_mid_sbatch(session, task_ids)
-    except ValueError as exc:
-        raise ReactionRefused(str(exc), 409) from exc
-
-
 def refuse_write(session: Session, project: str) -> None:
     """409 while *project* is wiped, has a background job or is archived (call under ``creation_lock``)."""
     project_jobs.refuse_while_busy(session, project)
@@ -77,7 +69,7 @@ def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:
     stage = reaction.stage
     later = set(STAGES[STAGES.index(stage):])
     task_ids = [t.id for t, i in host_tasks(session, state) if i.get("stage") in later] if state is not None else []
-    _refuse_unscancellable(session, task_ids)
+    _refuse_mid_sbatch(session, task_ids)
     if in_flight_jobs(session, task_ids):
         raise ReactionRefused("the reaction still has jobs queued or running; cancel them first", 409)
     # Up to the endpoints every geometry goes; later only the dropped tasks' and the CI restart's.
@@ -115,7 +107,7 @@ def delete_reaction(session: Session, reaction: TsReaction) -> dict:
     session.refresh(reaction)
     reaction_id, host_id = reaction.id, reaction.host_molecule_id
     _, task_ids, _, job_ids = _descendants(session, [host_id])
-    _refuse_unscancellable(session, task_ids)
+    _refuse_mid_sbatch(session, task_ids)
     live = _live_slurm_ids(session, job_ids)
     # The reaction row goes with its host (_delete_molecule_rows).
     counts = _delete_molecule_rows(session, [host_id])

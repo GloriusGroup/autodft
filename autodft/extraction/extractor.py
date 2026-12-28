@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, col, select
 
 from autodft import categories
 from autodft.db import get_session
@@ -19,7 +19,6 @@ from autodft.models.enums import TaskStatus, TaskType
 from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
-from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
@@ -68,58 +67,6 @@ class PipelineExtractor:
     def __init__(self, project_name: str, settings=None) -> None:
         self.project_name = project_name
         self.settings = settings
-
-    # ------------------------------------------------------------------
-    # Progress / success rate
-    # ------------------------------------------------------------------
-
-    def get_submission_progress(self) -> dict[str, int]:
-        """Return ``{total, started}`` counts for entrypoints, matched on the parsed ``project_name``."""
-        with get_session() as session:
-            rows = session.exec(
-                select(CalculationEntrypoint.request_metadata,
-                       CalculationEntrypoint.time_started)
-            ).all()
-        total = started = 0
-        for metadata_json, time_started in rows:
-            try:
-                meta = json.loads(metadata_json) if metadata_json else {}
-            except (ValueError, TypeError):
-                continue
-            if meta.get("project_name") != self.project_name:
-                continue
-            total += 1
-            if time_started is not None:
-                started += 1
-        return {"total": total, "started": started}
-
-    def get_success_rate(self) -> dict[str, int]:
-        """Return ``{total_molecules, successful_molecules}``; successful: has tasks, all succeeded."""
-        with get_session() as session:
-            mol_ids = [
-                m for m in session.exec(
-                    select(Molecule.id).where(Molecule.project_name == self.project_name, species())
-                ).all() if m is not None
-            ]
-            if not mol_ids:
-                return {"total_molecules": 0, "successful_molecules": 0}
-
-            counts: dict[int, dict[str, int]] = {}
-            for molecule_id, status, count in session.exec(
-                select(MoleculeState.molecule_id, ComputationTask.status, func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .where(col(MoleculeState.molecule_id).in_(mol_ids))
-                .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
-            ).all():
-                key = status.value if hasattr(status, "value") else str(status)
-                counts.setdefault(molecule_id, {})[key] = count
-
-        successful = sum(
-            1 for by_status in counts.values()
-            if by_status and set(by_status) == {TaskStatus.successful.value}
-        )
-        return {"total_molecules": len(mol_ids), "successful_molecules": successful}
 
     # ------------------------------------------------------------------
     # Energy extraction

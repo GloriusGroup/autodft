@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlmodel import col, func, select
 
-from autodft.api.identity import Identity, current_identity, require_admin
+from autodft.api.identity import Identity, require_admin
+from autodft.api.routes.common import current_identity
 from autodft.db import get_session
 from autodft.models import ComputationHeader, ComputationTask, MoleculeState, TaskStatus
 from autodft.qm.orca.advanced import is_legacy_header

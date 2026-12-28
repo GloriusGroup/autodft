@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field
 from sqlmodel import case, col, func, select
 
 from autodft import categories
-from autodft.api.identity import Identity, current_identity
-from autodft.api.routes.common import ProjectName
+from autodft.api.identity import Identity
+from autodft.api.routes.common import ProjectName, current_identity
 from autodft.api.submission import (
     SubmissionRefused,
     SubmitBatchRequest,

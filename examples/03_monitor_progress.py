@@ -2,8 +2,8 @@
 
 Two equivalent ways to look at what the controller is doing:
 
-* ``snapshot_via_db`` — direct SQLModel queries. Only on the controller
-  host: like the CLI, it refuses when ``controller.lock`` names another.
+* ``snapshot_via_db`` — the library's ``autodft.service`` read verbs. Only on
+  the controller host: like the CLI, it refuses when ``controller.lock`` names another.
 * ``snapshot_via_api`` — pure HTTP. Use this from anywhere else.
 
 Configure ``BASE_URL`` / ``USER`` / ``PROJECT`` at the top, then import
@@ -23,15 +23,9 @@ import time
 from urllib import error, request
 
 from _database import open_database
-from sqlmodel import col, func, select
 
-from autodft.db import get_session
-from autodft.extraction.extractor import PipelineExtractor
-from autodft.models.entrypoint import CalculationEntrypoint
-from autodft.models.enums import TaskStatus
-from autodft.models.job import ComputationJob
-from autodft.models.molecule import Molecule
-from autodft.models.task import ComputationTask
+from autodft import service
+from autodft.api.identity import Identity
 from autodft.models.user import qualify
 
 
@@ -53,79 +47,28 @@ HTTP_TIMEOUT = 10
 
 
 # ---------------------------------------------------------------------------
-# Direct DB snapshot — also surfaces failed entrypoints so silent SMILES
-# errors can't be missed.
+# Direct DB snapshot — the same verbs the REST routes call, so the same
+# shape; failed entrypoints are listed so silent SMILES errors can't be missed.
 # ---------------------------------------------------------------------------
 
 
 def snapshot_via_db(project: str | None = None, user: str = USER) -> dict:
-    """Counts straight from SQLite. *project* is the bare name.
+    """The REST snapshot's picture, read in-process. *project* is the bare name.
 
-    The global counters are pipeline-wide — a direct database read has no
-    caller and so no scoping. Only the per-project block is namespaced,
-    and it has to be: molecules store the qualified ``owner/project``, so
-    ``PipelineExtractor("Test")`` would silently match nothing.
+    A direct read has no caller, so it reads as admin: the counts are
+    pipeline-wide. The project is qualified with *user* (``owner/project``).
     """
     open_database()
-    with get_session() as session:
-        molecules = session.exec(select(func.count(Molecule.id))).one()
-        running = session.exec(
-            select(func.count(ComputationJob.id)).where(
-                ComputationJob.slurm_status == "RUNNING"
-            )
-        ).one()
-        pending = session.exec(
-            select(func.count(ComputationJob.id)).where(
-                ComputationJob.slurm_status == "PENDING"
-            )
-        ).one()
-        completed = session.exec(
-            select(func.count(ComputationJob.id)).where(
-                ComputationJob.success == True  # noqa: E712
-            )
-        ).one()
-        failed_jobs = session.exec(
-            select(func.count(ComputationJob.id)).where(
-                ComputationJob.success == False  # noqa: E712
-            )
-        ).one()
-        failed_tasks = session.exec(
-            select(func.count(ComputationTask.id)).where(
-                ComputationTask.status == TaskStatus.failed
-            )
-        ).one()
-        queue_len = session.exec(
-            select(func.count(CalculationEntrypoint.id)).where(
-                col(CalculationEntrypoint.time_started).is_(None)
-            )
-        ).one()
-        failed_eps = session.exec(
-            select(CalculationEntrypoint).where(
-                col(CalculationEntrypoint.processing_error).is_not(None)
-            )
-        ).all()
-
-    summary = {
-        "molecules": molecules,
-        "running_jobs": running,
-        "pending_jobs": pending,
-        "completed_jobs": completed,
-        "failed_jobs": failed_jobs,
-        "failed_tasks": failed_tasks,
-        "queue_length": queue_len,
-        "failed_entrypoints": [
-            {"id": e.id, "smiles": e.smiles, "error": (e.processing_error or "")[:200]}
-            for e in failed_eps
-        ],
+    caller = Identity(username="admin", is_admin=True)
+    overview = service.status(caller)
+    snap: dict = {
+        "overview": {k: v for k, v in overview.items() if k != "cluster"},
+        "cluster": overview["cluster"],
+        "failed_entrypoints": service.search(caller, "failed_submissions", limit=None)["items"],
     }
-
     if project:
-        qualified = qualify(user, project)      # "admin/Test"
-        ext = PipelineExtractor(qualified)
-        summary[f"{qualified}_progress"] = ext.get_submission_progress()
-        summary[f"{qualified}_success_rate"] = ext.get_success_rate()
-
-    return summary
+        snap["project"] = service.status(caller, project=qualify(user, project))
+    return snap
 
 
 # ---------------------------------------------------------------------------

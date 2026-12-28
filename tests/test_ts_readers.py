@@ -8,9 +8,10 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft import accounts, categories
+from autodft import accounts, categories, service
 from autodft.analysis import methods, reactivity, spectroscopy, state_analysis
 from autodft.api import project_jobs
+from autodft.api.identity import Identity
 from autodft.api.routes import submit
 from autodft.cli.main import app as cli_app
 from autodft.config import Settings, set_active_settings
@@ -143,6 +144,8 @@ def _cli(env, *args: str) -> str:
     return result.output
 
 
+ADMIN = Identity(username="admin", is_admin=True)
+
 READERS = {
     "state analysis": lambda env: _dump(state_analysis.analyze_project(PROJECT, use_cache=False)),
     "state analysis cache": lambda env: _dump(state_analysis.cache_signature(PROJECT)),
@@ -152,7 +155,7 @@ READERS = {
     "photophysics freeze": lambda env: _dump(spectroscopy.freeze(PROJECT, env["settings"])),
     "reactivity": lambda env: _dump([reactivity.has_reactivity(PROJECT), reactivity.reactivity_rows(PROJECT)]),
     "conformers": lambda env: _dump(PipelineExtractor(PROJECT).extract_results(all_conformers=True)),
-    "success rate": lambda env: _dump(PipelineExtractor(PROJECT).get_success_rate()),
+    "conformer results": lambda env: _dump(service.results(ADMIN, PROJECT, "conformers")),
     "summary rows": lambda env: _dump(PipelineExtractor(PROJECT)._summary_rows(True)),
     "export tree": lambda env: _export_files(env),
     "releases": lambda env: _in_session(lambda session: results.project_releases(session, PROJECT)),

@@ -220,7 +220,7 @@ def test_a_forced_rerun_deletes_the_dependents_and_rebuilds_them(run, tmp_path):
     assert sorted(t["jobs"][0].slurm_jobid for t in after) == list(range(len(before) + 1, 2 * len(before) + 1))
 
 
-@pytest.mark.xfail(strict=True, raises=ImportError,
+@pytest.mark.xfail(strict=True, raises=AttributeError,
                    reason="Phase 4: service.submit(dry_run=True); check Identity and Submission then")
 def test_a_dry_run_submission_writes_nothing(run, tmp_path):
     from autodft import service

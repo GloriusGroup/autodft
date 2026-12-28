@@ -19,7 +19,7 @@ class Refused(Exception):
         super().__init__(detail)
         self.detail, self.extra = detail, extra
         self.status = status or self.status
-        self.code = code or self.code or CODES[self.status]
+        self.code = code or self.code or CODES.get(self.status, "refused")
 
     def body(self) -> dict:
         return {"detail": self.detail, "code": self.code, **self.extra}

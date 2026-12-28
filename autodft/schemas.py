@@ -80,6 +80,9 @@ class Task(BaseModel):
     depends_on: Optional[int]
     input_geometry_id: Optional[int]
     output_geometry_id: Optional[int]
+    created_at: Optional[datetime] = None
+    # An optimisation's broken-bond check, when judged since it existed.
+    connectivity: Optional[dict] = None
     jobs: list[Job]
 
 

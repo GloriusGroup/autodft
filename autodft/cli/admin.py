@@ -21,7 +21,6 @@ from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
-from autodft.models.ts_reaction import LIVE, TsReaction
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -409,39 +408,30 @@ def progress(
     config: Optional[str] = config_option(),
 ) -> None:
     """Show submission progress and success rate for a project."""
-    from autodft.extraction.extractor import PipelineExtractor
     from rich.table import Table
+
+    from autodft import service
+    from autodft.api.identity import Identity
 
     get_engine(cli_settings(config))  # bind the session to --config before the first query
     require_known_project(project)
-    extractor = PipelineExtractor(project)
-
-    prog = extractor.get_submission_progress()
-    rate = extractor.get_success_rate()
+    found = service.status(Identity(username="admin", is_admin=True), project=project)
 
     table = Table(title=f"Project: {project}")
     table.add_column("Metric", style="bold")
     table.add_column("Value")
 
-    total = prog["total"]
-    started = prog["started"]
+    total, started = found["submission_progress"]["total"], found["submission_progress"]["started"]
     pct = f"{started/total*100:.1f}%" if total > 0 else "N/A"
     table.add_row("Entrypoints submitted", f"{started}/{total} ({pct})")
 
-    total_mol = rate["total_molecules"]
-    succ_mol = rate["successful_molecules"]
+    total_mol, succ_mol = found["success_rate"]["total_molecules"], found["success_rate"]["successful_molecules"]
     spct = f"{succ_mol/total_mol*100:.1f}%" if total_mol > 0 else "N/A"
     table.add_row("Molecules fully successful", f"{succ_mol}/{total_mol} ({spct})")
 
-    with get_session() as session:
-        rows = session.exec(select(TsReaction.status, Molecule.archived)
-                            .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
-                            .where(TsReaction.project_name == project)).all()
-    if rows:  # only for projects with transition-state reactions; a live one with an archived host is archived
-        statuses = ["archived" if archived and s in LIVE else s for s, archived in rows]
-        running = sum(s in LIVE for s in statuses)
+    ts = found.get("transition_states")
+    if ts:  # a live reaction with an archived host is archived
         table.add_row("Transition-state reactions",
-                      f"{running} running, {statuses.count('successful')} successful, "
-                      f"{statuses.count('failed')} failed of {len(statuses)}")
+                      f"{ts['in_flight']} running, {ts['successful']} successful, {ts['failed']} failed of {ts['total']}")
 
     console.print(table)

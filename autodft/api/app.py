@@ -133,6 +133,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                                     "header, or sign in at /login first.", 401))
         return RedirectResponse(url=f"/login?next={quote(path)}", status_code=303)
 
+    # Refusals render as {detail, code, ...} with their status.
+    @app.exception_handler(Refused)
+    async def _refused(request: Request, exc: Refused):
+        return _refusal(exc)
+
     # ------------------------------------------------------------------
     # Global exception handler. Without this, any unhandled exception
     # from a route handler renders an HTML 500 page — which then breaks
@@ -143,10 +148,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     # when the controller's cached engine outlives a manual DB wipe.
     # The hint tells the operator what to do (restart the controller).
     # ------------------------------------------------------------------
-
-    @app.exception_handler(Refused)
-    async def _refused(request: Request, exc: Refused):
-        return _refusal(exc)
 
     @app.exception_handler(Exception)
     async def _all_uncaught(request: Request, exc: Exception):

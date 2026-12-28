@@ -3,31 +3,22 @@
 from __future__ import annotations
 
 import logging
-import math
-import re
 from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
-from sqlmodel import col, func, select
 
-from autodft.analysis import densities, spectroscopy
-from autodft.analysis.methods import project_methods
-from autodft.analysis.state_analysis import analyze_project
+from autodft import service
+from autodft.analysis import densities
 from autodft.config import get_active_settings
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, may_see_project, visible_projects
-from autodft.api.routes.common import ProjectName
-from autodft.models.molecule import project_is_archived, species
+from autodft.api.identity import Identity, may_see_project
+from autodft.api.routes.common import ProjectName, current_identity
+from autodft.models.molecule import project_is_archived
 from autodft.db import get_session
-from autodft.extraction import results as stored
-from autodft.extraction.extractor import _TREE_STEMS, PipelineExtractor
-from autodft.models import ComputationTask, Molecule, MoleculeState, ProjectJobKind, TaskStatus, TaskType
-from autodft.models.state import state_metadata
-from autodft.models.ts_reaction import LIVE, TsReaction
-from autodft.qm.orca import versions
+from autodft.models import ProjectJobKind
 from autodft.refusals import Refused, confirmation_mismatch
 
 logger = logging.getLogger(__name__)
@@ -38,392 +29,37 @@ router = APIRouter()
 @router.get("/api/projects")
 def api_projects(identity: Identity = Depends(current_identity)):
     """List every distinct project name with summary counts."""
-    with get_session() as session:
-        names = session.exec(
-            select(Molecule.project_name).distinct()
-        ).all()
-        allowed = visible_projects(session, identity)
-        if allowed is not None:
-            allowed = set(allowed)
-            names = [n for n in names if n in allowed]
-
-        molecules = dict(session.exec(
-            select(Molecule.project_name, func.count()).where(species()).group_by(Molecule.project_name)
-        ).all())
-        # Archived as project_is_archived reads it: every molecule, reaction hosts included.
-        unarchived = set(session.exec(
-            select(Molecule.project_name).where(col(Molecule.archived).is_not(True)).distinct()
-        ).all())
-        tasks: dict[str, dict] = {}
-        for project_name, status, count in session.exec(
-            select(Molecule.project_name, ComputationTask.status, func.count())
-            .select_from(ComputationTask)
-            .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-            .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-            .group_by(Molecule.project_name, ComputationTask.status)
-        ).all():
-            tasks.setdefault(project_name, {})[status] = count
-
-    out = []
-    for name in sorted(names):
-        n_mol = molecules.get(name, 0)
-        by_status = tasks.get(name, {})
-        out.append({
-            "name": name,
-            "molecules": n_mol,
-            "tasks_total": sum(by_status.values()),
-            "tasks_failed": by_status.get(TaskStatus.failed, 0),
-            "tasks_successful": by_status.get(TaskStatus.successful, 0),
-            "archived": name not in unarchived and n_mol > 0,
-            "protected": admin_ops.is_protected(name),
-        })
-    return out
+    return service.search(identity, "projects", limit=None)["items"]
 
 
 @router.get("/api/projects/{name}")
-def api_project_detail(name: ProjectName):
+def api_project_detail(name: ProjectName, identity: Identity = Depends(current_identity)):
     """Per-project view: molecules, submission progress, and success rate."""
-    extractor = PipelineExtractor(name)
-    progress = extractor.get_submission_progress()
-    success = extractor.get_success_rate()
-
-    with get_session() as session:
-        mols = session.exec(
-            select(Molecule)
-            .where(Molecule.project_name == name, species())
-            .order_by(col(Molecule.created_at).desc())
-        ).all()
-        mol_ids = [m.id for m in mols if m.id is not None]
-
-        # Two grouped queries, not five COUNTs per molecule (9.1 s at 3000 molecules).
-        states_per_mol: dict[int, int] = {}
-        tasks_per_mol: dict[int, dict[str, int]] = {}
-        if mol_ids:
-            for molecule_id, count in session.exec(
-                select(MoleculeState.molecule_id, func.count())
-                .where(col(MoleculeState.molecule_id).in_(mol_ids))
-                .group_by(col(MoleculeState.molecule_id))
-            ).all():
-                states_per_mol[molecule_id] = count
-
-            for molecule_id, status, count in session.exec(
-                select(MoleculeState.molecule_id, ComputationTask.status, func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .where(col(MoleculeState.molecule_id).in_(mol_ids))
-                .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
-            ).all():
-                bucket = tasks_per_mol.setdefault(molecule_id, {})
-                key = status.value if hasattr(status, "value") else str(status)
-                bucket[key] = bucket.get(key, 0) + count
-
-        mol_rows = []
-        for m in mols:
-            by_status = tasks_per_mol.get(m.id, {})
-            n_tasks = sum(by_status.values())
-            n_succ = by_status.get(TaskStatus.successful.value, 0)
-            n_failed = by_status.get(TaskStatus.failed.value, 0)
-            n_in_flight = (
-                by_status.get(TaskStatus.created.value, 0)
-                + by_status.get(TaskStatus.pending.value, 0)
-            )
-            mol_rows.append({
-                "id": m.id,
-                "smiles": m.smiles,
-                "states": states_per_mol.get(m.id, 0),
-                "tasks": n_tasks,
-                "successful": n_succ,
-                "failed": n_failed,
-                "in_flight": n_in_flight,
-                "done": n_in_flight == 0 and n_tasks > 0,
-                "created_at": m.created_at.isoformat() if m.created_at else None,
-            })
-
-    # Project-level completion summary. A project is "done" when every
-    # task in every molecule has reached a terminal state (successful or
-    # failed) — irrespective of which one. `in_flight_molecules` is the
-    # count of molecules that still have at least one created/pending
-    # task; `in_flight_tasks` is the total of those tasks across the
-    # project. `status` is the single label the dashboard renders.
-    in_flight_molecules = sum(1 for m in mol_rows if not m["done"])
-    in_flight_tasks_total = sum(m["in_flight"] for m in mol_rows)
-    total_mols = len(mol_rows)
-    if total_mols == 0:
-        status = "empty"
-    elif in_flight_molecules == 0:
-        # All terminal — check whether any are failed
-        any_failed = any(m["failed"] > 0 for m in mol_rows)
-        status = "complete_with_failures" if any_failed else "complete"
-    else:
-        status = "running"
-
-    # Project-wide archive / protection flags.
-    with get_session() as session:
-        archived_project = total_mols > 0 and bool(project_is_archived(session, name))
-        reactions = _ts_progress(session, name)
-    out = {
-        "name": name,
-        "status": status,
-        "archived": archived_project,
-        "protected": admin_ops.is_protected(name),
-        "in_flight_molecules": in_flight_molecules,
-        "in_flight_tasks": in_flight_tasks_total,
-        "completed_molecules": total_mols - in_flight_molecules,
-        "total_molecules": total_mols,
-        "submission_progress": progress,
-        "success_rate": success,
-        "molecules": mol_rows,
-    }
-    if reactions is None:
-        return out
-    # Reactions fold into the status: a live one keeps the project running, a failed one marks failures.
-    out["transition_states"] = reactions
-    out["in_flight_tasks"] += reactions["in_flight_tasks"]
-    if reactions["in_flight"]:
-        out["status"] = "running"
-    elif reactions["failed"] and status == "complete":
-        out["status"] = "complete_with_failures"
-    return out
-
-
-def _ts_progress(session, name: str) -> Optional[dict]:
-    """Counts of the project's TS reactions, or None without any; a live reaction with an archived host is archived."""
-    rows = session.exec(
-        select(TsReaction.status, Molecule.archived, Molecule.id)
-        .join(Molecule, col(TsReaction.host_molecule_id) == Molecule.id)
-        .where(TsReaction.project_name == name)
-    ).all()
-    if not rows:
-        return None
-    live = [host_id for status, archived, host_id in rows if status in LIVE and not archived]
-    open_tasks = session.exec(
-        select(func.count()).select_from(ComputationTask)
-        .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-        .where(col(MoleculeState.molecule_id).in_(live),
-               col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
-    ).one() if live else 0
-    return {
-        "total": len(rows),
-        "in_flight": len(live),
-        "in_flight_tasks": open_tasks,
-        "successful": sum(1 for status, _, _ in rows if status == "successful"),
-        "failed": sum(1 for status, _, _ in rows if status == "failed"),
-        "archived": sum(1 for status, archived, _ in rows if status in LIVE and archived),
-    }
+    return service.status(identity, project=name)
 
 
 @router.get("/api/projects/{name}/molecules-detail")
-def api_project_molecules_detail(name: ProjectName):
-    """Per-molecule conformer-level breakdown for one project.
-
-    Returns each molecule with an embedded 2-D SVG depiction, the list
-    of states (S0 / T1 / ox / red), and per-conformer status for every
-    task type spawned from that conformer's optimization. Used by the
-    dashboard's "Project Overview → Molecules" subpage.
-
-    Status values per task slot:
-        "successful" | "failed" | "pending" | "created" | null (not requested).
-    Each conformer = one ``optimization`` task; its dependent singlepoint
-    family is looked up via ``ComputationTask.depends_on_task_id``.
-    """
-
-    # Build the molecule list and gather all the related rows in a few
-    # bulk queries — avoid the N+1 trap when a project has many mols.
-    with get_session() as session:
-        mols = session.exec(
-            select(Molecule)
-            .where(Molecule.project_name == name, species())
-            .order_by(col(Molecule.id).asc())
-        ).all()
-        if not mols:
-            return {"name": name, "molecules": []}
-
-        mol_ids = [m.id for m in mols if m.id is not None]
-        states = session.exec(
-            select(MoleculeState).where(col(MoleculeState.molecule_id).in_(mol_ids))
-        ).all()
-        state_ids = [s.id for s in states if s.id is not None]
-
-        tasks = (
-            session.exec(
-                select(ComputationTask).where(col(ComputationTask.state_id).in_(state_ids))
-            ).all()
-            if state_ids else []
-        )
-
-
-        checks = stored.connectivity_by_task(
-            session, [t.id for t in tasks if t.task_type == TaskType.optimization],
-        )
-
-    # Group helpers
-    states_by_mol: dict[int, list[MoleculeState]] = {}
-    for s in states:
-        states_by_mol.setdefault(s.molecule_id, []).append(s)
-    tasks_by_state: dict[int, list[ComputationTask]] = {}
-    for t in tasks:
-        tasks_by_state.setdefault(t.state_id, []).append(t)
-
-    # task -> dependent tasks (singlepoint family hangs off the opt task)
-    deps_by_parent: dict[int, list[ComputationTask]] = {}
-    for t in tasks:
-        if t.depends_on_task_id is not None:
-            deps_by_parent.setdefault(t.depends_on_task_id, []).append(t)
-
-    # Render the molecule list
-    out_mols = []
-    for m in mols:
-        out_states = []
-        for st in sorted(states_by_mol.get(m.id, []), key=_state_sort_key):
-            opt_tasks = sorted(
-                (t for t in tasks_by_state.get(st.id, []) if t.task_type == TaskType.optimization),
-                key=lambda t: t.id,
-            )
-            # Only successful optimisations are numbered, as in the exports.
-            numbers = stored.conformer_numbers(opt_tasks)
-            conformers = []
-            for opt in opt_tasks:
-                deps = {d.task_type: d for d in deps_by_parent.get(opt.id, [])}
-                conformers.append({
-                    "index": numbers.get(opt.id),
-                    "optimization":                  opt.status.value,
-                    "singlepoint":                   _status_of(deps.get(TaskType.singlepoint)),
-                    "singlepoint_vert_ox":           _status_of(deps.get(TaskType.singlepoint_vert_ox)),
-                    "singlepoint_vert_red":          _status_of(deps.get(TaskType.singlepoint_vert_red)),
-                    "singlepoint_vert_spin_change":  _status_of(deps.get(TaskType.singlepoint_vert_spin_change)),
-                    "singlepoint_uvvis":             _status_of(deps.get(TaskType.singlepoint_uvvis)),
-                    "singlepoint_nmr":                _status_of(deps.get(TaskType.singlepoint_nmr)),
-                    # Every task, not one per type: an HT rate runs as several parts.
-                    "esd": _combined_status([
-                        d for d in deps_by_parent.get(opt.id, [])
-                        if d.task_type == TaskType.singlepoint_soc or d.task_type.value.startswith("esd_")
-                    ]),
-                    # Only optimisations judged since the bond check existed carry one.
-                    **({"connectivity": checks[opt.id]} if opt.id in checks else {}),
-                    # Task ids, for the downloads and the lazily fetched energies and densities.
-                    "tasks": {
-                        TaskType.optimization.value: opt.id,
-                        **{t.value: d.id for t, d in deps.items() if t in densities.SP_TYPES},
-                    },
-                })
-            # Confsearch status for the state — useful when no opt tasks exist yet.
-            cs = next((t for t in tasks_by_state.get(st.id, [])
-                       if t.task_type == TaskType.confsearch), None)
-            out_states.append({
-                "id": st.id,
-                "description": st.description,
-                "charge": st.charge,
-                "multiplicity": st.multiplicity,
-                "confsearch": _status_of(cs),
-                "conformers": conformers,
-            })
-        out_mols.append({
-            "id": m.id,
-            "smiles": m.smiles,
-            # Structure is rendered client-side via SmilesDrawer to keep
-            # the backend free of the X11 / Cairo deps RDKit's Draw
-            # module needs on a headless cluster.
-            "created_at": m.created_at.isoformat() if m.created_at else None,
-            "states": out_states,
-        })
-
-    return {"name": name, "molecules": out_mols}
-
-
-def _project_tasks(session, name: str, task_types, *extra):
-    """``(id, task_type, state_id, depends_on_task_id)`` of one project's successful tasks of *task_types*."""
-    return session.exec(
-        select(
-            ComputationTask.id, ComputationTask.task_type, ComputationTask.state_id,
-            ComputationTask.depends_on_task_id,
-        )
-        .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-        .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-        .where(
-            Molecule.project_name == name,
-            species(),
-            ComputationTask.status == TaskStatus.successful,
-            col(ComputationTask.task_type).in_(list(task_types)),
-            *extra,
-        )
-    ).all()
+def api_project_molecules_detail(name: ProjectName, identity: Identity = Depends(current_identity)):
+    """Per-molecule conformer-level breakdown for the dashboard's "Project Overview → Molecules" subpage."""
+    return service.status(identity, project=name, view="molecules")
 
 
 @router.get("/api/projects/{name}/sp-energies")
-def api_project_sp_energies(name: ProjectName):
-    """E (Eh) of every successful singlepoint but NMR and UV/Vis; the relaxed one also G = E + G-E(el).
-
-    G-E(el) is the raw ORCA correction of the successful optimisation the
-    singlepoint depends on (no quasi-RRHO), as the extractor uses it; no
-    correction, no G. Records are read in SQL; any re-parse waits until the
-    session is closed.
-    """
-    with get_session() as session:
-        sps = _project_tasks(
-            session, name, densities.SP_TYPES - {TaskType.singlepoint_nmr, TaskType.singlepoint_uvvis},
-        )
-        opts = {t.id for t in _project_tasks(session, name, [TaskType.optimization])}
-        parents = {t.depends_on_task_id for t in sps if t.task_type == TaskType.singlepoint} & opts
-        energies, pending = stored.stored_values(session, {t.id: t.task_type.value for t in sps}, ("energy",))
-        corrections, pending_opts = stored.stored_values(
-            session, dict.fromkeys(parents, TaskType.optimization.value), ("free_energy_correction",),
-        )
-    energies.update(stored.resolve_pending(pending, ("energy",)))
-    corrections.update(stored.resolve_pending(pending_opts, ("free_energy_correction",)))
-
-    def finite(found: Optional[dict], key: str) -> Optional[float]:
-        value = (found or {}).get(key)
-        return value if isinstance(value, (int, float)) and math.isfinite(value) else None
-
-    out = {}
-    for t in sps:
-        energy = finite(energies.get(t.id), "energy")
-        if energy is None:
-            continue
-        correction = (
-            finite(corrections.get(t.depends_on_task_id), "free_energy_correction")
-            if t.task_type == TaskType.singlepoint else None
-        )
-        out[t.id] = {"energy": energy, "gibbs": energy + correction if correction is not None else None}
-    return {"name": name, "tasks": out}
+def api_project_sp_energies(name: ProjectName, identity: Identity = Depends(current_identity)):
+    """E (Eh) of every successful singlepoint but NMR and UV/Vis; the relaxed one also G = E + G-E(el)."""
+    return service.results(identity, name, "energies")
 
 
 @router.get("/api/projects/{name}/sp-densities")
-def api_project_sp_densities(name: ProjectName):
-    """Which successful singlepoints have density cubes to show.
-
-    Only where densities were requested (molecule or state metadata) and the
-    job folder holds the cube, or the .gbw/.densities/.densitiesinfo that
-    orca_plot rebuilds it from; SpinDens only for an open-shell job. ``build``
-    says which of them orca_plot must make first.
-    """
-    with get_session() as session:
-        states = {
-            st.id: (st, m) for st, m in session.exec(
-                select(MoleculeState, Molecule)
-                .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-                .where(Molecule.project_name == name, species())
-            ).all()
-            if densities.requested(m, st)
-        }
-        opts = {state_id: densities.options(m, st) for state_id, (st, m) in states.items()}
-        wanted = [t for t in _project_tasks(session, name, densities.SP_TYPES) if t.state_id in states]
-        jobs = stored.latest_successful_jobs(session, [t.id for t in wanted])
-    checks = [
-        (t.id, Path(jobs[t.id].job_path), opts[t.state_id],
-         densities.multiplicity(t.task_type, states[t.state_id][0]) > 1)
-        for t in wanted if t.id in jobs and jobs[t.id].job_path
-    ]
-
-    found = densities.availability_many(checks)
-    return {
-        "name": name,
-        "tasks": {task_id: a for task_id, a in found.items() if a["eldens"] or a["spindens"]},
-    }
+def api_project_sp_densities(name: ProjectName, identity: Identity = Depends(current_identity)):
+    """Which successful singlepoints have density cubes to show."""
+    return service.results(identity, name, "densities")
 
 
 @router.post("/api/projects/{name}/densities/{task_id}/{kind}")
-def api_project_density_cube(name: ProjectName, task_id: int, kind: str):
+def api_project_density_cube(
+    name: ProjectName, task_id: int, kind: str, identity: Identity = Depends(current_identity),
+):
     """One singlepoint's ElDens or SpinDens cube, built with orca_plot first when only its densities are kept.
 
     POST, since it may build: the cube is cached in the job folder, which can
@@ -431,45 +67,27 @@ def api_project_density_cube(name: ProjectName, task_id: int, kind: str):
     """
     if kind not in densities.KINDS:
         raise Refused(f"kind must be one of {', '.join(densities.KINDS)}.")
-    return _while_reading(name, lambda: _density_cube(name, task_id, kind))
+    return _while_reading(name, lambda: _file(identity, name, task_id, kind))
 
 
-def _density_cube(name: str, task_id: int, kind: str):
+@router.get("/api/projects/{name}/tasks/{task_id}/files/{kind}")
+def api_project_task_file(
+    name: ProjectName, task_id: int, kind: str, identity: Identity = Depends(current_identity),
+):
+    """The .out of a successful optimisation or singlepoint, or the optimised .xyz, from its latest successful job."""
+    if kind not in ("out", "xyz"):
+        raise Refused("kind must be one of out, xyz.")
+    return _while_reading(name, lambda: _file(identity, name, task_id, kind))
 
-    with get_session() as session:
-        task = next(iter(_project_tasks(session, name, densities.SP_TYPES, ComputationTask.id == task_id)), None)
-        if task is None:
-            raise Refused(f"No successful singlepoint {task_id} in {name}.", 404)
-        state = session.get(MoleculeState, task.state_id)
-        molecule = session.get(Molecule, state.molecule_id)
-        if not densities.requested(molecule, state):
-            raise Refused("Densities were not requested for this molecule.", 404)
-        if kind == "spindens" and densities.multiplicity(task.task_type, state) == 1:
-            raise Refused("A closed-shell singlepoint has no spin density.", 404)
-        opts = densities.options(molecule, state)
-        if not opts.wanted[kind]:
-            raise Refused(f"density_{kind} was off at submission.", 404)
-        job = stored.latest_successful_job(session, task.id)
-        version = versions.of(state_metadata(state))
 
-    job_dir = Path(job.job_path) if job is not None and job.job_path else None
-    if job_dir is None or not job_dir.is_dir():
-        raise Refused("The job folder is no longer on disk.", 404)
+def _file(identity: Identity, name: str, task_id: int, kind: str) -> Response:
     try:
-        # The .gbw is read by the orca_plot of the version that wrote it.
-        orca = versions.binary(get_active_settings(), version)
-    except ValueError as exc:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
-    try:
-        path = densities.ensure_cube(job_dir, kind, opts, densities.orca_plot_binary(orca),
-                                     versions.dialect(version).plot_menu)
+        found = service.results(identity, name, "file", task_id=task_id, file=kind)
     except densities.CubeBusy:
         raise
     except densities.CubeError as exc:
         return JSONResponse(status_code=500, content={"detail": str(exc)})
-    if path.resolve().parent != job_dir.resolve():
-        raise Refused("The cube is not inside the job folder.", 404)
-    return _ReadResponse(path, media_type="text/plain", filename=f"{task_id}_{kind}.cube")
+    return _ReadResponse(found["path"], media_type="text/plain", filename=found["filename"])
 
 
 class _ReadResponse(FileResponse):
@@ -500,79 +118,18 @@ def _while_reading(name: str, read: Callable[[], Response]) -> Response:
     return response
 
 
-# What a task offers for download: its output, and an optimisation also its final geometry.
-_TASK_FILES = {"out": "output.out", "xyz": "input.xyz"}
-
-
-@router.get("/api/projects/{name}/tasks/{task_id}/files/{kind}")
-def api_project_task_file(name: ProjectName, task_id: int, kind: str):
-    """The .out of a successful optimisation or singlepoint, or the optimised .xyz, from its latest successful job.
-
-    Named ``mol<id>_<state>_conf<k>_<stem>``, as in the export tree (``<state>__state<id>`` when shared).
-    """
-    if kind not in _TASK_FILES:
-        raise Refused(f"kind must be one of {', '.join(_TASK_FILES)}.")
-    return _while_reading(name, lambda: _task_file(name, task_id, kind))
-
-
-def _task_file(name: str, task_id: int, kind: str):
-
-    with get_session() as session:
-        task = next(iter(_project_tasks(
-            session, name, densities.SP_TYPES | {TaskType.optimization}, ComputationTask.id == task_id,
-        )), None)
-        if task is None:
-            raise Refused(f"No successful optimisation or singlepoint {task_id} in {name}.", 404)
-        if kind == "xyz" and task.task_type != TaskType.optimization:
-            raise Refused("Only an optimisation has an output geometry.", 404)
-        state = session.get(MoleculeState, task.state_id)
-        shared = stored.shared_descriptions(session.exec(
-            select(MoleculeState).where(MoleculeState.molecule_id == state.molecule_id)
-        ).all())
-        numbers = stored.conformer_numbers(session.exec(
-            select(ComputationTask).where(
-                ComputationTask.state_id == task.state_id, ComputationTask.task_type == TaskType.optimization,
-            )
-        ).all())
-        job = stored.latest_successful_job(session, task.id)
-
-    opt_id = task.id if task.task_type == TaskType.optimization else task.depends_on_task_id
-    conf = numbers.get(opt_id, 0)
-    label = re.sub(r"[^A-Za-z0-9._-]+", "_", state.description or "state")
-    if (state.molecule_id, state.description) in shared:
-        label = f"{label}__state{state.id}"
-    filename = f"mol{state.molecule_id}_{label}_conf{conf}_{_TREE_STEMS[task.task_type.value]}.{kind}"
-    job_dir = Path(job.job_path) if job is not None and job.job_path else None
-    path = job_dir / _TASK_FILES[kind] if job_dir is not None else None
-    if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
-        raise Refused(f"The {kind} file is no longer on disk.", 404)
-    return _ReadResponse(path, media_type="text/plain", filename=filename)
-
-
 @router.get("/api/projects/{name}/state-analysis")
-def api_project_state_analysis(name: ProjectName):
-    """Per-molecule state analysis for one project.
-
-    Returns triplet energies, redox free energies / E vs SCE in MeCN,
-    and 4-point Marcus reorganisation energies for both
-    ``lowest_energy`` and ``rmsd_matched`` conformer-selection modes.
-    Solvation (MeCN) is detected from the optimisation / singlepoint
-    header text — when not present, redox values are reported in
-    ΔG only.
-
-    Computation is delegated to ``autodft.analysis.state_analysis`` so
-    the CSV/JSON exporters and this endpoint share the same energy
-    extraction.
-    """
-    return analyze_project(name, settings=get_active_settings())
+def api_project_state_analysis(name: ProjectName, identity: Identity = Depends(current_identity)):
+    """Per-molecule triplet energies, redox potentials vs SCE in MeCN and Marcus reorganisation energies,
+    for both conformer-selection modes (``autodft.analysis.state_analysis``, shared with the exports)."""
+    return service.results(identity, name, "state_analysis")
 
 
 @router.get("/api/projects/{name}/methods")
-def api_project_methods(name: ProjectName):
+def api_project_methods(name: ProjectName, identity: Identity = Depends(current_identity)):
     """What a project ran with: headers, settings and their sources, cutoffs,
     the ORCA input of every job type, and the current pipeline config."""
-    with get_session() as session:
-        return project_methods(session, get_active_settings(), name)
+    return service.results(identity, name, "methods")
 
 
 @router.post("/api/projects/{name}/state-analysis/export")
@@ -593,36 +150,16 @@ def api_project_state_analysis_export(
 
 
 @router.get("/api/projects/{name}/photophysics")
-def api_project_photophysics(name: ProjectName, molecule_id: Optional[int] = None):
+def api_project_photophysics(
+    name: ProjectName, molecule_id: Optional[int] = None, identity: Identity = Depends(current_identity),
+):
     """UV/Vis, IR and NMR for every molecule submitted with those categories.
 
     Without ``molecule_id``: one summary per molecule (counts, weighting,
     strongest band). With it: that molecule's sticks and Boltzmann weights
     (298.15 K); the dashboard broadens them.
     """
-    return spectroscopy.analyze_spectra(name, molecule_id=molecule_id, settings=get_active_settings())
-
-
-def _status_of(task: Optional[ComputationTask]) -> Optional[str]:
-    return task.status.value if task is not None else None
-
-
-def _combined_status(tasks: list[ComputationTask]) -> Optional[str]:
-    """One status for several tasks: failed, else pending, else created, else successful."""
-    if not tasks:
-        return None
-    statuses = {t.status for t in tasks}
-    for status in (TaskStatus.failed, TaskStatus.pending, TaskStatus.created):
-        if status in statuses:
-            return status.value
-    return TaskStatus.successful.value
-
-
-_STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
-
-
-def _state_sort_key(s: MoleculeState) -> tuple[int, str]:
-    return (_STATE_ORDER.get(s.description, 99), s.description)
+    return service.results(identity, name, "photophysics", molecule_id=molecule_id)
 
 
 class ArchiveRequest(BaseModel):
@@ -665,12 +202,7 @@ def api_project_archive(
     if admin_ops.is_protected(name):
         raise Refused(f"Project {name!r} is protected and cannot be archived.", 409)
 
-    with get_session() as session:
-        project_jobs.assert_no_active_job(session, name)
-        state = project_is_archived(session, name)
-    if state is None:
-        raise Refused(f"Project {name!r} has no molecules", 404)
-    if state is True:
+    if _archived(name):
         raise Refused(f"Project {name!r} is already archived.", 409)
     return _start_job(name, identity, ProjectJobKind.archive,
                       {"all_conformers": body.all_conformers, "keep_gbw": body.keep_gbw})
@@ -721,16 +253,21 @@ def api_project_export(
     if kind is None:
         raise Refused(f"Unknown format {format!r}")
 
+    if _archived(name) and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
+        raise Refused(f"Project {name!r} is archived — source files are no longer on disk.", 409)
+    params = {"all_conformers": all_conformers,
+              **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})}
+    return _start_job(name, identity, kind, params)
+
+
+def _archived(name: str) -> bool:
+    """Whether *name* is archived; 409 while a job runs on it, 404 without molecules."""
     with get_session() as session:
         project_jobs.assert_no_active_job(session, name)
         state = project_is_archived(session, name)
     if state is None:
         raise Refused(f"Project {name!r} has no molecules", 404)
-    if state is True and kind not in (ProjectJobKind.export_xlsx, ProjectJobKind.export_photophysics):
-        raise Refused(f"Project {name!r} is archived — source files are no longer on disk.", 409)
-    params = {"all_conformers": all_conformers,
-              **({"keep_gbw": keep_gbw} if kind == ProjectJobKind.export_files else {})}
-    return _start_job(name, identity, kind, params)
+    return state
 
 
 def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict) -> JSONResponse:
@@ -742,14 +279,13 @@ def _start_job(name: str, identity: Identity, kind: ProjectJobKind, params: dict
 
 
 @router.get("/api/projects/{name}/jobs")
-def api_project_jobs(name: ProjectName):
+def api_project_jobs(name: ProjectName, identity: Identity = Depends(current_identity)):
     """Recent background jobs for one project, newest first.
 
     ``active`` is the job currently running (or null). Used by the dashboard
     to disable the project's controls and poll progress while one runs.
     """
-    with get_session() as session:
-        jobs = [project_jobs.serialize(j) for j in project_jobs.list_jobs(session, name)]
+    jobs = service.search(identity, "operations", project=name, limit=None)["items"]
     active = next((j for j in jobs if j["status"] == "running"), None)
     return {"project": name, "active": active, "jobs": jobs}
 

@@ -9,6 +9,7 @@ from autodft.api import admin_ops, ts_ops
 from autodft.engine import transition_states as ts
 from autodft.models import ComputationJob, Molecule, MoleculeState
 from autodft.models.ts_reaction import TsReaction
+from autodft.refusals import Refused
 from tests.test_ts_engine import (  # noqa: F401
     _fail_task, _geom, _inputs, _tasks, _tick, _to_neb, _to_ts_opt, project,
 )
@@ -56,7 +57,7 @@ def test_retry_and_delete_refuse_a_job_mid_sbatch(session, project, tmp_path):  
     session.add(reaction)
     session.commit()
     for call in (ts_ops.retry_reaction, ts_ops.delete_reaction):
-        with pytest.raises(ts.ReactionRefused, match="no SLURM job id") as info:
+        with pytest.raises(Refused, match="no SLURM job id") as info:
             call(session, reaction)
         assert info.value.status == 409
         session.rollback()

@@ -15,8 +15,8 @@ from sqlmodel import col, func, select
 
 from autodft import accounts
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, require_admin, require_molecule
-from autodft.api.routes.common import ProjectName
+from autodft.api.identity import Identity, require_admin, require_molecule
+from autodft.api.routes.common import ProjectName, current_identity
 from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
@@ -230,15 +230,20 @@ def api_create_user(
     return summary
 
 
+def _user_or_404(session, username: str):
+    user = accounts.get_user_by_username(session, username)
+    if user is None:
+        raise Refused(f"No user named {username!r}.", 404)
+    return user
+
+
 @router.post("/api/admin/users/{username}/rotate-key")
 def api_rotate_key(username: str, identity: Identity = Depends(current_identity)):
     """Issue a new key, invalidating the old one immediately."""
     require_admin(identity)
 
     with get_session() as session:
-        user = accounts.get_user_by_username(session, username)
-        if user is None:
-            raise Refused(f"No user named {username!r}.", 404)
+        user = _user_or_404(session, username)
         key = accounts.rotate_api_key(session, user)
         summary = _user_summary(session, user)
     summary["api_key"] = key
@@ -264,9 +269,7 @@ def api_update_user(
     require_admin(identity)
 
     with get_session() as session:
-        user = accounts.get_user_by_username(session, username)
-        if user is None:
-            raise Refused(f"No user named {username!r}.", 404)
+        user = _user_or_404(session, username)
         if user.username == accounts.ADMIN_USERNAME and body.active is False:
             raise Refused("The admin account cannot be deactivated.")
         if body.active is not None:
@@ -290,9 +293,7 @@ def api_reassign_project(
 
         if nmr_references.is_reference_project(name):
             raise Refused("The NMR reference project is managed by the pipeline and cannot be reassigned.", 409)
-        new_owner = accounts.get_user_by_username(session, body.owner)
-        if new_owner is None:
-            raise Refused(f"No user named {body.owner!r}.", 404)
+        new_owner = _user_or_404(session, body.owner)
         project_jobs.assert_no_active_job(session, name)
         project = accounts.reassign_project(
             session, name, new_owner, export_root=get_active_settings().export_data_path,

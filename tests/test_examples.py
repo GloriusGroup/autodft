@@ -81,3 +81,16 @@ def test_the_archive_runs_once_all_is_settled(db, export):
     mol_id, _, _ = _standard(db)
     assert export()["archived"] == 1
     assert not (db.comp_data_path / f"mol_{mol_id}").exists()
+
+
+def test_the_db_snapshot_and_progress_read_through_the_service(db, monkeypatch):
+    _standard(db)
+    user, project = PROJECT.split("/")
+    monitor, export = _load("03_monitor_progress"), _load("04_export_results")
+    monkeypatch.setattr(monitor, "open_database", lambda: db)
+    monkeypatch.setattr(export, "settings", lambda: db)
+    snap = monitor.snapshot_via_db(project, user)
+    assert set(snap) == {"overview", "cluster", "failed_entrypoints", "project"}
+    assert snap["overview"]["molecules"] == 1 and snap["project"]["name"] == PROJECT
+    assert export.project_progress(project, user) == {key: snap["project"][key]
+                                                      for key in ("submission_progress", "success_rate")}

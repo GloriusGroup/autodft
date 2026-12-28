@@ -1,6 +1,6 @@
 """Extract energies and raw ORCA files for one project — in-process.
 
-Three flows, all built on ``PipelineExtractor``:
+Three flows, all built on ``PipelineExtractor``, and the progress from ``autodft.service``:
 
 * ``export_summary`` — CSV + JSON of energies.
 * ``export_files``   — the export tree: summary files and ``molecules/<id>/``
@@ -33,8 +33,10 @@ from functools import cache
 from _database import open_database
 from sqlmodel import col, func, select
 
+from autodft import service
 from autodft.analysis import spectroscopy
 from autodft.api.admin_ops import is_protected
+from autodft.api.identity import Identity
 from autodft.config import Settings
 from autodft.controller_lock import lock_path
 from autodft.db import get_session
@@ -84,12 +86,10 @@ def qualified(project: str = PROJECT, user: str = USER) -> str:
 
 
 def project_progress(project: str = PROJECT, user: str = USER) -> dict:
-    """Submission progress + success rate, same shape the dashboard shows."""
-    ext = PipelineExtractor(qualified(project, user), settings())
-    return {
-        "submission_progress": ext.get_submission_progress(),
-        "success_rate": ext.get_success_rate(),
-    }
+    """Submission progress + success rate, from the project detail the dashboard shows."""
+    settings()
+    found = service.status(Identity(username="admin", is_admin=True), project=qualified(project, user))
+    return {key: found[key] for key in ("submission_progress", "success_rate")}
 
 
 def export_summary(

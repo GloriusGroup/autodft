@@ -2,7 +2,7 @@
 
 Resolution happens once, in the auth middleware, and is stashed on
 ``request.state.identity``. Handlers reach it through the
-:func:`current_identity` dependency rather than re-parsing headers.
+``routes.common.current_identity`` dependency rather than re-parsing headers.
 
 Two credentials resolve to an identity, and both name a person:
 
@@ -27,9 +27,8 @@ from __future__ import annotations
 import hmac
 import logging
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from fastapi import Request
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
@@ -44,6 +43,9 @@ from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
 from autodft.models.user import Project, User
 from autodft.refusals import Refused
+
+if TYPE_CHECKING:
+    from fastapi import Request
 
 logger = logging.getLogger(__name__)
 
@@ -127,24 +129,6 @@ def _record_seen(session: Session, user: User) -> None:
                 conn.exec_driver_sql(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     except OperationalError as exc:
         logger.info("Skipped the last-seen update for user %s: %s", user_id, exc)
-
-
-# ----------------------------------------------------------------------
-# Dependencies
-# ----------------------------------------------------------------------
-
-
-def current_identity(request: Request) -> Identity:
-    """The caller, as resolved by the auth middleware.
-
-    The middleware rejects unauthenticated requests before any handler
-    runs, so reaching a handler without an identity is a wiring bug
-    rather than an authentication failure -- hence 500, not 401.
-    """
-    identity = getattr(request.state, "identity", None)
-    if identity is None:
-        raise RuntimeError("No identity on the request; the auth middleware did not run.")
-    return identity
 
 
 def require_admin(identity: Identity) -> None:
