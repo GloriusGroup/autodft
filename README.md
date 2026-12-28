@@ -175,6 +175,7 @@ stages, see [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md)):
 | `esd` (FC rate jobs) | `1-00:00:00` | 1 | 2000 |
 | `esd_tddft` (TDDFT and HT rate jobs) | `10-00:00:00` | 16 | 1000 |
 | `nmr_dh` (double-hybrid NMR) | `4-00:00:00` | 16 | 1000 |
+| `ts_xtb` (transition-state endpoints and NEB, [docs/TRANSITION_STATES.md](docs/TRANSITION_STATES.md)) | `1-00:00:00` | 8 | 1000 |
 
 `[advanced.*]` cores × MB: `confsearch` 32 × 500, `optimization` 12 × 2000,
 `singlepoint` 8 × 1500.
@@ -441,7 +442,9 @@ sees the whole database:
   3Dmol pop-up, **Show downloads** adds `.out` buttons to successful opts
   and singlepoints and `.xyz` to opts), **State Analysis** (triplet / redox
   energies, E vs SCE only when the opt and singlepoint of both states ran in
-  MeCN, otherwise ΔG and a note; downloadable as XLSX), **Photophysics** and
+  MeCN, otherwise ΔG and a note; downloadable as XLSX), **Photophysics**, **Transition states**
+  (barriers between a project's species, see
+  [docs/TRANSITION_STATES.md](docs/TRANSITION_STATES.md)) and
   **Methods** (read-only: headers, every setting and its source, cutoffs,
   the full ORCA input of every job type and the pipeline settings). The
   Export panel has three buttons: **Export Project**, **Export and Delete**
@@ -993,6 +996,20 @@ so the controller refuses one whose optimization header is method only;
 `for_submission` fills `advanced` from the config defaults.
 
 ---
+
+## Transition states
+
+Pick one or two finished species of a project as reactants and one or two as
+products (Project Overview → Transition states, `POST /api/projects/{name}/ts`
+or `autodft ts create`); the controller maps the atoms, builds the endpoint
+complexes, runs NEB-TS at g-xTB (GFN2-xTB as fallback), OptTS + Freq and IRC
+at the species' own opt header, TS conformers by constrained GOAT and their
+singlepoints, and reports forward and reverse ΔE‡/ΔG‡ (with the 1 atm → 1 M
+correction on two-species sides of solvated families). All species share one
+method family and ORCA version; metals, more than 3 + 3 bond changes, single
+atoms, MECPs and broken-symmetry singlets are out of scope. A reaction cost
+9-22 core-hours in the pilot. Stages, gates, retries, barrier rules, exports,
+costs and limits: [docs/TRANSITION_STATES.md](docs/TRANSITION_STATES.md).
 
 ## Monitor
 
