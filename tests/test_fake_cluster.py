@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import json
 import re
+import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -13,9 +15,9 @@ from sqlmodel import col, select
 from autodft import service
 from autodft.api.identity import local_admin
 from autodft.db import get_session
-from autodft.engine import entrypoint_processor
+from autodft.engine import entrypoint_processor, state_machine
 from autodft.models import CalculationEntrypoint, ComputationJob, ComputationTask, MoleculeState, TaskStatus
-from tests.fakes import BUTANONE_XYZ, fake_cluster, run_until_idle
+from tests.fakes import BUTANONE_XYZ, ORCA7, fake_cluster, run_until_idle
 
 ORDER = [TaskStatus.created, TaskStatus.pending, TaskStatus.successful]
 # S0 only, from the embedded geometry, no verticals: optimisation then singlepoint.
@@ -274,3 +276,43 @@ def test_a_dry_run_submission_writes_nothing(run, tmp_path):
     assert result["dry_run"] is True and [r["smiles"] for r in result["rejected"]] == ["C1CC"]
     assert rows() == before
     assert sorted(p.name for p in Path(tmp_path, "comp_data").iterdir()) == []
+
+
+# -- an output.out the controller sees incomplete -----------------------------------
+
+
+def _cut_short(tmp_path: Path) -> Path:
+    """The singlepoint fixture with output.out cut to a third, as a stale NFS view shows it."""
+    case = tmp_path / "cut_short"
+    shutil.copytree(ORCA7 / "sp_reactivity", case)
+    text = (case / "output.out").read_text()
+    (case / "output.out").write_text(text[: len(text) // 3])
+    return case
+
+
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_cut_short_output_waits_through_ticks(run, tmp_path, monkeypatch, arrives):
+    """Within the grace the job stays unjudged and nothing is resubmitted; past it, it fails and retries."""
+    worker, cluster, _ = run
+    monkeypatch.setattr(state_machine, "OUTPUT_GRACE_SECONDS", 120)
+    cluster.play("singlepoint", _cut_short(tmp_path))
+    _submit(**LEAN)
+    for _ in range(8):
+        worker.tick()
+    task = _task("S0", "singlepoint")
+    [job] = task["jobs"]
+    assert (task["status"], job.success) == (TaskStatus.pending, None)
+    assert [s[1] for s in cluster.submitted].count("singlepoint") == 1
+    if arrives:
+        shutil.copy(ORCA7 / "sp_reactivity" / "output.out", Path(job.job_path) / "output.out")
+    else:
+        with get_session() as session:
+            stored = session.get(ComputationJob, job.id)
+            stored.time_end = datetime.now(timezone.utc) - timedelta(seconds=200)
+            session.add(stored)
+            session.commit()
+    run_until_idle(worker)
+    task = _task("S0", "singlepoint")
+    assert task["status"] == TaskStatus.successful
+    assert [(j.attempt, j.success, j.fail_reason) for j in task["jobs"]] == (
+        [(1, True, None)] if arrives else [(1, False, "['Termination']"), (2, True, None)])

@@ -278,7 +278,9 @@ def _output_pending(job: ComputationJob, job_path: Path, result: QMResult) -> bo
     if (datetime.now(timezone.utc) - end).total_seconds() >= OUTPUT_GRACE_SECONDS:
         return False
     try:
-        tail = (job_path / "output.out").read_text(encoding="utf-8", errors="replace")[-4000:].lower()
+        with open(job_path / "output.out", "rb") as out:
+            out.seek(max(0, out.seek(0, 2) - 4000))
+            tail = out.read().decode("utf-8", errors="replace").lower()
     except OSError:
         return True
     return not any(marker in tail for marker in _ORCA_ERROR_MARKERS)
