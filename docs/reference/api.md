@@ -122,7 +122,7 @@ comes back in `rejected` with the reason (see
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/projects/{name}/ts/species` | species that can take part, by method family |
-| GET | `/api/projects/{name}/ts/candidates?reactants=a,b` | allowed products |
+| GET | `/api/projects/{name}/ts/candidates?reactants=a,b` | allowed products, with the existing reactions to each |
 | POST | `/api/projects/{name}/ts/preview` | the atom mapping and bond changes |
 | POST | `/api/projects/{name}/ts` | create one reaction, or `{"reactions": [...]}` all or nothing |
 | GET | `/api/projects/{name}/ts` | the project's reactions |

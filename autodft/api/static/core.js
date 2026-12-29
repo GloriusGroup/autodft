@@ -26,6 +26,11 @@ function escHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Escaped text whose Greek symbols (with what is glued to them: ΔG_r, ν‡) stay out of uppercase headers.
+function symHtml(str) {
+    return escHtml(str).replace(/[\u0370-\u03ff][\w\u0370-\u03ff‡⁻¹²³]*/g, '<span class="sym">$&</span>');
+}
+
 function fmtTime(iso) {
     if (!iso) return '-';
     try {

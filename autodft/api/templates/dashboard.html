@@ -1068,10 +1068,13 @@
                         <select id="tsReactant2"></select>
                     </div>
                 </div>
-                <div class="form-group" style="margin-top: 14px;">
-                    <label>Product(s) — only matching atoms, charge and spin are listed</label>
-                    <div id="tsProducts" class="sa-picks"><div class="sa-card-note">Pick a reactant first.</div></div>
+                <div class="form-row">
+                    <div class="form-group" style="min-width: 300px;">
+                        <label for="tsProduct">Product(s) — only matching atoms, charge and spin are listed</label>
+                        <select id="tsProduct" disabled><option value="">(pick a reactant first)</option></select>
+                    </div>
                 </div>
+                <div id="tsStructures" class="ts-structs"></div>
                 <div class="form-row">
                     <div class="form-group">
                         <label>Charge</label>

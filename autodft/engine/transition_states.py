@@ -357,11 +357,25 @@ def _same_reaction(session: Session, project: str, reactants: Sequence[int], pro
     wanted = (tuple(sorted(reactants)), tuple(sorted(products)))
     for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == project,
                                                           TsReaction.multiplicity == multiplicity)).all():
-        sides = (tuple(sorted(json.loads(reaction.reactant_state_ids))),
-                 tuple(sorted(json.loads(reaction.product_state_ids))))
-        if sides == wanted and reaction_options(reaction).get("mapped_smiles") == (mapped_smiles or None):
+        if _sides(reaction) == wanted and reaction_options(reaction).get("mapped_smiles") == (mapped_smiles or None):
             return reaction.id
     return None
+
+
+def _sides(reaction: TsReaction) -> tuple:
+    return (tuple(sorted(json.loads(reaction.reactant_state_ids))),
+            tuple(sorted(json.loads(reaction.product_state_ids))))
+
+
+def existing_reactions(session: Session, project: str, reactants: Sequence[int]) -> dict:
+    """{sorted product ids: {multiplicity: id}} of *project*'s unmapped reactions from *reactants*: what create refuses."""
+    out: dict = {}
+    for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == project)
+                                 .order_by(col(TsReaction.id))).all():
+        sides = _sides(reaction)
+        if sides[0] == tuple(sorted(reactants)) and not reaction_options(reaction).get("mapped_smiles"):
+            out.setdefault(sides[1], {}).setdefault(reaction.multiplicity, reaction.id)
+    return out
 
 
 def _ms(multiplicities: list) -> list:
