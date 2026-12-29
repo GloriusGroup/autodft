@@ -2841,3 +2841,25 @@ def test_a_reload_restores_the_product_by_its_species_not_its_place():
         process.stdout.write(JSON.stringify(tsCandidateKeys(c)));
     """
     assert _node(script) == [["s0", "31"], ["s1", "33"], ["p0", "31,40"]]
+
+
+@needs_node
+@pytest.mark.parametrize("header, version, method", [
+    ("!r2SCAN-3c\n", "7.0", "r2SCAN-3c"), ("!r2SCAN-3c\n", "6.1", None), ("!r2SCAN0-D4 def2-SVP\n", "7.0", "r2SCAN0-D4"),
+    ("!R2SCAN-3C\n", "7.0", "R2SCAN-3C"), ("!wB97X-D3 def2-SVP # r2SCAN-3c\n", "7.0", None),
+    ("!r2SCAN-3cX\n", "7.0", None), ("!UKS\n! r2SCANh-D4 def2-SVP\n", "7.0", "r2SCANh-D4"),
+])
+def test_the_esd_note_matches_the_server_refusal(header, version, method):
+    from autodft import categories
+    from autodft.qm.orca.defaults import DEFAULT_HEADER_SINGLEPOINT
+
+    script = ("var src = " + json.dumps(_functions("esdVersionProblem")) + ";\n"
+              + "var R2SCAN_RE = " + re.search(r"var R2SCAN_RE = (/.*/im);", dashboard_source()).group(1) + ";\n"
+              + "eval(src);\n"
+              + f"process.stdout.write(JSON.stringify(esdVersionProblem({json.dumps(header)}, {json.dumps(version)})));\n")
+    note = _node(script)
+    server = categories.rejection({"multiplicity": 1}, {categories.ESD: True}, header, DEFAULT_HEADER_SINGLEPOINT,
+                                  advanced={}, orca_version=version)
+    assert (note is None) == (method is None) == (server is None)
+    if method:
+        assert note + "." == server and f" for {method};" in server

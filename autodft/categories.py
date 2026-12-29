@@ -50,7 +50,7 @@ _NO_TDDFT_GRADIENT_RE = re.compile(
 # ORCA 7 has no TDDFT gradients for the r2SCAN family ("Third derivatives of the
 # current functional are not available"); ORCA 6.1 has them.
 _NO_TDDFT_GRADIENT_ORCA7_RE = re.compile(
-    r"^\s*!(?:[^#\n]*\s)?(r2SCAN(?:-3c|0|h|50)?)(?![\w(-])", re.IGNORECASE | re.MULTILINE,
+    r"^\s*!(?:[^#\n]*\s)?(r2SCAN(?:0|h|50)?(?:-3c|-D\d\w*)?)(?![\w(-])", re.IGNORECASE | re.MULTILINE,
 )
 # def2 puts an ECP on every element past Kr, and ORCA has no SOC integrals
 # for ECPs; a scalar-relativistic all-electron header is the way around it.

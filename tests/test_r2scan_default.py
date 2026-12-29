@@ -263,6 +263,9 @@ ESD_7_REFUSAL = ("ESD needs TD-DFT excited-state gradients, which ORCA 7 does no
     ("!r2SCAN-3c\n", "7.0", True), ("!r2SCAN-3c\n", "6.1", False), ("!r2SCAN-3c\n", None, False),
     ("!r2SCAN0 def2-SVP\n", "7.0", True), ("!SCAN def2-SVP\n", "7.0", False),
     ("!wB97X-D3 def2-SVP\n", "7.0", False), ("!wB97X-D3 def2-SVP # r2SCAN-3c\n", "7.0", False),
+    ("!r2SCAN-D4 def2-TZVP\n", "7.0", True), ("!r2SCAN0-D4 def2-SVP\n", "7.0", True),
+    ("!r2SCANh-D4 def2-SVP\n", "7.0", True), ("!R2SCAN-3C\n", "7.0", True), ("!UKS\n! r2SCAN-3c\n", "7.0", True),
+    ("#!r2SCAN-3c\n!wB97X-D3 def2-SVP\n", "7.0", False), ("!r2SCAN-3cX\n", "7.0", False),
 ])
 def test_esd_on_r2scan_needs_orca_6(header, version, refused):
     from autodft import categories
@@ -270,7 +273,9 @@ def test_esd_on_r2scan_needs_orca_6(header, version, refused):
     reason = categories.rejection({"multiplicity": 1}, {categories.ESD: True}, header, DEFAULT_HEADER_SINGLEPOINT,
                                   advanced=SETTINGS, orca_version=version)
     if refused:
-        assert reason == ESD_7_REFUSAL.replace("r2SCAN-3c", header[1:].split()[0])
+        method = next(t for line in header.splitlines() if line.startswith("!") for t in line[1:].split()
+                      if t.lower().startswith("r2scan"))
+        assert reason == ESD_7_REFUSAL.replace("r2SCAN-3c", method)
     else:
         assert reason is None
 
