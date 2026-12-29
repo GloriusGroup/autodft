@@ -2742,7 +2742,7 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     reaction.results_json = json.dumps(payload)
     row = service.reaction_row(reaction, Molecule(id=9, smiles="C#N>>[C-]#[NH+]" + evil, project_name="nho/p"), {})
     detail = {**row, "spin_sets": None, "active_bonds": None, "mapped_smiles": evil, "results": payload}
-    script = (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+    script = (_functions("escHtml", "symHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
         + "var tsState = {open: {}, viewers: {}};\nvar TS_OPEN_SHELL = 'x';\n"
         + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml",
@@ -2760,6 +2760,12 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     assert 'data-ts-id="3"' in table and "1117i" in card and "✓" in card
     assert 'data-ts-card="3"' in card and 'data-conf="0"' in card and "reported" in card
     assert "ts-profile-svg" in card
+    # Greek symbols and units keep their case under the uppercase header style.
+    heads = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", card.split('class="ts-conf-table"')[1].split("</thead>")[0])
+    assert '<span class="sym">ν‡ / cm⁻¹</span>' in heads and '<span class="sym">ΔG / kcal/mol</span>' in heads
+    assert '<span class="sym">ΔG_r</span>' in card and '<span class="sym">ΔG‡</span>' in card
+    assert re.findall(r'<th class="num"><span class="sym">(.*?)</span>', table) == ["ΔG<sub>r</sub>", "ΔG‡", "ΔG‡"]
+    assert table.count('<span class="sym">kcal/mol</span>') == 3
 
 
 @needs_node
@@ -3024,7 +3030,7 @@ _TS_ROWS = [
 
 
 def _ts_table_script(open_state: str, body: str) -> str:
-    return (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+    return (_functions("escHtml", "symHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
         + f"var tsState = {{open: {open_state}, viewers: {{}}}};\nvar TS_COLS = 6;\n"
         + _functions("tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml", "tsStatusCell", "tsRow",
@@ -3040,7 +3046,8 @@ def _cells(tr: str) -> list[str]:
 def test_the_overview_shows_only_the_scheme_status_and_the_three_free_energies():
     table = _node(_ts_table_script("{}", "process.stdout.write(JSON.stringify(tsTable(rows, 'kcal')));"))
     head = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", table)
-    assert head == ["", "Reaction", "Status", "ΔG<sub>r</sub> (kcal/mol)", "ΔG‡ fwd (kcal/mol)", "ΔG‡ rev (kcal/mol)"]
+    assert [re.sub(r"</?span[^>]*>", "", h) for h in head] == [
+        "", "Reaction", "Status", "ΔG<sub>r</sub> (kcal/mol)", "ΔG‡ fwd (kcal/mol)", "ΔG‡ rev (kcal/mol)"]
     assert table.count("<col ") == 6 and "ts-table" in table
     rows = re.findall(r'<tr class="ts-row[^"]*" data-ts-id="(\d+)">(.*?)</tr>', table, re.S)
     assert [r[0] for r in rows] == ["4", "5"]
@@ -3084,3 +3091,20 @@ def test_the_chevron_opens_the_details_in_a_full_width_row_under_its_reaction():
     log, opened = _node(script)
     assert log == [["render", ["5"]], ["load", "5"], ["drop", "tsModeViewer5"], ["render", []]]
     assert "Reading reaction #5" in opened
+
+
+
+@needs_node
+def test_greek_symbols_are_kept_out_of_uppercase_headers():
+    script = (_functions("escHtml", "symHtml")
+              + "\nprocess.stdout.write(JSON.stringify(['Forward λ (S0 → T1)', 'ΔG_r', 'ν‡ (cm⁻¹)', 'Δσ <b>',"
+              + " 'Adiabatic ΔE(T1)', 'plain'].map(symHtml)));")
+    assert _node(script) == ['Forward <span class="sym">λ</span> (S0 → T1)', '<span class="sym">ΔG_r</span>',
+                             '<span class="sym">ν‡</span> (cm⁻¹)', '<span class="sym">Δσ</span> &lt;b&gt;',
+                             'Adiabatic <span class="sym">ΔE</span>(T1)', "plain"]
+    css = (STATIC / "dashboard.css").read_text()
+    assert ".sym { text-transform: none;" in css
+    analysis = (STATIC / "analysis.js").read_text()
+    assert "'<div class=\"sa-metric-label\">' + symHtml(it.label)" in analysis
+    for head in ("σ (ppm)", "Δσ (ppm)", "δ (ppm)", "η"):
+        assert f'<th><span class="sym">{head}</span></th>' in analysis

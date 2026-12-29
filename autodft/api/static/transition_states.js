@@ -667,12 +667,13 @@ function tsTable(rows, unitKey) {
         return '<div class="sa-card"><div class="sa-col-title">Reactions</div>' +
                '<div class="sa-card-note">No transition-state reactions in this project yet.</div></div>';
     }
-    var u = escHtml(tsUnitLabel(unitKey));
+    var u = '<span class="sym">' + escHtml(tsUnitLabel(unitKey)) + '</span>';
     return '<div class="sa-card" id="tsReactions"><div class="sa-col-title">Reactions</div>' +
            '<table class="ts-table"><colgroup><col class="ts-c-toggle"><col class="ts-c-scheme"><col class="ts-c-status">' +
            '<col class="ts-c-num"><col class="ts-c-num"><col class="ts-c-num"></colgroup><thead><tr><th></th>' +
-           '<th>Reaction</th><th>Status</th><th class="num">ΔG<sub>r</sub> (' + u + ')</th><th class="num">ΔG‡ fwd (' + u +
-           ')</th><th class="num">ΔG‡ rev (' + u + ')</th></tr></thead>' +
+           '<th>Reaction</th><th>Status</th><th class="num"><span class="sym">ΔG<sub>r</sub></span> (' + u + ')</th>' +
+           '<th class="num"><span class="sym">ΔG‡</span> fwd (' + u + ')</th><th class="num"><span class="sym">ΔG‡</span> rev (' +
+           u + ')</th></tr></thead>' +
            '<tbody id="tsReactionsBody">' + rows.map(function (r) { return tsRow(r, unitKey); }).join('') +
            '</tbody></table></div>';
 }
@@ -744,8 +745,9 @@ function tsConformerRows(conformers, id, unitKey) {
     var gmin = gs.length ? Math.min.apply(null, gs) : null;
     return conformers.map(function (c) {
         var bonds = (c.active_bonds || []).map(function (b) {
-            return escHtml(b.label) + ' ' + (b.length == null ? '–' : b.length.toFixed(2)) + ' Å';
-        }).join('<br>');
+            return '<span class="ts-bond">' + escHtml(b.label) + ' ' + (b.length == null ? '–' : b.length.toFixed(2)) +
+                   ' Å</span>';
+        }).join(' ');
         var irc = c.irc ? (c.irc.verdict === 'ok' ? '✓' : escHtml(c.irc.verdict || c.irc.status)) : '—';
         var tags = (c.reported ? ' <span class="badge badge-successful">reported</span>' : '') +
                    (c.duplicate ? ' <span class="badge badge-created">duplicate</span>' : '');
@@ -764,8 +766,8 @@ function tsConformerRows(conformers, id, unitKey) {
                '<td class="mono">' + tsImag(c.imaginary_cm) + '</td>' +
                '<td class="mono">' + (c.ts_character == null ? '—' : fmtFixed(c.ts_character, 2)) + '</td>' +
                '<td class="mono">' + (c.rmsd == null ? '—' : fmtFixed(c.rmsd, 3)) + '</td>' +
-               '<td>' + irc + '</td><td class="mono" style="font-size: 0.75rem;">' + (bonds || '—') + '</td>' +
-               '<td style="white-space: nowrap;">' + actions + '</td></tr>';
+               '<td>' + irc + '</td><td class="mono ts-bonds">' + (bonds || '—') + '</td>' +
+               '<td><div class="ts-conf-actions">' + actions + '</div></td></tr>';
     }).join('');
 }
 
@@ -818,10 +820,11 @@ function tsCard(d, unitKey) {
     }
     var neb = res.neb ? tsNebSvg(res.neb, unitKey) : '';
     var conformers = (res.conformers || []).length
-        ? '<div class="sa-col-title" style="margin-top: 14px;">TS conformers</div><div class="table-scroll" style="max-height: none;">' +
-          '<table><thead><tr><th>#</th><th>Status</th><th>E(sp) Eh</th><th>G Eh</th><th>ΔG (' +
-          escHtml(tsUnitLabel(unitKey)) + ')</th><th>ν‡ (cm⁻¹)</th><th>Character</th><th>RMSD Å</th><th>IRC</th>' +
-          '<th>Active bonds</th><th></th></tr></thead><tbody>' + tsConformerRows(res.conformers, d.id, unitKey) +
+        ? '<div class="sa-col-title" style="margin-top: 14px;">TS conformers</div><div>' +
+          '<table class="ts-conf-table"><thead><tr><th>#</th><th>Status</th><th><span class="sym">E(sp) / Eh</span></th>' +
+          '<th><span class="sym">G / Eh</span></th><th><span class="sym">ΔG / ' + escHtml(tsUnitLabel(unitKey)) +
+          '</span></th><th><span class="sym">ν‡ / cm⁻¹</span></th><th>Character</th><th><span class="sym">RMSD / Å</span>' +
+          '</th><th>IRC</th><th>Active bonds</th><th></th></tr></thead><tbody>' + tsConformerRows(res.conformers, d.id, unitKey) +
           '</tbody></table></div>'
         : '<div class="pp-waiting">No TS conformer yet.</div>';
     var files = ['xyz', 'out', 'mep', 'interp', 'irc'].map(function (k) {

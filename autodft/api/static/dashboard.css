@@ -851,6 +851,18 @@ tr:last-child td { border-bottom: none; }
     overflow-x: auto;
 }
 .ts-panel-actions { margin-left: auto; white-space: nowrap; }
+/* TS conformers: fits the panel (no sideways scroll) at 1280 px and up */
+.ts-conf-table th, .ts-conf-table td { padding: 6px 8px; font-size: 0.8rem; }
+.ts-conf-table th { white-space: normal; }
+.ts-conf-table td.mono { white-space: nowrap; }
+.ts-conf-table td.ts-bonds { white-space: normal; font-size: 0.72rem; min-width: 84px; }
+.ts-bond { display: block; white-space: nowrap; }
+.ts-conf-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ts-conf-table td:first-child .badge { display: table; margin-top: 3px; }
+.ts-conf-table .badge { font-size: 0.68rem; padding: 2px 7px; }
+.ts-conf-actions .btn-mini { padding: 1px 6px; font-size: 0.7rem; }
+/* Greek symbols and units keep their case in uppercase headers */
+.sym { text-transform: none; letter-spacing: normal; }
 .sp-extra:empty { display: none; }
 .sp-energy { font-family: 'SF Mono','Fira Code','Consolas',monospace; font-size: 0.7rem; color: var(--text-secondary); white-space: nowrap; }
 .sp-dens { display: flex; gap: 4px; justify-content: center; margin-top: 3px; }
