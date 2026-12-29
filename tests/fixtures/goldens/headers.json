@@ -13,10 +13,10 @@
    },
    {
     "id": "default_optimization",
-    "label": "wB97X-D3 / def2-SVP (default)",
-    "description": "Functional and basis wB97X-D3/def2-SVP; other settings are Advanced.",
+    "label": "r2SCAN-3c (default)",
+    "description": "Composite r2SCAN-3c (def2-mTZVPP, D4, gCP, its own RI-J); other settings are Advanced.",
     "kind": "optimization",
-    "text": "!wB97X-D3 def2-SVP\n",
+    "text": "!r2SCAN-3c\n",
     "legacy": false
    },
    {
@@ -29,6 +29,16 @@
    }
   ],
   "custom": [
+   {
+    "id": 7,
+    "label": "r2SCAN-3c",
+    "description": "r2SCAN-3c",
+    "kind": "optimization",
+    "validated": true,
+    "deleted": false,
+    "text": "!r2SCAN-3c\n",
+    "legacy": false
+   },
    {
     "id": 6,
     "label": "wB97X-D3 / def2-TZVP",

@@ -2,7 +2,7 @@
  "status": 200,
  "content_type": "application/json",
  "body": {
-  "id": 7,
+  "id": 8,
   "header_text": "! B3LYP def2-SVP\n",
   "description": "golden, renamed",
   "kind": "singlepoint",

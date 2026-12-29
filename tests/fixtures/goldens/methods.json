@@ -13,7 +13,7 @@
     },
     "headers": {
      "confsearch": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n",
-     "optimization": "!wB97X-D3 def2-SVP\n",
+     "optimization": "!r2SCAN-3c\n",
      "singlepoint": "!wB97X-D3 def2-TZVP\n"
     },
     "advanced": {
@@ -25,8 +25,8 @@
       "grid": "DEFGRID3",
       "scf_convergence": "Tight",
       "geom_convergence": "Normal",
-      "ri": "RIJCOSX",
-      "aux_basis": "def2/J",
+      "ri": "omit",
+      "aux_basis": "omit",
       "solvation": "CPCM",
       "solvent": "MeCN",
       "nprocs": 12,
@@ -69,12 +69,12 @@
        "source": "setting"
       },
       "ri": {
-       "value": "RIJCOSX",
-       "source": "setting"
+       "value": "r2SCAN-3c",
+       "source": "header"
       },
       "aux_basis": {
-       "value": "def2/J",
-       "source": "setting"
+       "value": "r2SCAN-3c",
+       "source": "header"
       },
       "solvation": {
        "value": "CPCM",
@@ -213,7 +213,7 @@
       "states": [
        "S0"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -224,7 +224,7 @@
       "states": [
        "red"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -235,7 +235,7 @@
       "states": [
        "ox"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -246,7 +246,7 @@
       "states": [
        "T1"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },

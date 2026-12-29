@@ -201,7 +201,8 @@ def _checked_request(
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
     if "advanced" in metadata:
-        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings)
+        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings,
+                                                   extend=bool(metadata.get("extend")))
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved

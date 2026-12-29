@@ -67,7 +67,7 @@ def _shared_options(
         None, "--header-confsearch", help="ORCA header file for conformer search (default: GOAT g-xTB)",
     ),
     header_opt: Optional[Path] = typer.Option(
-        None, "--header-opt", help="ORCA header file for optimization, method only (default: wB97X-D3 / def2-SVP)",
+        None, "--header-opt", help="ORCA header file for optimization, method only (default: r2SCAN-3c)",
     ),
     header_sp: Optional[Path] = typer.Option(
         None, "--header-sp", help="ORCA header file for singlepoint, method only (default: wB97X-D3 / def2-TZVP)",

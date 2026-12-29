@@ -110,6 +110,7 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
                 esdProblems.length
                     ? 'ESD will be refused: ' + esdProblems.join('; ') + '.'
                     : 'The singlepoint header uses a native B88 functional: the IC rate will fail (ORCA 6.1 needs its LibXC version, e.g. !LibXC(B3LYP)); the other rates are unaffected.');
+        if (window.lockCompositeAdvanced) window.lockCompositeAdvanced(optText, spText);
         setNote('densitiesHeaderNote', !PLOTS_RE.test(spText), '',
                 'The chosen singlepoint header already has a %plots block — Densities will be refused; use the tick box instead.');
         setNote('nboHeaderNote', !NBO_CONFLICT_RE.test(spText), '',
@@ -378,6 +379,26 @@ function advancedSummary(adv) {
     return 'Advanced: ' + bits.join(' · ') + (differs ? ' · singlepoint differs' : '');
 }
 
+// Same rule as advanced.composite_method: a 3c method sets its own RI and auxiliary basis.
+var COMPOSITE_RE = /^\s*!(?:[^#\n]*\s)?[\w()]+-3c(?=\s|#|$)/im;
+var advancedDefaults = null;
+
+function lockCompositeAdvanced(optText, spText) {
+    if (extendMode || !advancedDefaults) return;
+    [['optimization', optText], ['singlepoint', spText]].forEach(function (pair) {
+        var composite = COMPOSITE_RE.test(pair[1] || '');
+        ['ri', 'aux_basis'].forEach(function (key) {
+            var el = document.getElementById('adv-' + pair[0] + '-' + key);
+            if (composite) el.value = 'omit';
+            else if (el.disabled) el.value = advancedDefaults[pair[0]][key];
+            el.disabled = composite;
+            el.title = composite ? 'Set by the 3c method of the header' : '';
+        });
+    });
+    refreshAdvanced();
+}
+window.lockCompositeAdvanced = lockCompositeAdvanced;
+
 function refreshAdvanced() {
     ['optimization', 'singlepoint'].forEach(function (stage) {
         var solvation = document.getElementById('adv-' + stage + '-solvation');
@@ -408,7 +429,9 @@ async function fetchAdvancedDefaults() {
             return '<option value="' + escHtml(v) + '">' + escHtml(v) + '</option>';
         }).join('');
         orca.value = data.orca_version;
+        advancedDefaults = data.advanced;
         refreshAdvanced();
+        if (window.refreshCategoryDetails) window.refreshCategoryDetails();
     } catch (err) {
         console.warn('Failed to load the Advanced defaults:', err);
     }

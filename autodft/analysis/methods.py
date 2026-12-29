@@ -22,7 +22,7 @@ from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
-from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
+from autodft.qm.orca.advanced import COMPOSITE_KEYS, STAGE_KEYS, STAGES, composite_method, with_geom_floor
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
 from autodft.qm.orca.retry import NebLadder, OptTsLadder, TightenTsOpt, build_strategies
@@ -114,6 +114,12 @@ def _esd_floor(table: dict, headers: dict, advanced: Optional[dict], tight: list
 def _settings_table(headers: dict, advanced: Optional[dict], states: list[MoleculeState], metas: dict) -> dict:
     table = {stage: (_from_settings(advanced[stage], stage) if advanced else describe(headers[stage], stage))
              for stage in STAGES if advanced or headers.get(stage) is not None}
+    # A 3c method's own RI and auxiliary basis, not ORCA's generic default.
+    for stage, rows in table.items():
+        method = composite_method(headers.get(stage)) if stage != "confsearch" else None
+        for key in COMPOSITE_KEYS if method else ():
+            if rows[key]["source"] == "ORCA default":
+                rows[key] = _row(method, "header")
     tight = [s.description for s in states if is_tight_optimization("optimization", metas[s.id])]
     _esd_floor(table, headers, advanced, sorted(set(tight)), len(tight) == len(states))
     return table

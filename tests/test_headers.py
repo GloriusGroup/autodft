@@ -19,7 +19,7 @@ from tests.conftest import api_client
 
 
 def test_default_headers_are_method_only():
-    assert DEFAULT_HEADER_OPTIMIZATION == "!wB97X-D3 def2-SVP\n"
+    assert DEFAULT_HEADER_OPTIMIZATION == "!r2SCAN-3c\n"
     assert DEFAULT_HEADER_SINGLEPOINT == "!wB97X-D3 def2-TZVP\n"
 
 
@@ -35,9 +35,10 @@ def test_seed_headers_are_method_only_and_unique():
         ("confsearch", "GOAT GFN2-xTB conformer ensemble", GFN2_HEADER_CONFSEARCH),
         ("confsearch", "GOAT g-xTB conformer ensemble", DEFAULT_HEADER_CONFSEARCH),
         ("singlepoint", "wB97X-D3 / def2-QZVPD", "!wB97X-D3 def2-QZVPD\n"),
-        ("optimization", "wB97X-D3 / def2-SVP", DEFAULT_HEADER_OPTIMIZATION),
+        ("optimization", "wB97X-D3 / def2-SVP", "!wB97X-D3 def2-SVP\n"),
         ("optimization", "wB97X-D3 / def2-TZVP", DEFAULT_HEADER_SINGLEPOINT),
         ("singlepoint", "wB97X-D3 / def2-TZVP", DEFAULT_HEADER_SINGLEPOINT),
+        ("optimization", "r2SCAN-3c", DEFAULT_HEADER_OPTIMIZATION),
     ]
     assert QZVPD_HEADER_SINGLEPOINT == "!wB97X-D3 def2-QZVPD\n"
 

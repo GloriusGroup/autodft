@@ -1,0 +1,255 @@
+"""r2SCAN-3c as the default optimisation header: seeding, submission, Advanced settings and job inputs."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+from sqlmodel import select
+
+from autodft.config import Settings
+from autodft.db import get_session
+from autodft.engine import entrypoint_processor as ep
+from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
+from autodft.qm.orca import advanced, blocks, ts_inputs
+from autodft.qm.orca.defaults import (
+    DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT, R2SCAN3C_HEADER, SEED_HEADERS, WB97XD3_SVP_HEADER,
+)
+from autodft.qm.orca.retry import FailureInfo, RaiseOverlapThreshold, TightenConvergence
+from tests.conftest import api_client
+from tests.fixtures.advanced.generate import CASES, render
+
+SETTINGS = advanced.defaults(Settings())
+COMPOSITE = {**SETTINGS["optimization"], "ri": "omit", "aux_basis": "omit"}
+HEADERS = {
+    "confsearch": '!GOAT XTB\n%xtb\n  XTBInputString "--gxtb"\nend\n%GOAT\nMAXEN 10.0\nEND\n',
+    "optimization": R2SCAN3C_HEADER,
+    "singlepoint": DEFAULT_HEADER_SINGLEPOINT,
+}
+GEOM = "%geom\n  Convergence Normal\nend\n"
+TAIL = "%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n"
+
+
+def test_the_default_optimisation_header_is_r2scan_3c():
+    assert DEFAULT_HEADER_OPTIMIZATION == R2SCAN3C_HEADER == "!r2SCAN-3c\n"
+    assert WB97XD3_SVP_HEADER == "!wB97X-D3 def2-SVP\n"
+    assert DEFAULT_HEADER_SINGLEPOINT == "!wB97X-D3 def2-TZVP\n"
+
+
+def test_seed_headers_keep_wb97x_d3_svp_and_add_r2scan_3c_last():
+    rows = [(h["kind"], h["description"], h["header_text"]) for h in SEED_HEADERS]
+    assert ("optimization", "wB97X-D3 / def2-SVP", "!wB97X-D3 def2-SVP\n") in rows[:-1]
+    assert rows[-1] == ("optimization", "r2SCAN-3c", "!r2SCAN-3c\n")
+
+
+def test_init_db_adds_r2scan_3c_to_an_old_table_and_edits_no_row(tmp_path):
+    from autodft.db import _ensure_default_headers, get_engine, reset_engine
+
+    settings = Settings()
+    settings.storage.data_path = str(tmp_path)
+    reset_engine()
+    try:
+        from sqlmodel import Session, SQLModel
+
+        engine = get_engine(settings)
+        SQLModel.metadata.create_all(engine)
+        with Session(engine) as session:
+            for h in SEED_HEADERS[:-1]:
+                session.add(ComputationHeader(header_text=h["header_text"], kind=h["kind"], description="mine"))
+            session.commit()
+        _ensure_default_headers(engine)
+        with Session(engine) as session:
+            rows = session.exec(select(ComputationHeader).order_by(ComputationHeader.id)).all()
+        assert [r.description for r in rows[:-1]] == ["mine"] * (len(SEED_HEADERS) - 1)
+        assert (rows[-1].id, rows[-1].header_text, rows[-1].kind) == (len(SEED_HEADERS), "!r2SCAN-3c\n", "optimization")
+    finally:
+        reset_engine()
+
+
+@pytest.fixture()
+def api(tmp_path, monkeypatch):
+    monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
+    with api_client(tmp_path, user="nho", project="p") as env:
+        yield env
+
+
+def _process(settings):
+    with get_session() as session:
+        while ep.process_next_entrypoint(session, settings):
+            session.commit()
+        session.commit()
+
+
+def _s0(smiles):
+    with get_session() as session:
+        state = session.exec(select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
+                             .where(Molecule.smiles == smiles, MoleculeState.description == "S0")).one()
+        header = session.get(ComputationHeader, state.optimization_header_id)
+        return state.optimization_header_id, header.header_text, json.loads(state.metadata_json)
+
+
+def test_a_new_submission_runs_r2scan_3c_without_ri_or_aux_basis(api):
+    client, key, settings = api
+    r = client.post("/api/submit", headers=key, json={"smiles": "CC(C)=O", "project": "p"})
+    assert r.status_code == 200, r.text
+    _process(settings)
+    _, text, meta = _s0("CC(C)=O")
+    assert text == "!r2SCAN-3c\n"
+    assert meta["advanced"]["optimization"] == COMPOSITE
+    # The singlepoint keeps the config's RI and auxiliary basis.
+    assert meta["advanced"]["singlepoint"] == SETTINGS["singlepoint"]
+
+
+@pytest.mark.parametrize("key, value", [("ri", "RIJCOSX"), ("ri", "NoRI"), ("aux_basis", "def2/J"),
+                                        ("aux_basis", "AutoAux")])
+def test_an_explicit_ri_or_aux_basis_for_r2scan_3c_is_refused(api, key, value):
+    client, auth, _ = api
+    r = client.post("/api/submit", headers=auth, json={
+        "smiles": "CCO", "project": "p", "advanced": {"optimization": {key: value}}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == (f"advanced.optimization.{key}: r2SCAN-3c sets its own basis, RI and auxiliary "
+                                  f"basis; leave {key} at omit")
+
+
+def test_omit_and_the_old_header_keep_their_settings(api):
+    client, auth, settings = api
+    ok = client.post("/api/submit", headers=auth, json={
+        "smiles": "CCO", "project": "p", "advanced": {"optimization": {"ri": "omit", "grid": "DEFGRID2"}}})
+    assert ok.status_code == 200, ok.text
+    with get_session() as session:
+        old = session.exec(select(ComputationHeader).where(
+            ComputationHeader.header_text == WB97XD3_SVP_HEADER, ComputationHeader.kind == "optimization")).one().id
+    r = client.post("/api/submit", headers=auth, json={"smiles": "c1ccccc1O", "project": "p",
+                                                       "header_optimization_id": old})
+    assert r.status_code == 200, r.text
+    _process(settings)
+    assert _s0("CCO")[2]["advanced"]["optimization"] == {**COMPOSITE, "grid": "DEFGRID2"}
+    hid, text, meta = _s0("Oc1ccccc1")
+    assert (hid, text) == (old, WB97XD3_SVP_HEADER)
+    assert meta["advanced"]["optimization"] == SETTINGS["optimization"]
+
+
+def _old_default_project(session):
+    """A project that ran on the old default: its own wB97X-D3/def2-SVP header row."""
+    headers = [ComputationHeader(header_text=t, kind=k) for t, k in (
+        (HEADERS["confsearch"], "confsearch"), (WB97XD3_SVP_HEADER, "optimization"),
+        (DEFAULT_HEADER_SINGLEPOINT, "singlepoint"))]
+    session.add_all(headers)
+    session.commit()
+    mol = Molecule(smiles="CCO", project_name="nho/p")
+    session.add(mol)
+    session.commit()
+    session.add(MoleculeState(
+        molecule_id=mol.id, description="S0", multiplicity=1, charge=0,
+        metadata_json=json.dumps({"max_conformers_S0": 1, "advanced": SETTINGS}),
+        confsearch_header_id=headers[0].id, optimization_header_id=headers[1].id,
+        singlepoint_header_id=headers[2].id))
+
+
+def test_extend_of_an_old_project_keeps_its_header(tmp_path, monkeypatch):
+    monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
+    with api_client(tmp_path, user="nho", project="p", seed=_old_default_project) as (client, key, settings):
+        old, _, _ = _s0("CCO")
+        r = client.post("/api/projects/p/extend", headers=key, json={"request_t1": True})
+        assert r.status_code == 200 and len(r.json()["queued"]) == 1, r.text
+        with get_session() as session:
+            entry = session.exec(select(CalculationEntrypoint)).one()
+            assert entry.header_optimization == WB97XD3_SVP_HEADER
+        _process(settings)
+        with get_session() as session:
+            assert session.exec(select(CalculationEntrypoint)).one().processing_error is None
+            t1 = session.exec(select(MoleculeState).where(MoleculeState.description == "T1")).one()
+            assert t1.optimization_header_id == old
+            assert json.loads(t1.metadata_json)["advanced"] == SETTINGS
+
+
+def test_composite_method():
+    assert advanced.composite_method("!r2SCAN-3c\n") == "r2SCAN-3c"
+    assert advanced.composite_method("! B97-3c\n# r2SCAN-3c\n") == "B97-3c"
+    assert advanced.composite_method("!wB97X-D3 def2-SVP\n# r2SCAN-3c\n") is None
+    assert advanced.composite_method(None) is None
+
+
+def test_for_submission_drops_the_config_ri_and_keeps_an_extend_s_own():
+    headers = (HEADERS["confsearch"], R2SCAN3C_HEADER, DEFAULT_HEADER_SINGLEPOINT)
+    full, error = advanced.for_submission(None, headers, Settings())
+    assert error is None and full["optimization"] == COMPOSITE and full["singlepoint"] == SETTINGS["singlepoint"]
+    stored = copy.deepcopy(SETTINGS)
+    assert advanced.for_submission(stored, headers, Settings())[1].startswith("advanced.optimization.ri:")
+    assert advanced.for_submission(stored, headers, Settings(), extend=True) == (stored, None)
+    sp3c = advanced.for_submission({"singlepoint": {"aux_basis": "def2/J"}},
+                                   (None, WB97XD3_SVP_HEADER, R2SCAN3C_HEADER), Settings())
+    assert sp3c == (None, "advanced.singlepoint.aux_basis: r2SCAN-3c sets its own basis, RI and auxiliary basis; "
+                          "leave aux_basis at omit")
+
+
+def _input(tmp_path, name, settings=None, **metadata):
+    task_type, description, multiplicity, base = CASES[name]
+    return render(tmp_path, task_type, description, multiplicity,
+                  {**base, **metadata, "advanced": settings or {**SETTINGS, "optimization": COMPOSITE}}, HEADERS)[0]
+
+
+def test_opt_freq_input(tmp_path):
+    assert _input(tmp_path, "optimization") == (
+        "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n" + TAIL + GEOM + "\n*xyzfile 0 1 input.xyz\n\n")
+
+
+def test_opt_freq_input_in_cpcm_water_and_gas_phase(tmp_path):
+    water = {**SETTINGS, "optimization": {**COMPOSITE, "solvent": "water"}}
+    assert _input(tmp_path / "w", "optimization", water).startswith("!r2SCAN-3c\n! DEFGRID3 CPCM(water) Opt Freq\n")
+    gas = {**SETTINGS, "optimization": {**COMPOSITE, "solvation": "omit"}}
+    assert _input(tmp_path / "g", "optimization", gas).startswith("!r2SCAN-3c\n! DEFGRID3 Opt Freq\n")
+
+
+def test_t1_and_esd_inputs(tmp_path):
+    t1 = _input(tmp_path / "t1", "optimization_esd_t1")
+    assert t1.startswith("!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n") and "Convergence Tight\nend\n" in t1
+    s1 = _input(tmp_path / "s1", "optimization_esd_s1")
+    assert s1.startswith("!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n")
+    assert "%tddft\n  nroots 5\n  iroot 1\n  tda true\n  cpcmeq true\nend\n" in s1
+    # The SOC singlepoint stays on the singlepoint header.
+    assert _input(tmp_path / "soc", "singlepoint_soc").startswith(
+        "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n")
+
+
+def test_uvvis_nmr_and_nbo_stay_on_the_singlepoint_header(tmp_path):
+    for name in ("singlepoint_uvvis", "singlepoint_nmr", "singlepoint_nbo_densities"):
+        assert _input(tmp_path / name, name).startswith("!wB97X-D3 def2-TZVP"), name
+
+
+def test_ts_opt_and_irc_inputs():
+    rendered = advanced.render_settings(R2SCAN3C_HEADER, COMPOSITE, "optimization")
+    ts = ts_inputs.ts_opt_header(rendered, [0, 3])
+    assert ts.startswith("!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) OptTS Freq\n")
+    irc = ts_inputs.irc_header(rendered)
+    assert irc.startswith("!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) IRC\n")
+
+
+def _route(text):
+    return [line for line in text.splitlines() if line.lstrip().startswith("!")]
+
+
+@pytest.mark.parametrize("strategy", [TightenConvergence(), RaiseOverlapThreshold()])
+def test_retries_leave_the_3c_route_alone(strategy):
+    inp = advanced.render_settings(R2SCAN3C_HEADER, COMPOSITE, "optimization") + "\n*xyzfile 0 1 input.xyz\n"
+    out, _ = strategy.modify(inp, "", FailureInfo(fail_reason="x", previous_job_path="", attempt=2))
+    assert _route(out) == ["!r2SCAN-3c", "! DEFGRID3 CPCM(MeCN) Opt Freq"]
+
+
+def test_tighten_on_a_legacy_3c_header_adds_only_tightscf():
+    out, _ = TightenConvergence().modify("!r2SCAN-3c Opt Freq\n\n*xyzfile 0 1 input.xyz\n", "",
+                                        FailureInfo(fail_reason="x", previous_job_path="", attempt=2))
+    assert _route(out) == ["!r2SCAN-3c Opt Freq TightSCF"]
+    assert not blocks.has_keyword(out, "def2/J")
+
+
+def test_methods_page_names_the_3c_method_for_ri_and_aux_basis():
+    from autodft.analysis.methods import _settings_table
+
+    table = _settings_table({"confsearch": HEADERS["confsearch"], "optimization": R2SCAN3C_HEADER,
+                             "singlepoint": DEFAULT_HEADER_SINGLEPOINT},
+                            {**SETTINGS, "optimization": COMPOSITE}, [], {})
+    assert table["optimization"]["ri"] == table["optimization"]["aux_basis"] == {"value": "r2SCAN-3c",
+                                                                                 "source": "header"}
+    assert table["singlepoint"]["ri"] == {"value": "RIJCOSX", "source": "setting"}
