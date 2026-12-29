@@ -7,6 +7,8 @@ from typing import Optional
 # The code of a refusal that names none, by status.
 CODES = {400: "invalid_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found",
          409: "conflict", 503: "unavailable"}
+# The longest detail a refusal echoes; past it, user input is cut.
+MAX_DETAIL = 1000
 
 
 class Refused(Exception):
@@ -16,6 +18,8 @@ class Refused(Exception):
     code: Optional[str] = None
 
     def __init__(self, detail: str, status: Optional[int] = None, code: Optional[str] = None, **extra):
+        if len(detail) > MAX_DETAIL:
+            detail = f"{detail[:MAX_DETAIL]}… ({len(detail) - MAX_DETAIL} more characters)"
         super().__init__(detail)
         self.detail, self.extra = detail, extra
         self.status = status or self.status

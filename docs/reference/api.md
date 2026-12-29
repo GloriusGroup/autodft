@@ -200,8 +200,10 @@ claude mcp add --transport http autodft http://<controller>:<port>/mcp \
 | `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
 | `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
 
-A refusal is an error result with `{"detail", "code", "status"}`. There is no
-stdio server.
+A refusal is an error result with `{"detail", "code", "status"}`; an argument
+a tool does not take is refused with `invalid_request`, naming it. There is no
+stdio server. Over REST, MCP and the CLI a refusal's `detail` is cut after
+1000 characters, so a huge input is not echoed back in full.
 
 ## Python
 

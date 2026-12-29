@@ -2,7 +2,7 @@
 
 Needs the ``mcp`` extra. The caller is the API key's user, never a tool argument; a refusal is an error result
 whose structured content is ``{"detail", "code", "status", ...}``, any other failure one with code ``internal``;
-invalid arguments are the SDK's plain-text error results.
+an unknown argument is refused (``invalid_request``), other invalid arguments are the SDK's plain-text error results.
 The verbs are synchronous; the SDK runs a sync tool on a worker thread, off the event loop.
 """
 
@@ -146,9 +146,23 @@ def _content(found: dict, offset: int, max_bytes: int) -> dict:
             "content": base64.b64encode(chunk).decode() if binary else chunk.decode("utf-8", errors="replace")}
 
 
+class _StrictServer(MCPServer):
+    """Refuses an argument its tool does not take, which the SDK would drop unseen."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Optional[Context] = None):
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            known = {f.alias or n for n, f in tool.fn_metadata.arg_model.model_fields.items()}
+            unknown = sorted(set(arguments) - known)
+            if unknown:
+                return _result({"detail": f"Unknown argument(s) for {name}: {', '.join(unknown)}.",
+                                "code": "invalid_request", "status": 400}, error=True)
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(caller: Optional[Identity] = None) -> MCPServer:
     """The seven tools; *caller* answers every call no HTTP request names (an in-process client)."""
-    server = MCPServer("autodft", version=__version__, instructions=(
+    server = _StrictServer("autodft", version=__version__, instructions=(
         "AutoDFT queues molecules for automated ORCA DFT workflows on a SLURM cluster and reports their results. "
         "Projects are owner/project; a bare name is your own. cancel and export(archive) preview or need confirm."))
 
