@@ -35,7 +35,7 @@ from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import ts_inputs, ts_parser, versions
 from autodft.qm.orca.parser import failed_checks
-from autodft.refusals import Refused
+from autodft.refusals import Refused, see
 from autodft.ts import endpoints, mapping, species
 
 logger = logging.getLogger(__name__)
@@ -211,6 +211,9 @@ _SETTLED = (TaskStatus.successful, TaskStatus.failed)
 _COPIED_METADATA = ("advanced", "imag_freq_tolerance", "electron_count_tolerance")
 
 
+_SPECIES_DOCS = "guide/transition-states.md#species-and-what-may-be-combined"
+
+
 class ReactionRefused(Refused, ValueError):
     """A reaction that cannot be created or changed."""
 
@@ -225,8 +228,13 @@ def _picked(entries: dict, skipped: dict, session: Session, project: str, ids: S
         state = session.get(MoleculeState, state_id)
         molecule = session.get(Molecule, state.molecule_id) if state is not None else None
         if molecule is None or molecule.project_name != project or molecule.kind is not None:
-            raise ReactionRefused(f"{side} state {state_id} is not a species of project {project}")
-        raise ReactionRefused(f"{side} state {state_id}: {skipped.get(state_id, 'not pickable')}")
+            raise ReactionRefused(f"{side} state {state_id} is not a species of project {project}: submit its "
+                                  f"molecule to the project first; a molecule's status lists its state ids. "
+                                  f"{see(_SPECIES_DOCS)}")
+        reason = skipped.get(state_id, "not pickable")
+        wait = " Wait until its molecule's status shows it finished, then retry." \
+            if reason == species.UNFINISHED else ""
+        raise ReactionRefused(f"{side} state {state_id}: {reason}{wait} {see(_SPECIES_DOCS)}")
     return out
 
 

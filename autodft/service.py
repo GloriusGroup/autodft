@@ -53,7 +53,7 @@ from autodft.models.ts_reaction import LIVE, TsReaction
 from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import is_legacy_header, stored_method_settings
 from autodft.qm.orca.parser import failed_checks
-from autodft.refusals import Refused, confirmation_mismatch
+from autodft.refusals import Refused, confirmation_mismatch, see
 from autodft.schemas import Submission
 from autodft.ts import endpoints
 
@@ -116,7 +116,7 @@ def _operation(caller: Identity, operation_id: int) -> dict:
     with get_session() as session:
         job = project_jobs.get_job(session, operation_id)
         if job is None or not may_see_project(session, caller, job.qualified_name):
-            raise Refused(f"Job {operation_id} not found", 404)
+            raise Refused(f"Job {operation_id} not found; search kind operations (with project) lists them.", 404)
         return project_jobs.serialize(job)
 
 
@@ -125,7 +125,8 @@ def reaction_of(session, caller: Identity, reaction_id: int, name: Optional[str]
     reaction = session.get(TsReaction, reaction_id)
     if reaction is None or (name is not None and reaction.project_name != name) \
             or not may_see_project(session, caller, reaction.project_name):
-        raise Refused(f"No reaction {reaction_id} in {name}." if name else f"No reaction {reaction_id}.", 404)
+        raise Refused(f"No reaction {reaction_id}{f' in {name}' if name else ''}; search kind reactions (with "
+                      "project) lists their ids.", 404)
     return reaction
 
 
@@ -985,7 +986,7 @@ def _operation_file(caller: Identity, name: str, operation_id: int) -> dict:
     """The one file a successful csv, json, xlsx, photophysics or reactivity export of *name* produced."""
     job = _operation(caller, operation_id)
     if job["qualified_name"] != name:
-        raise Refused(f"Job {operation_id} not found", 404)
+        raise Refused(f"Job {operation_id} not found; search kind operations (with project) lists them.", 404)
     result = job["result"] or {}
     if job["status"] != "successful":
         raise Refused(f"Job {operation_id} is {job['status']}, not successful.", 409)
@@ -1099,6 +1100,9 @@ def _queue_accepted(session, project: str, accepted: list, dry_run: bool, atomic
 _EXTEND_STATES = (("T1", "request_t1"), ("ox", "request_ox"), ("red", "request_red"))
 # Stage flags an Extend sets only when the request names them; else each molecule keeps its S0's.
 _EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitations")
+# What to do when a project cannot be extended, by whether it has live molecules.
+_EXTEND_INSTEAD = {False: "Submit the molecules without extend instead.",
+                   True: "Submit the molecules into a new project instead."}
 _HAS_ALL, _QUEUED, _REPEATED = ("it already has everything requested", "an Extend already queued covers it",
                                 "listed twice")
 
@@ -1115,7 +1119,8 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
     with get_session() as session:
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
-            raise SubmissionRefused(scope["reason"], code="conflict")
+            raise SubmissionRefused(f"{scope['reason']} {_EXTEND_INSTEAD[bool(scope['molecules'])]} "
+                                    f"{see('guide/submitting.md#extend-a-project')}", code="conflict")
         # A user, or the operator acting for one, as the processor judges the entrypoint's author.
         by_user = not caller.is_admin or entrypoint_processor.submitted_by_user(session, caller.username)
         if by_user and any(h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()):
@@ -1136,7 +1141,8 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
                                               headers[1], headers[2], advanced)
             out["validation"][smiles], code = check, rejection_code(check)
             if detail is None and check["canonical"] not in known:
-                detail, code = f"{smiles} is not an unarchived molecule of {name}.", "not_found"
+                detail, code = (f"{smiles} is not an unarchived molecule of {name}; submit it without extend "
+                                "first."), "not_found"
             added: set = set()
             if detail is None:
                 (detail, added), code = categories.extension(session, name, check["canonical"], wanted), "conflict"
@@ -1351,7 +1357,7 @@ def _rerun_task(task_id: int, force: bool, dry_run: bool, out: dict) -> None:
             admin_ops.begin_write(session)
         task = session.get(ComputationTask, task_id)
         if task is None:
-            raise Refused(f"Task #{task_id} not found.", 404)
+            raise Refused(f"Task #{task_id} not found; search kind tasks lists their ids.", 404)
         if force:
             out["deleted"] = admin_ops.rerun_task(session, task, get_active_settings().comp_data_path, dry_run)
         elif task.status != TaskStatus.failed:
@@ -1389,7 +1395,7 @@ def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Opti
             require_molecule(session, caller, molecule_id)
             preview = admin_ops.preview_molecule_wipe(session, molecule_id, comp)
         if preview is None:
-            raise Refused(f"Molecule {molecule_id} not found", 404)
+            raise Refused(f"Molecule {molecule_id} not found; search kind molecules lists their ids.", 404)
         return preview
     if molecule_id is not None:
         with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):

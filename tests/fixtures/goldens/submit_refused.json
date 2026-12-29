@@ -2,7 +2,7 @@
  "status": 400,
  "content_type": "application/json",
  "body": {
-  "detail": "RDKit could not parse 'C1CC'.",
+  "detail": "RDKit could not parse 'C1CC'. See docs/guide/submitting.md#smiles-rules.",
   "code": "invalid_smiles",
   "validation": {
    "valid": false,

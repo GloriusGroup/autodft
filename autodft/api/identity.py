@@ -220,7 +220,7 @@ def resolve_project(session: Session, identity: Identity, name: str) -> str:
     """
     qualified = _candidate(session, identity, name)
     if qualified is None or not may_see_project(session, identity, qualified):
-        raise Refused(f"No project named {name!r}.", 404)
+        raise Refused(f"No project named {name!r}; search kind projects lists yours.", 404)
     return qualified
 
 
@@ -262,5 +262,5 @@ def require_molecule(session: Session, identity: Identity, molecule_id: int) -> 
     """Fetch a molecule the caller may see, or raise 404."""
     molecule = session.get(Molecule, molecule_id)
     if molecule is None or not may_see_project(session, identity, molecule.project_name):
-        raise Refused(f"Molecule {molecule_id} not found", 404)
+        raise Refused(f"Molecule {molecule_id} not found; search kind molecules lists their ids.", 404)
     return molecule

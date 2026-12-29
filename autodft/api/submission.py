@@ -16,7 +16,7 @@ from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
-from autodft.refusals import Refused
+from autodft.refusals import Refused, see
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -313,7 +313,7 @@ def reject_reason(body: SubmitRequest, smiles: str, headers,
         return TOO_LONG, entrypoint_processor.invalid_smiles(TOO_LONG)
     check = entrypoint_processor.validate_smiles(smiles)
     if not check["valid"]:
-        return check["error"] or "Invalid SMILES.", check
+        return f"{check['error'] or 'Invalid SMILES.'} {see('guide/submitting.md#smiles-rules')}", check
 
     # A diradical is only calculated as a triplet (as in the entrypoint processor).
     if check["diradical"]:

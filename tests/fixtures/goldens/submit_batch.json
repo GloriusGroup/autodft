@@ -11,7 +11,7 @@
   "rejected": [
    {
     "smiles": "not a smiles",
-    "detail": "RDKit could not parse 'not a smiles'.",
+    "detail": "RDKit could not parse 'not a smiles'. See docs/guide/submitting.md#smiles-rules.",
     "code": "invalid_smiles"
    }
   ],

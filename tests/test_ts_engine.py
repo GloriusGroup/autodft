@@ -268,6 +268,13 @@ def test_create_refusals(session, project, case, message, status):
     assert session.exec(select(Molecule).where(Molecule.kind == "ts")).all() == []
 
 
+def test_an_unfinished_species_says_to_wait(session, project):
+    hcn, hnc = project("hcn"), project("hnc", sp=TaskStatus.pending)
+    with pytest.raises(ts.ReactionRefused, match="Wait until its molecule's status shows it finished") as info:
+        _create(session, [hcn], [hnc])
+    assert info.value.detail.endswith("See docs/guide/transition-states.md#species-and-what-may-be-combined.")
+
+
 def test_create_refuses_a_state_of_another_project_or_a_host(session, project):
     hcn, hnc = project("hcn"), project("hnc")
     reaction = _create(session, [hcn], [hnc])

@@ -104,7 +104,8 @@ def test_export_json_prints_exactly_what_the_verb_returned(config, tmp_path, mon
 def test_a_refusal_prints_its_envelope_with_json(config):
     result = runner.invoke(app, ["rerun", "--task", "999", "--json", "--config", str(config)])
     assert result.exit_code == 1
-    assert json.loads(result.stdout) == {"detail": "Task #999 not found.", "code": "not_found", "status": 404}
+    assert json.loads(result.stdout) == {"detail": "Task #999 not found; search kind tasks lists their ids.",
+                                         "code": "not_found", "status": 404}
 
 
 def test_a_submit_with_a_refused_line_is_refused_whole_and_queues_nothing(config, tmp_path):
