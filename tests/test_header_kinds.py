@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from sqlmodel import Session, select
 
 from autodft import categories
@@ -95,3 +96,26 @@ def test_a_conflict_is_found_at_the_same_texts_under_other_ids(session):
     texts = (HEADERS["header_confsearch"], HEADERS["header_optimization"], SP)
     reason = categories.existing_conflict(session, "t", "O=CC=O", set(), advanced=None, headers=texts)
     assert reason is not None and "at these headers" in reason
+
+
+@pytest.mark.parametrize("deleted", ["kind", "project"])
+def test_a_users_extend_checks_the_projects_own_header_rows(engine, tmp_path, monkeypatch, deleted):
+    from autodft import accounts
+    from autodft.engine.entrypoint_processor import EXTEND_DELETED_HEADER
+
+    with Session(engine) as session:
+        accounts.create_user(session, "alice")
+        opt = _row(session, SP, "optimization")
+        _queue(session, project_author="alice")
+        _expand(session, tmp_path, monkeypatch)
+        _finish_s0(session, tmp_path)
+        sp = _row(session, SP, "singlepoint")
+        session.get(ComputationHeader, sp if deleted == "kind" else opt).deleted = True
+        session.commit()
+        entry = _queue(session, extend=True, project_author="alice", **{categories.UVVIS: True})
+        _expand(session, tmp_path, monkeypatch)
+        error = _error(session, entry)
+        if deleted == "kind":
+            assert error is None  # the project runs on the live row 5; the deleted 6 is not its header
+        else:
+            assert EXTEND_DELETED_HEADER in error

@@ -144,7 +144,9 @@ def _process_entrypoint_body(
     without_singlepoints = [] if s0 is None or metadata.get("request_singlepoint") is not True else [
         st for st in _molecule_states(session, molecule, header_ids)
         if not categories.request_flag(state_metadata(st), "request_singlepoint")]
-    if s0 is not None and by_user and any(h is not None and h.deleted for h in (cs_header, opt_header, sp_header)):
+    # The rows the project runs on, as the API checks them; a same-text row of another kind does not count.
+    if s0 is not None and by_user and any(
+            hid is not None and session.get(ComputationHeader, hid).deleted for hid in header_ids.values()):
         raise ValueError(f"{EXTEND_DELETED_HEADER} Nothing was submitted for this molecule.")
     if s0 is not None:
         initial_xyz = _initial_geometry(session, s0) or _generate_initial_xyz(smiles)
