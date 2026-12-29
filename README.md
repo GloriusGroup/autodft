@@ -31,7 +31,8 @@ autodft status --config config/local.toml --project admin/alcohols
   [Results and exports](docs/guide/results.md)
 - [Operations](docs/operations.md)
 - Reference: [CLI](docs/reference/cli.md),
-  [REST and MCP API](docs/reference/api.md),
+  [REST API](docs/reference/rest.md), [MCP](docs/reference/mcp.md),
+  [Python API](docs/reference/python.md),
   [Configuration](docs/reference/configuration.md)
 - [Development](docs/development.md)
 

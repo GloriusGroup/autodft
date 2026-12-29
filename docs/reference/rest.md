@@ -1,4 +1,4 @@
-# REST and MCP API
+# REST API
 
 The controller serves a JSON API on the dashboard's host and port
 (`[api] host`, `[api] port`) while `[api] enabled = true`. It needs the
@@ -42,7 +42,8 @@ Errors are JSON: `{"detail": "...", "code": "..."}`. Codes:
 `invalid_request`, `invalid_option`, `invalid_smiles`, `invalid_name`,
 `confirmation_required`, `unauthenticated`, `forbidden`, `not_found`,
 `conflict`, `project_busy`, `unavailable`. A malformed body or an unknown field
-is FastAPI's 422.
+is FastAPI's 422. Over REST, MCP and the CLI a refusal's `detail` is cut after
+1000 characters, so a huge input is not echoed back in full.
 
 ## Routes
 
@@ -75,7 +76,8 @@ is FastAPI's 422.
 | POST | `/api/projects/{name}/extend` | add states and categories to the project's molecules |
 
 The submit body fields are described in
-[Submitting](../guide/submitting.md#cli-flags-and-rest-fields).
+[Submitting](../guide/submitting.md#cli-flags-and-rest-fields), and each
+field's meaning is in the OpenAPI schema.
 
 ```bash
 curl -s -X POST http://localhost:8085/api/submit-batch \
@@ -166,79 +168,8 @@ Each delete has a preview that only counts, and a `POST` that needs an exact
 | POST | `/api/admin/submission-hold/release` | resume submission |
 | GET / POST | `/api/admin/disk-usage` | the last measurement / start a new one |
 
-## MCP
+## Examples
 
-The seven verbs are also [MCP](https://modelcontextprotocol.io) tools, at
-`/mcp` on the dashboard's server (streamable HTTP, stateless, JSON responses).
-Enable it:
-
-```bash
-pip install -e ".[mcp]"
-```
-
-```toml
-[api]
-mcp = true
-```
-
-Then restart the controller. Every request needs an API key header; the
-session cookie is not accepted, and a foreign `Origin` is refused. There is no
-OAuth. The key's owner is the caller of every tool. With Claude Code:
-
-```bash
-claude mcp add --transport http autodft http://<controller>:<port>/mcp \
-    --header "Authorization: Bearer <your API key>"
-```
-
-| Tool | Kind | Notes |
-| --- | --- | --- |
-| `submit(spec, dry_run, atomic)` | write | `spec` is the submission (molecules, `extend` or `reactions`) |
-| `status(project, molecule_id, reaction_id, operation_id, view)` | read | poll an export with `operation_id` |
-| `search(kind, project, status, type, task_id, limit, offset)` | read | `limit` 1–500, default 50 |
-| `results(project, view, molecule_id, task_id, file, reaction_id, operation_id, offset, max_bytes)` | read | `view="file"` returns the content, 256 KiB per call by default, up to 1 MiB; an xlsx comes base64 |
-| `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; fetch the file with `results(view="file", operation_id=…)` |
-| `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
-| `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
-
-A refusal is an error result with `{"detail", "code", "status"}`; an argument
-a tool does not take is refused with `invalid_request`, naming it. There is no
-stdio server. Over REST, MCP and the CLI a refusal's `detail` is cut after
-1000 characters, so a huge input is not echoed back in full.
-
-## Python
-
-On the controller host you can call the same verbs in-process. Register the
-settings first:
-
-```python
-from autodft import service
-from autodft.api.identity import local_admin
-from autodft.config import load_settings, set_active_settings
-from autodft.db import init_db
-
-settings = load_settings("config/local.toml")
-set_active_settings(settings)
-init_db(settings)
-
-admin = local_admin()
-service.submit(admin, service.Submission(smiles_list=["CCO", "CCN"], project="alcohols"), dry_run=True)
-service.status(admin, project="admin/alcohols")
-service.export(admin, "admin/alcohols", "csv", wait=True)
-```
-
-Each verb returns JSON-serialisable data and raises
-`autodft.refusals.Refused` (`detail`, `code`, `status`) when it declines. See
-`examples/01_submit_via_python.py`, which also refuses to run while the
-controller lock names another host.
-
-The examples that open the database (`01`, `03`, `04`) have no default
-config: set `AUTODFT_CONFIG` (read by the examples only) to the file you pass
-the CLI as `--config`, or pass `open_database(config_path)`:
-
-```bash
-AUTODFT_CONFIG=config/local.toml python examples/01_submit_via_python.py
-```
-
-The REST examples (`02`, `05`) take `BASE_URL` at the top and the key from
-`AUTODFT_API_KEY`; a user's key is enough, and `05` waits for each export
-job before starting the next.
+`examples/02_submit_via_rest_api.py` and `examples/05_export_via_rest_api.py`
+take `BASE_URL` at the top and the key from `AUTODFT_API_KEY`; a user's key is
+enough, and `05` waits for each export job before starting the next.

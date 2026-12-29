@@ -59,7 +59,7 @@ one. The reverse reaction is a separate request; it finds the same transition
 state, and either reports both barriers.
 
 **API:** see the `/api/projects/{name}/ts…` routes in the
-[API reference](../reference/api.md#transition-states).
+[REST reference](../reference/rest.md#transition-states).
 
 Deleting a species deletes the reactions built on it.
 
