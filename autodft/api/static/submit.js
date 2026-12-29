@@ -379,6 +379,7 @@ var submitDefaultsTimer = null;
 var HEADER_STAGES = { headerConfsearch: 'confsearch', headerOptimization: 'optimization',
                       headerSinglepoint: 'singlepoint' };
 var projectHeaderOptions = []; // "Header #id (this project)" options added for the shown project
+var submitResetNote = '';      // kept while the form stays on the project it was shown for
 
 function isMethodControl(id) {
     return /^(headerConfsearch|headerOptimization|headerSinglepoint|orcaVersion|adv-.+)$/.test(id || '');
@@ -494,17 +495,15 @@ async function fetchSubmitDefaults() {
         return;
     }
     if (seq !== submitDefaultsSeq || extendMode) return;
-    var notes = (d.warnings || []).slice();
     if (submitDefaults && d.project !== submitDefaults.project) {
         var changed = Object.keys(submitDirty).length;
         submitDirty = {};
         projectHeaderOptions.forEach(function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
         projectHeaderOptions = [];
-        if (changed) {
-            notes.unshift('Your method changes for ' + submitDefaults.project + ' were reset: the form shows what ' +
-                          d.project + ' runs at.');
-        }
+        submitResetNote = changed ? 'Your method changes for ' + submitDefaults.project +
+                                    ' were reset: the form shows what ' + d.project + ' runs at.' : '';
     }
+    var notes = (submitResetNote ? [submitResetNote] : []).concat(d.warnings || []);
     submitDefaults = d;
     applySubmitDefaults(d);
     setSubmitDefaultsNote(notes.join(' '), notes.length > 0);

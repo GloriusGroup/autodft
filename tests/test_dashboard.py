@@ -496,6 +496,7 @@ def test_another_project_drops_the_changes_and_the_added_options(dirty):
               + ("  els.orcaVersion.value = '7.0'; noteSubmitChange({isTrusted: true, target: els.orcaVersion});\n"
                  if dirty else "")
               + "  els.project.value = 'q'; await fetchSubmitDefaults();\n"
+              + "  await fetchSubmitDefaults();  // a second reply for the same project keeps the note\n"
               + "  process.stdout.write(JSON.stringify({added: added, after: els.headerOptimization.options.length,\n"
               + "    dirty: Object.keys(submitDirty), orca: els.orcaVersion.value, sent: methodFields(),\n"
               + "    note: els.submitDefaultsNote.textContent}));\n"
