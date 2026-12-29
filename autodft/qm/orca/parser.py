@@ -52,6 +52,14 @@ MP2_RESPONSE_MEMORY = "MP2 Response Memory"
 # fail_reason of a job whose grid-integrated electron count is off by more than its
 # state's opt-in electron_count_tolerance.
 ELECTRON_COUNT = "Electron Count"
+# fail_reason of a job ORCA refused to read (an unknown keyword, a malformed block): every rerun fails alike.
+INPUT_ERROR = "Input Error"
+_INPUT_ERROR_RE = re.compile(r"^\s*INPUT ERROR\s*$", re.MULTILINE)
+# A line of ORCA's error banner frame, and lines that name an abort outside one.
+_BANNER_FRAME_RE = re.compile(r"^\s*!{10,}\s*$")
+_ABORT_RE = re.compile(r"error termination|aborting the run", re.IGNORECASE)
+# The longest orca_error kept.
+_ORCA_ERROR_CHARS = 300
 # fail_reason of a confsearch that asked for g-xTB and ran GFN2-xTB: ORCA 7's own xtb lacks --gxtb.
 GXTB_FALLBACK = "g-xTB Unavailable (ran GFN2-xTB)"
 # What that fallback prints: xtb's refusal of the option, then the GFN2-xTB banner.
@@ -162,6 +170,21 @@ def mp2_response_memory_short(job_path: Path) -> Optional[float]:
     found = [float(m) for log in Path(job_path).glob("*.mp2resp_*")
              for m in _MP2_SHORT_RE.findall(log.read_text(encoding="utf-8", errors="replace"))]
     return max(found) if found else None
+
+
+def orca_error(job_path) -> Optional[str]:
+    """ORCA's own error in *job_path*'s output.out: its last error banner, else an abort line; None without."""
+    try:
+        lines = (Path(job_path) / "output.out").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    frames = [i for i, line in enumerate(lines) if _BANNER_FRAME_RE.match(line)]
+    for start, end in reversed(list(zip(frames, frames[1:]))):
+        inside = [line.strip() for line in lines[start + 1:end] if line.strip()]
+        if any("ERROR" in line for line in inside):
+            return " / ".join(inside)[:_ORCA_ERROR_CHARS]
+    aborts = [line.strip() for line in lines if _ABORT_RE.search(line)]
+    return aborts[0][:_ORCA_ERROR_CHARS] if aborts else None
 
 
 @dataclass
@@ -369,6 +392,7 @@ class OrcaParser:
             }),
             # ORCA prints its normal-termination banner even after a module gave up.
             "No Error Banner": self._check_no_error_banner(lowered),
+            INPUT_ERROR: not _INPUT_ERROR_RE.search(content),
         }
         out = _Output(job_path, content, main_jobs, checks, imag_freq_tolerance)
         for check in _type_checks(task_type):

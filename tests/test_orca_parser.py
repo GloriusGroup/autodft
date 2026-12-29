@@ -491,3 +491,27 @@ class TestGxtbFallback:
         from autodft.engine.state_machine import DETERMINISTIC_CHECKS
 
         assert GXTB_FALLBACK in DETERMINISTIC_CHECKS
+
+
+class TestInputError:
+    FIXTURE = Path(__file__).parent / "fixtures" / "input_error" / "output.out"
+
+    def test_an_input_error_fails_its_own_deterministic_check(self, tmp_path: Path):
+        from autodft.engine.state_machine import DETERMINISTIC_CHECKS
+        from autodft.qm.orca.parser import INPUT_ERROR
+
+        (tmp_path / "output.out").write_text(self.FIXTURE.read_text())
+        result = OrcaParser().check_output(tmp_path, "singlepoint")
+        assert result.checks[INPUT_ERROR] is False and INPUT_ERROR in DETERMINISTIC_CHECKS
+
+    def test_the_error_lines_are_named(self, tmp_path: Path):
+        from autodft.qm.orca.parser import orca_error
+
+        (tmp_path / "output.out").write_text(self.FIXTURE.read_text())
+        assert orca_error(tmp_path) == (
+            "INPUT ERROR / UNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE / E2EBOGUSKEYWORD")
+        (tmp_path / "output.out").write_text("ORCA finished by error termination in SCF\n")
+        assert orca_error(tmp_path) == "ORCA finished by error termination in SCF"
+        (tmp_path / "output.out").write_text(ENERGY_OUTPUT + "\n" + NORMAL_TERMINATION)
+        assert orca_error(tmp_path) is None
+        assert orca_error(tmp_path / "missing") is None

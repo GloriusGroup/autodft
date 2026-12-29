@@ -42,8 +42,8 @@ from autodft.models.task import ComputationTask
 from autodft.qm.base import QMResult
 from autodft.qm.orca import resources, versions
 from autodft.qm.orca.parser import (
-    ATOM_FREQUENCY, COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, MP2_RESPONSE_MEMORY, NEB_FLAT,
-    NEB_INTERMEDIATE, TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
+    ATOM_FREQUENCY, COPY_BACK, DENSITY_CUBES, ELECTRON_COUNT, GXTB_FALLBACK, INPUT_ERROR, MP2_RESPONSE_MEMORY,
+    NEB_FLAT, NEB_INTERMEDIATE, TS_MODE_SOFT, OrcaParser, failed_checks, format_checks,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,8 @@ logger = logging.getLogger(__name__)
 # SQLite file, which allows one writer.
 
 # Failed checks that recur identically on every attempt, whatever else failed.
-DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE, NEB_FLAT})
+DETERMINISTIC_CHECKS = frozenset({"LibXC Needed", "S1 Stays Bound", GXTB_FALLBACK, NEB_INTERMEDIATE, NEB_FLAT,
+                                  INPUT_ERROR})
 # Failures that say nothing about the input: a rerun as it was is the retry.
 RERUN_AS_IS = frozenset({"Crashed", "Stalled", COPY_BACK})
 # Failures an unchanged rerun reproduces: a retry that changes nothing fails the task instead.
