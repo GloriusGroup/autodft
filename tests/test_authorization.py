@@ -141,6 +141,11 @@ def app_env(tmp_path):
     reset_engine()
 
 
+def test_an_id_past_sqlite_range_is_not_found(app_env):
+    response = app_env["client"].get(f"/api/molecules/{2**70}", headers=app_env["admin"])
+    assert response.status_code == 404 and response.json()["code"] == "not_found"
+
+
 def _api_paths() -> set[str]:
     """Every ``/api/*`` path the application serves.
 

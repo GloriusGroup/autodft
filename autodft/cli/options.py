@@ -84,10 +84,13 @@ def call(verb, *args, as_json: bool = False, refused: str = "", **kwargs):
     with *as_json*, else its rejected lines and *refused* + detail) and exits 1."""
     from rich.markup import escape
 
-    from autodft.refusals import Refused
+    from autodft.refusals import Refused, id_overflow
 
     try:
-        result = verb(*args, **kwargs)
+        try:
+            result = verb(*args, **kwargs)
+        except OverflowError as exc:
+            raise id_overflow(exc) or exc
     except Refused as exc:
         if as_json:
             typer.echo(json.dumps({**exc.body(), "status": exc.status}))

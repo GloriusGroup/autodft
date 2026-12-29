@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from autodft import __version__
 from autodft.api.routes import public_router, router
 from autodft.config import Settings, get_active_settings, set_active_settings
-from autodft.refusals import Refused
+from autodft.refusals import Refused, id_overflow
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +143,12 @@ def create_app(settings: Settings) -> FastAPI:
     @app.exception_handler(Refused)
     async def _refused(request: Request, exc: Refused):
         return _refusal(exc)
+
+    @app.exception_handler(OverflowError)
+    async def _overflow(request: Request, exc: OverflowError):
+        if (refused := id_overflow(exc)) is None:
+            raise exc
+        return _refusal(refused)
 
     # ------------------------------------------------------------------
     # Global exception handler. Without this, any unhandled exception

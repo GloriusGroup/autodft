@@ -25,6 +25,13 @@ class Refused(Exception):
         return {"detail": self.detail, "code": self.code, **self.extra}
 
 
+def id_overflow(exc: BaseException) -> Optional[Refused]:
+    """An id past SQLite's 64-bit range as the 404 it means, else None."""
+    if isinstance(exc, OverflowError) and "SQLite INTEGER" in str(exc):
+        return Refused("Not found: id out of range", 404)
+    return None
+
+
 def confirmation_mismatch(expected: str, got: str) -> Refused:
     return Refused(f"Confirmation mismatch. Type exactly {expected!r} to proceed (received {got!r}). "
                    "Nothing was deleted.", code="confirmation_required")

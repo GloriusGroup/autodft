@@ -24,7 +24,7 @@ from autodft.api.identity import Identity
 from autodft.api.submission import HEADER_SLOTS
 from autodft.models import SlurmStatus, TaskStatus, TaskType
 from autodft.models.enums import SLURM_STATUS_GROUPS, TERMINAL_SLURM_STATES, TRANSIENT_SLURM_STATES
-from autodft.refusals import Refused
+from autodft.refusals import Refused, id_overflow
 from autodft.schemas import Operation, Submission
 
 logger = logging.getLogger(__name__)
@@ -113,6 +113,8 @@ def _call(verb: Callable[[], dict]) -> CallToolResult:
     except Refused as exc:
         return _result({**exc.body(), "status": exc.status}, error=True)
     except Exception as exc:  # noqa: BLE001 - CubeError and faults, as the REST handler renders them
+        if (refused := id_overflow(exc)) is not None:
+            return _result({**refused.body(), "status": refused.status}, error=True)
         logger.exception("MCP tool failed")
         return _result({"detail": f"{type(exc).__name__}: {exc}", "code": "internal", "status": 500}, error=True)
 

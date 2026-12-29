@@ -297,6 +297,12 @@ def test_a_refusal_is_an_error_result_with_its_envelope(seeded, nho):
              400, "confirmation_required")
 
 
+@pytest.mark.parametrize("name, args", [("status", {"molecule_id": 2**70}), ("cancel", {"molecule_id": 2**70}),
+                                        ("results", {"project": "nho:p", "view": "conformers", "task_id": 2**70})])
+def test_an_id_past_sqlite_range_is_not_found(seeded, nho, name, args):
+    _refused(_one(nho, name, args), 404, "not_found")
+
+
 @pytest.mark.parametrize("exc", [densities.CubeError("orca_plot failed"), RuntimeError("boom")])
 def test_a_cube_error_or_a_fault_is_internal(seeded, nho, monkeypatch, exc):
     def raises(*args, **kwargs):

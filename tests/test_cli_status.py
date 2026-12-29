@@ -123,3 +123,8 @@ def test_export_checks_the_format_before_creating_the_folder(db, site_config, tm
     assert result.exit_code == 1
     assert "Unknown format" in result.output
     assert not (tmp_path / "export_data" / "nho" / "p").exists()
+
+
+def test_an_id_past_sqlite_range_is_not_found(db, site_config):
+    result = _invoke(site_config, "status", "--molecule", str(2**70))
+    assert result.exit_code == 1 and "id out of range" in result.output, result.output
