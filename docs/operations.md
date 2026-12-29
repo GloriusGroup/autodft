@@ -233,7 +233,7 @@ All run on the controller host and need `--config`.
 | `autodft admin list-users` | accounts, role, key prefix and last use |
 | `autodft admin rotate-key <user>` | a new API key, printed once; the old key and its sessions stop working |
 | `autodft admin backfill-results [--project P]` | store parsed results for jobs that have none or an older parser's |
-| `autodft admin cleanup [--days 30]` | delete processed submissions older than N days from the queue history |
+| `autodft admin cleanup [--days 30]` | delete every submission created more than N days ago that has left the queue, failed ones included: they leave Failed Entrypoints, each project's "Entrypoints submitted" counts only what is left, and new entrypoint IDs continue after the highest one left (from 1 when none is) |
 
 In the dashboard's **Admin** page, admin also creates, deactivates and
 re-keys users, reassigns a project to another owner, measures disk usage and

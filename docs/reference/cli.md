@@ -19,7 +19,10 @@ Common rules:
 - Every command, `admin run` included, exits 1 when
   `<data_path>/controller.lock` names another host.
 - `--project` takes the qualified `owner/project`. A bare name that matches no
-  project exits 1. Only `submit` puts a bare name into `--user`'s namespace.
+  project exits 1. A qualified name is not checked: one that matches nothing
+  (a typo, or a project with nothing in it yet) reads as an empty project and
+  exits 0, as MCP `status` does. Only `submit` puts a bare name into
+  `--user`'s namespace.
 - `--json` prints exactly what the underlying `autodft.service` call returns.
   A refusal prints `{"detail", "code", "status"}` and exits 1.
 - `--dry-run` checks and plans, writing nothing.
@@ -90,7 +93,10 @@ autodft search KIND [OPTIONS]
 
 ## results
 
-A project's results, or a file.
+A project's results as JSON, or where a file is. `--view energies` is keyed by
+singlepoint task ID (E in Eh, G for the relaxed ones), without state labels (an
+export names the states). `--view file` prints the
+file's path and size, not its content (MCP `results` returns the content).
 
 | Option | Meaning |
 | --- | --- |
@@ -154,6 +160,6 @@ what would go and the confirmation to type.
 | `admin list-users` | |
 | `admin rotate-key USERNAME` | |
 | `admin backfill-results` | `--project` |
-| `admin cleanup` | `--days` (30) |
+| `admin cleanup` | `--days` (30); deletes expanded and failed submissions older than that |
 
 All take `--config` (required). See [Operations](../operations.md#admin-commands).

@@ -205,9 +205,9 @@ report the lowest conformer.
 
 The photophysics export (`autodft export --format photophysics`, or part of
 **Export Project**) writes `<project>_photophysics.xlsx` and
-`<project>_photophysics.json`. The workbook has one sheet per category with
-rows: Summary, UV-Vis, UV-Vis sticks, IR, IR sticks, NMR, ESD, ESD jobs,
-ESD diagnostics, NBO and Broken bonds. The file export copies each UV/Vis,
+`<project>_photophysics.json`. The workbook always has a Summary sheet; the
+others appear only when they have rows: UV-Vis, UV-Vis sticks, IR, IR sticks,
+NMR, ESD, ESD jobs, ESD diagnostics, NBO and Broken bonds. The file export copies each UV/Vis,
 NMR, SOC and ESD rate job's input, geometry and output, and the density
 cubes. For Export and Delete, see
 [Results and exports](results.md#export-project-export-and-delete-delete-project).

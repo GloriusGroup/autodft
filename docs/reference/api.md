@@ -80,8 +80,12 @@ The submit body fields are described in
 ```bash
 curl -s -X POST http://localhost:8085/api/submit-batch \
      -H "X-AutoDFT-API-Key: $AUTODFT_API_KEY" -H 'Content-Type: application/json' \
-     -d '{"smiles_list": ["CCO", "c1ccccc1"], "project": "alcohols", "request_spec_uvvis": true}'
+     -d '{"smiles_list": ["c1ccccc1", "Cc1ccccc1"], "project": "aromatics", "request_spec_uvvis": true}'
 ```
+
+A molecule already in the project, or still queued for it, without UV/Vis
+comes back in `rejected` with the reason (see
+[resubmitting](../guide/submitting.md#extend-a-project)).
 
 ### Projects and results
 

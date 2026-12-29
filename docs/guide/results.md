@@ -26,7 +26,8 @@ E vs SCE = ΔG (eV) − 4.42 V (absolute SCE in MeCN).
 ## Command line
 
 `autodft status`, `search` and `results` show the same data in the terminal;
-`--json` prints the raw payload. See the [CLI reference](../reference/cli.md)
+`--json` prints the raw payload. `results --view file` prints the file's path
+and size rather than its content. See the [CLI reference](../reference/cli.md)
 for their options. For example:
 
 ```bash

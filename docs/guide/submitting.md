@@ -81,6 +81,10 @@ A **header** is the method part of an ORCA input. `init-db` seeds six:
 | 5 | optimization | ωB97X-D3 / def2-TZVP |
 | 6 | singlepoint | ωB97X-D3 / def2-TZVP (default) |
 
+Rows 5 and 6 share their text; a header is matched by text and kind. A
+project keeps the IDs its states already hold, so one that ran before kinds
+were matched may show the default singlepoint as ID 5.
+
 Pick a stored header by ID (REST `header_*_id`) or pass a header file
 (`--header-confsearch`, `--header-opt`, `--header-sp`). Only admin may send
 header text that is not already stored. Only admin creates or edits headers,
@@ -165,10 +169,11 @@ Reactivity run inside the energy singlepoints and can only be chosen at the
 first submission. In the dashboard, use **Add calculations…** on the project
 page; over REST, `POST /api/projects/{name}/extend`.
 
-Resubmitting an existing molecule to the same project is refused when it
-would change what it already has: a new category, other category options,
-other Advanced method settings at the same headers, or another ORCA version.
-Use Extend instead. At other headers it gets new states of its own.
+Resubmitting an existing molecule to the same project, or one still queued
+for it, is refused when it would change what it already has: a new category,
+other category options, other Advanced method settings at the same headers, or
+another ORCA version. Use Extend instead (once it has left the queue). At
+other headers it gets new states of its own.
 
 ## Priority and backpressure
 
@@ -183,8 +188,10 @@ The controller throttles downstream:
 - It pauses expanding queued molecules into jobs while
   `max_unsubmitted_jobs` jobs exist that SLURM has not received yet.
 
-Only admin sets `--priority` (1 to 1000, default 10). Resubmitting a molecule
-at a higher priority raises it; a lower one never demotes it.
+Only admin sets a priority (1 to 1000, default 10): over REST and MCP a user's
+key is refused with one. The CLI runs as the operator on the controller host,
+so `submit --priority` works with any `--user`. Resubmitting a molecule at a
+higher priority raises it; a lower one never demotes it.
 
 ## Rerun and cancel
 
