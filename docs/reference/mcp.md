@@ -94,9 +94,9 @@ Each tool description starts with when to use it and the usual next step.
 
 Tool results carry values (energies, barriers, rates, shifts, statuses, ids),
 never file content. `autodft_results(view="file")` returns the file's `filename`,
-`bytes` and `download` (`method`, the REST `path`, and the `url` on this
-server); the user fetches it with their API key, sent as
-`Authorization: Bearer <key>` or `X-AutoDFT-API-Key: <key>`. A failed task's
+`bytes` and `download` (`method`, the REST `path`, the `url` on this server,
+and `auth`, the header that carries the key); the user fetches it with their
+API key, sent as `Authorization: Bearer <key>` or `X-AutoDFT-API-Key: <key>`. A failed task's
 `out` and a conformer search's `out` and ensemble `xyz` are named too.
 `autodft_export` writes files on the server; once `autodft_status(operation_id)` is
 `successful`, it carries `download`: the file, or for `files` the tree as one
@@ -108,15 +108,18 @@ A failed job carries `orca_error`, ORCA's own error lines (for example
 in `autodft_status(molecule_id)` and `autodft_search(kind="jobs")`. `autodft_results(view="energies")`
 names each singlepoint's molecule, SMILES, state and type, and an Extend lists
 per molecule what it `adds` and how many tasks it keeps (`kept_tasks`); it
-never reruns them. A failed task whose `orca_error` is an input error carries
-`next`: resubmit with a different header, since a rerun repeats the same input
-and task reruns are admin-only.
+never reruns them. Wherever a failed task or job shows an input-error
+`orca_error` (`autodft_status(molecule_id)` concise or detailed,
+`autodft_search` tasks and jobs), it carries `next`: resubmit with a different
+header, which makes new states that re-run their own optimisation too; a rerun
+repeats the same input, and task reruns are admin-only.
 
 Energies, photophysics and reactions name their `method`, the singlepoint
 level and solvation (for example `wB97X-D3/def2-TZVP, CPCM(MeCN)`). A reaction
 names its current `stage` and `stage_started_at`. The overview
-(`autodft_status` with no target) has `server_time`, `open_tasks` per project
-and `typical_runtime_minutes` per task type (the median of your latest
+(`autodft_status` with no target) has `server_time`, `open_tasks` per project,
+`open_molecules` per project (the count and up to ten ids and SMILES with work
+still open) and `typical_runtime_minutes` per task type (the median of your latest
 successful jobs). A confirmed `autodft_cancel(unfinished=true)` lists per
 molecule what was deleted and the SLURM jobs cancelled, with totals.
 
@@ -134,6 +137,7 @@ views; the rest are the same either way.
 | `autodft_status(reaction_id)` | the reaction without its conformers' xyz and mode vectors |
 | `autodft_results(view="conformers")` | energies, exclusion and the compact observables; `omitted` names the rest |
 | `autodft_results(view="state_analysis")` | per molecule the lowest-energy triplet, ox and red values and the picked conformers |
+| `autodft_results(view="methods")` | headers, Advanced settings, categories and pipeline settings, without the generated ORCA inputs |
 
 ## Resources
 
