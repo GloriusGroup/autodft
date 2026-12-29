@@ -55,8 +55,13 @@ def _shared_options(
         help="Keep the lowest conformer plus the N-1 most diverse (heavy-atom RMSD) within this window of it, "
              "instead of the N lowest",
     ),
-    no_vert_ex: bool = typer.Option(
-        False, "--no-vert-ex", help="Disable singlepoint vertical excitations (ox/red/spin-flip). On by default.",
+    singlepoint: Optional[bool] = typer.Option(
+        None, "--sp/--no-sp", help="Energy singlepoints on each optimised conformer. On by default; with --extend, "
+                                   "--sp adds them to molecules that ran without",
+    ),
+    vert_ex: Optional[bool] = typer.Option(
+        None, "--vert-ex/--no-vert-ex", help="Singlepoint vertical excitations (ox/red/spin-flip). On by default; "
+                                             "with --extend, the project's unless given",
     ),
     header_confsearch: Optional[Path] = typer.Option(
         None, "--header-confsearch", help="ORCA header file for conformer search (default: GOAT g-xTB)",
@@ -202,7 +207,6 @@ def submit_request(opts: dict, project: str, **fields) -> Submission:
             skip_confsearch=opts["skip_confsearch"], seed_from_s0=opts["seed_from_s0"],
             verticals_lowest_s0=opts["verticals_lowest_s0"],
             conformer_diversity_window=opts["conformer_diversity_window"],
-            request_singlepoint_vertical_excitations=not opts["no_vert_ex"],
             max_conformers_S0=opts["max_conformers_s0"], max_conformers_T1=opts["max_conformers_t1"],
             max_conformers_ox=opts["max_conformers_ox"], max_conformers_red=opts["max_conformers_red"],
             request_spec_uvvis=opts["uvvis"], request_spec_ir=opts["ir"], request_esd=opts["esd"],
@@ -222,6 +226,10 @@ def submit_request(opts: dict, project: str, **fields) -> Submission:
             header_confsearch=_read_header_file(opts["header_confsearch"]),
             header_optimization=_read_header_file(opts["header_opt"]),
             header_singlepoint=_read_header_file(opts["header_sp"]),
+            # Only when given: an Extend keeps the project's stages otherwise.
+            **{key: value for key, value in (("request_singlepoint", opts["singlepoint"]),
+                                             ("request_singlepoint_vertical_excitations", opts["vert_ex"]))
+               if value is not None},
             **fields,
         )
     except ValidationError as exc:
@@ -382,7 +390,7 @@ def submit(
                       f"{', '.join(f'#{i}' for i in found['reactions'])}")
         return
     queued = found["queued"]
-    skipped = f", {len(found['skipped'])} skipped (nothing to add)" if found["skipped"] else ""
+    skipped = f", {len(found['skipped'])} skipped" if found["skipped"] else ""
     if smiles and not extend:
         what = escape(smiles) + ("" if dry_run else f" (entry #{queued[0]['id']})")
     else:
@@ -390,3 +398,5 @@ def submit(
         what = f"{len(queued)} molecule(s){': ' + shown if shown else ''}{', …' if len(queued) > 5 else ''}"
     console.print(f"[green]{'Dry run:' if dry_run else 'Queued'}[/green] {what}"
                   f"{' would be queued' if dry_run else ''} in {where}{skipped}.")
+    for line in found["skipped"]:
+        console.print(f"[dim]skipped {escape(line['smiles'])}: {escape(line['reason'])}[/dim]")

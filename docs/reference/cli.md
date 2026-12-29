@@ -45,7 +45,8 @@ See [Submitting](../guide/submitting.md).
 | `--skip-confsearch`, `--seed-from-s0`, `--verticals-lowest-s0` | conformer-search shortcuts |
 | `--max-conformers-s0`, `-t1`, `-ox`, `-red` | conformers per state (default 1) |
 | `--conformer-diversity-window` | kcal/mol window for diverse conformers |
-| `--no-vert-ex` | no vertical ox / red / spin-flip singlepoints |
+| `--sp` / `--no-sp` | energy singlepoints (on); with `--extend`, `--sp` adds them where they did not run |
+| `--vert-ex` / `--no-vert-ex` | vertical ox / red / spin-flip singlepoints (on); with `--extend`, the project's unless given |
 | `--header-confsearch`, `--header-opt`, `--header-sp` | header files (defaults: GOAT g-xTB, ωB97X-D3/def2-SVP, ωB97X-D3/def2-TZVP) |
 | `--imag-freq-tolerance` | cm⁻¹, −300 to 0 (default 0) |
 | `--orca-version` | a key of `[orca.versions]` (default `[orca] default_version`) |

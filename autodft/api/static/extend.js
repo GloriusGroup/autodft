@@ -217,7 +217,9 @@ async function submitExtend(body, btn, feedback) {
             var rejected = data.rejected || [];
             var skipped = (data.skipped || []).length;
             feedback.textContent = 'Extended ' + (data.queued || []).length + ' molecule(s) of ' + project
-                + (skipped ? ' (' + skipped + ' skipped: nothing new, already queued, or repeated)' : '')
+                + (skipped ? ' (' + skipped + ' skipped: ' + data.skipped.map(function (s) {
+                    return s.smiles + ', ' + s.reason;
+                }).join('; ') + ')' : '')
                 + (rejected.length ? ' — not extended: ' + rejected.map(function (r) {
                     return r.smiles + ' (' + r.detail + ')';
                 }).join('; ') : '');

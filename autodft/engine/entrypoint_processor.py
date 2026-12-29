@@ -141,6 +141,9 @@ def _process_entrypoint_body(
     }
 
     s0 = _check_extension(session, molecule, header_ids, added) if metadata.get("extend") else None
+    without_singlepoints = [] if s0 is None or metadata.get("request_singlepoint") is not True else [
+        st for st in _molecule_states(session, molecule, header_ids)
+        if not categories.request_flag(state_metadata(st), "request_singlepoint")]
     if s0 is not None and by_user and any(h is not None and h.deleted for h in (cs_header, opt_header, sp_header)):
         raise ValueError(f"{EXTEND_DELETED_HEADER} Nothing was submitted for this molecule.")
     if s0 is not None:
@@ -153,6 +156,7 @@ def _process_entrypoint_body(
     )
     if s0 is not None:
         _extend_s0(session, s0, metadata, added)
+        _add_singlepoints(session, without_singlepoints, metadata)
 
     # NMR shifts need reference shieldings at the same method.
     if categories.NMR in added:
@@ -331,12 +335,19 @@ def _initial_geometry(session: Session, state: MoleculeState) -> Optional[str]:
     return geometry.xyz_data if geometry is not None else None
 
 
+# An Extend that names none of these takes S0's.
+EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitations")
+
+
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
-    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced`` and ORCA version in place of the request's."""
+    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version and every-state categories
+    (densities, NBO, Reactivity) in place of the request's, and S0's stage flags where it names none."""
     keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY)
     s0_metadata = state_metadata(s0)
+    stages = {k: categories.request_flag(s0_metadata, k) for k in EXTEND_STAGES if k not in metadata}
     return {**{k: v for k, v in metadata.items() if k not in keys},
-            **{k: s0_metadata[k] for k in keys if k in s0_metadata}}
+            **{k: s0_metadata[k] for k in keys if k in s0_metadata}, **stages,
+            categories.NBO: bool(s0_metadata.get(categories.NBO)), **categories.every_state_snapshot(s0_metadata)}
 
 
 def _check_extension(
@@ -396,6 +407,44 @@ def _extend_s0(session: Session, s0: MoleculeState, metadata: dict, added: set[s
                 create_singlepoint_task(session, s0.id, s0.singlepoint_header_id,
                                          opt.output_geometry_id, opt.id, task_type)
     logger.info("Extended S0 state %d with %s", s0.id, ", ".join(sorted(added)))
+
+
+def _molecule_states(session: Session, molecule: Molecule, header_ids: dict) -> list[MoleculeState]:
+    """*molecule*'s states with these headers, ESD's own excepted."""
+    return [st for st in session.exec(select(MoleculeState).where(
+        MoleculeState.molecule_id == molecule.id,
+        MoleculeState.confsearch_header_id == header_ids["confsearch"],
+        MoleculeState.optimization_header_id == header_ids["optimization"],
+        MoleculeState.singlepoint_header_id == header_ids["singlepoint"],
+    )).all() if not state_metadata(st).get("esd_role")]
+
+
+def _add_singlepoints(session: Session, states: list[MoleculeState], metadata: dict) -> None:
+    """Turn on the energy singlepoints of *states* (they ran without) and give finished conformers theirs,
+    with verticals as the state asks unless *metadata* names them; conformers still optimising get them from
+    their follow-ups."""
+    from autodft.engine.s0_seed import VERTICALS_LOWEST_S0
+    from autodft.engine.state_machine import create_singlepoint_task, create_verticals
+
+    for state in states:
+        state_meta = state_metadata(state)
+        state_meta["request_singlepoint"] = True
+        if "request_singlepoint_vertical_excitations" in metadata:
+            state_meta["request_singlepoint_vertical_excitations"] = metadata["request_singlepoint_vertical_excitations"]
+        verticals = categories.request_flag(state_meta, "request_singlepoint_vertical_excitations")
+        lowest = state.description == "S0" and state_meta.get(VERTICALS_LOWEST_S0)
+        if lowest and "error" in state_meta.get("s0_verticals", {}):
+            del state_meta["s0_verticals"]  # placed again once S0 is finished
+        state.metadata_json = json.dumps(state_meta)
+        session.add(state)
+        for opt in _finished_optimisations(session, state):
+            if opt.has_followups or opt.output_geometry_id is None:
+                continue
+            create_singlepoint_task(session, state.id, state.singlepoint_header_id, opt.output_geometry_id,
+                                    opt.id, TaskType.singlepoint)
+            if verticals and not lowest:
+                create_verticals(session, state, state.singlepoint_header_id, opt.output_geometry_id, opt.id)
+        logger.info("Added energy singlepoints to state %d", state.id)
 
 
 def _finished_optimisations(session: Session, state: MoleculeState) -> list[ComputationTask]:

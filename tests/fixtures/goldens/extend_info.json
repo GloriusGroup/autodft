@@ -79,6 +79,7 @@
    "red": 1
   },
   "settings": {
+   "request_singlepoint": true,
    "request_singlepoint_vertical_excitations": true,
    "request_confsearch": true
   },

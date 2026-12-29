@@ -213,3 +213,67 @@ def test_a_user_cannot_extend_with_a_header_admin_deleted(engine, tmp_path, monk
         else:
             assert _error(session, entry) is None
             assert _states(session) == ["S0", "ox"]
+
+
+def _s0_metadata(session, **values):
+    s0 = session.exec(select(MoleculeState).where(MoleculeState.description == "S0")).one()
+    s0.metadata_json = json.dumps({**json.loads(s0.metadata_json), **values})
+    session.add(s0)
+    session.commit()
+    return s0
+
+
+def _meta(session, description):
+    state = session.exec(select(MoleculeState).where(MoleculeState.description == description)).one()
+    return json.loads(state.metadata_json)
+
+
+def test_extend_states_follow_the_projects_verticals_and_densities(engine, tmp_path, monkeypatch):
+    with Session(engine) as session:
+        _queue(session, request_singlepoint_vertical_excitations=False, **{categories.DENSITIES: True,
+                                                                         "density_grid": 40})
+        _expand(session, tmp_path, monkeypatch)
+        _finish_s0(session, tmp_path)
+        entry = _queue(session, extend=True, request_T1=True, request_ox=True)
+        _expand(session, tmp_path, monkeypatch)
+        assert _error(session, entry) is None
+        for description in ("T1", "ox"):
+            meta = _meta(session, description)
+            assert (meta["request_singlepoint"], meta["request_singlepoint_vertical_excitations"]) == (True, False)
+            assert meta[categories.DENSITIES] is True and meta["density_grid"] == 40
+
+
+def test_extend_states_of_a_project_without_singlepoints_have_none(engine, tmp_path, monkeypatch):
+    with Session(engine) as session:
+        _queue(session, request_singlepoint=False)
+        _expand(session, tmp_path, monkeypatch)
+        _finish_s0(session, tmp_path)
+        _queue(session, extend=True, request_T1=True)
+        _expand(session, tmp_path, monkeypatch)
+        assert _meta(session, "T1")["request_singlepoint"] is False
+
+
+def test_an_extend_stage_flag_wins_for_its_states(engine, tmp_path, monkeypatch):
+    with Session(engine) as session:
+        _queue(session, request_singlepoint_vertical_excitations=False)
+        _expand(session, tmp_path, monkeypatch)
+        _finish_s0(session, tmp_path)
+        _queue(session, extend=True, request_T1=True, request_singlepoint_vertical_excitations=True)
+        _expand(session, tmp_path, monkeypatch)
+        assert _meta(session, "T1")["request_singlepoint_vertical_excitations"] is True
+
+
+@pytest.mark.parametrize("verticals", [False, True])
+def test_extend_adds_singlepoints_to_finished_conformers(engine, tmp_path, monkeypatch, verticals):
+    with Session(engine) as session:
+        _queue(session, request_singlepoint=False, request_singlepoint_vertical_excitations=verticals)
+        _expand(session, tmp_path, monkeypatch)
+        _, opt = _finish_s0(session, tmp_path)
+        entry = _queue(session, extend=True, request_singlepoint=True)
+        _expand(session, tmp_path, monkeypatch)
+        assert _error(session, entry) is None
+        assert _meta(session, "S0")["request_singlepoint"] is True
+        added = sorted(t.task_type.value for t in session.exec(
+            select(ComputationTask).where(ComputationTask.depends_on_task_id == opt.id)).all())
+        assert added == (["singlepoint", "singlepoint_vert_ox", "singlepoint_vert_red",
+                          "singlepoint_vert_spin_change"] if verticals else ["singlepoint"])

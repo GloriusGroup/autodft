@@ -282,3 +282,18 @@ def test_user_cannot_reach_another_users_project(db, site_config, args):
     assert result.exit_code == 1, result.output
     assert json.loads(result.output)["code"] == "not_found"
     assert _entries() == []
+
+
+
+def test_sp_and_vert_ex_reach_the_request_only_when_given(db, site_config, monkeypatch):
+    from autodft.cli import submit
+
+    seen, real = [], submit.submit_request
+    stages = {"request_singlepoint", "request_singlepoint_vertical_excitations"}
+    monkeypatch.setattr(submit, "submit_request",
+                        lambda *a, **k: seen.append(real(*a, **k).model_fields_set & stages) or real(*a, **k))
+    for args in ([], ["--sp"], ["--no-vert-ex"]):
+        result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
+                                     "--dry-run", *args])
+        assert result.exit_code == 0, result.output
+    assert seen == [set(), {"request_singlepoint"}, {"request_singlepoint_vertical_excitations"}]

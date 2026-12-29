@@ -40,6 +40,62 @@ def _seed(session):
                                   metadata_json=json.dumps({"max_conformers_T1": 3}), **ids))
 
 
+def _skipped(body):
+    return [s["smiles"] for s in body["skipped"]]
+
+
+def _stages(singlepoint, verticals):
+    with get_session() as session:
+        for st in session.exec(select(MoleculeState)).all():
+            st.metadata_json = json.dumps({**json.loads(st.metadata_json), "request_singlepoint": singlepoint,
+                                           "request_singlepoint_vertical_excitations": verticals})
+            session.add(st)
+        session.commit()
+
+
+def _entry_metadata():
+    with get_session() as session:
+        return [json.loads(e.request_metadata) for e in session.exec(select(CalculationEntrypoint)).all()]
+
+
+def test_extend_adds_singlepoints_to_a_project_without_them(api):
+    client, key = api
+    _stages(False, False)
+    assert client.get("/api/projects/p/extend-info", headers=key).json()["settings"]["request_singlepoint"] is False
+    r = client.post("/api/projects/p/extend", headers=key, json={"request_singlepoint": True}).json()
+    assert sorted(q["smiles"] for q in r["queued"]) == ["CC=O", "CCO"]
+    assert all(m["request_singlepoint"] is True for m in _entry_metadata())
+    again = client.post("/api/projects/p/extend", headers=key, json={"request_singlepoint": True}).json()
+    assert again["skipped"] == [{"smiles": s, "reason": "an Extend already queued covers it"} for s in ("CCO", "CC=O")]
+
+
+def test_singlepoints_already_there_are_nothing_to_add(api):
+    client, key = api
+    r = client.post("/api/projects/p/extend", headers=key, json={"smiles_list": ["CCO"], "request_singlepoint": True})
+    assert r.json()["skipped"] == [{"smiles": "CCO", "reason": "it already has everything requested"}]
+
+
+def test_esd_needs_the_singlepoints_the_extend_has_or_adds(api):
+    client, key = api
+    _stages(False, False)
+    refused = client.post("/api/projects/p/extend", headers=key, json={"smiles_list": ["CC=O"], "request_esd": True})
+    [rejected] = refused.json()["rejected"]
+    assert "energy singlepoint" in rejected["detail"]
+    both = client.post("/api/projects/p/extend", headers=key,
+                       json={"smiles_list": ["CC=O"], "request_esd": True, "request_singlepoint": True})
+    assert [q["smiles"] for q in both.json()["queued"]] == ["CC=O"]
+
+
+def test_an_extend_leaves_unset_stage_flags_to_the_project(api):
+    client, key = api
+    client.post("/api/projects/p/extend", headers=key, json={"smiles_list": ["CC=O"], "request_ox": True})
+    client.post("/api/projects/p/extend", headers=key, json={
+        "smiles_list": ["CCO"], "request_red": True, "request_singlepoint_vertical_excitations": False})
+    unset, given = _entry_metadata()
+    assert "request_singlepoint" not in unset and "request_singlepoint_vertical_excitations" not in unset
+    assert given["request_singlepoint_vertical_excitations"] is False and "request_singlepoint" not in given
+
+
 def test_extend_info_reports_what_is_there(api):
     client, key = api
     info = client.get("/api/projects/p/extend-info", headers=key).json()
@@ -91,7 +147,7 @@ def test_extend_skips_molecules_with_nothing_to_add_and_rejects_foreign_ones(api
     r = client.post("/api/projects/p/extend", headers=key, json={
         "smiles_list": ["CCO", "CC=O", "c1ccccc1"], "request_t1": True, "request_spec_uvvis": True, "uvvis_nroots": 40})
     body = r.json()
-    assert body["skipped"] == ["CCO"]  # UV/Vis and T1 are there already
+    assert body["skipped"] == [{"smiles": "CCO", "reason": "it already has everything requested"}]
     assert [q["smiles"] for q in body["queued"]] == ["CC=O"]
     assert "not an unarchived molecule" in body["rejected"][0]["detail"]
 
@@ -200,7 +256,7 @@ def test_a_repeated_extend_queues_nothing_while_the_first_waits(api):
     body = {"smiles_list": ["CC=O"], "request_ox": True}
     assert len(client.post("/api/projects/p/extend", headers=key, json=body).json()["queued"]) == 1
     again = client.post("/api/projects/p/extend", headers=key, json=body).json()
-    assert again["queued"] == [] and again["skipped"] == ["CC=O"]
+    assert again["queued"] == [] and _skipped(again) == ["CC=O"]
     with get_session() as session:
         assert len(session.exec(select(CalculationEntrypoint)).all()) == 1
 
@@ -249,7 +305,7 @@ def test_a_smiles_repeated_in_one_extend_body_queues_once(api):
     client, key = api
     r = client.post("/api/projects/p/extend", headers=key,
                     json={"smiles_list": ["CC=O", "CC=O"], "request_ox": True}).json()
-    assert len(r["queued"]) == 1 and r["skipped"] == ["CC=O"]
+    assert len(r["queued"]) == 1 and r["skipped"] == [{"smiles": "CC=O", "reason": "listed twice"}]
 
 
 def test_a_waiting_extend_covers_a_request_for_what_the_molecule_already_has(api):
@@ -257,4 +313,4 @@ def test_a_waiting_extend_covers_a_request_for_what_the_molecule_already_has(api
     client.post("/api/projects/p/extend", headers=key, json={"smiles_list": ["CCO"], "request_ox": True})
     again = client.post("/api/projects/p/extend", headers=key, json={
         "smiles_list": ["CCO"], "request_ox": True, "request_spec_uvvis": True, "uvvis_nroots": 20}).json()
-    assert again["queued"] == [] and again["skipped"] == ["CCO"]
+    assert again["queued"] == [] and again["skipped"] == [{"smiles": "CCO", "reason": "an Extend already queued covers it"}]

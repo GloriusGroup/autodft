@@ -275,6 +275,7 @@ def _extend_scope(session, name: str) -> dict:
         "states": {d: share(counts.get(d, 0)) for d in ("T1", "ox", "red")},
         "max_conformers": conformers,
         "settings": {
+            "request_singlepoint": categories.request_flag(first, "request_singlepoint"),
             "request_singlepoint_vertical_excitations": categories.request_flag(
                 first, "request_singlepoint_vertical_excitations"),
             "request_confsearch": bool(headers and headers["confsearch"]),
@@ -1094,6 +1095,10 @@ def _queue_accepted(session, project: str, accepted: list, dry_run: bool, atomic
 
 # Extend's states, with their SubmitRequest flag.
 _EXTEND_STATES = (("T1", "request_t1"), ("ox", "request_ox"), ("red", "request_red"))
+# Stage flags an Extend sets only when the request names them; else each molecule keeps its S0's.
+_EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitations")
+_HAS_ALL, _QUEUED, _REPEATED = ("it already has everything requested", "an Extend already queued covers it",
+                                "listed twice")
 
 
 def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
@@ -1104,6 +1109,7 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
         raise SubmissionRefused("An extension runs at the project's own Advanced settings; send no advanced.")
     if spec.orca_version is not None:
         raise SubmissionRefused("An extension runs on each molecule's own ORCA version; send no orca_version.")
+    explicit = {key: getattr(spec, key) for key in _EXTEND_STAGES if key in spec.model_fields_set}
     with get_session() as session:
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
@@ -1121,6 +1127,11 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
         accepted = []
         for smiles in spec.smiles_list or scope["smiles"]:
             detail, check = reject_reason(spec, smiles, headers, advanced)
+            if detail is None and check["canonical"] in known:
+                # Categories are judged at the stages the molecule will have.
+                stages = {**_s0_stages(session, name, check["canonical"]), **explicit}
+                detail = categories.rejection(check, category_flags(spec.model_copy(update=stages)),
+                                              headers[1], headers[2], advanced)
             out["validation"][smiles], code = check, rejection_code(check)
             if detail is None and check["canonical"] not in known:
                 detail, code = f"{smiles} is not an unarchived molecule of {name}.", "not_found"
@@ -1129,27 +1140,45 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
                 (detail, added), code = categories.extension(session, name, check["canonical"], wanted), "conflict"
             if detail is not None:
                 out["rejected"].append({"smiles": _shown(smiles), "detail": detail, "code": code})
-            elif (not added and states <= _state_descriptions(session, name, check["canonical"])) \
-                    or any(e.smiles == check["canonical"] for _, e in accepted) \
-                    or _extend_waiting(session, name, check["canonical"], added, states):
-                out["skipped"].append(smiles)
-            else:
-                entry = new_entrypoint(spec, check["canonical"], name, caller.username, headers, advanced)
-                entry.request_metadata = json.dumps({**json.loads(entry.request_metadata), "extend": True},
-                                                    allow_nan=False)
-                accepted.append((smiles, entry))
+                continue
+            singlepoints = explicit.get("request_singlepoint") is True \
+                and not _s0_stages(session, name, check["canonical"])["request_singlepoint"]
+            reason = (_REPEATED if any(e.smiles == check["canonical"] for _, e in accepted)
+                      else _HAS_ALL if not (added or singlepoints)
+                      and states <= _state_descriptions(session, name, check["canonical"])
+                      else _QUEUED if _extend_waiting(session, name, check["canonical"], added, states, singlepoints)
+                      else None)
+            if reason:
+                out["skipped"].append({"smiles": smiles, "reason": reason})
+                continue
+            entry = new_entrypoint(spec, check["canonical"], name, caller.username, headers, advanced)
+            metadata = {k: v for k, v in json.loads(entry.request_metadata).items()
+                        if k not in _EXTEND_STAGES or k in explicit}
+            entry.request_metadata = json.dumps({**metadata, "extend": True}, allow_nan=False)
+            accepted.append((smiles, entry))
         _queue_accepted(session, name, accepted, dry_run, atomic, out)
 
 
-def _extend_waiting(session, project: str, canonical: str, added: set, states: set) -> bool:
-    """Whether an unprocessed extend entrypoint of *project* already covers *added* and *states*."""
+def _s0_stages(session, project: str, canonical: str) -> dict:
+    """The stage flags of *canonical*'s first S0 state in *project*."""
+    metadata = state_metadata(session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
+            Molecule.project_name == project, species(), Molecule.smiles == canonical,
+            MoleculeState.description == "S0").order_by(col(MoleculeState.id))
+    ).first())
+    return {key: categories.request_flag(metadata, key) for key in _EXTEND_STAGES}
+
+
+def _extend_waiting(session, project: str, canonical: str, added: set, states: set, singlepoints: bool) -> bool:
+    """Whether an unprocessed extend entrypoint of *project* already covers *added*, *states* and *singlepoints*."""
     for entry in session.exec(select(CalculationEntrypoint).where(
         CalculationEntrypoint.smiles == canonical, col(CalculationEntrypoint.time_started).is_(None),
         entry_project_column() == project,
     )).all():
         metadata = json.loads(entry.request_metadata)
         have = {d for d, _ in _EXTEND_STATES if metadata.get(f"request_{d}")}
-        if metadata.get("extend") and added <= categories.requested(metadata) and states <= have:
+        if metadata.get("extend") and added <= categories.requested(metadata) and states <= have \
+                and (not singlepoints or metadata.get("request_singlepoint") is True):
             return True
     return False
 
