@@ -383,3 +383,43 @@ def test_the_dashboard_offers_the_tolerance():
                    "imag_freq_tolerance: "):
         assert needle in html, needle
     assert "strictConvergence" not in html and "strict_convergence" not in html
+
+
+# -- a retry that would rerun the failed input unchanged -------------------------
+
+TIGHT = "!r2SCAN-3c\n! DEFGRID3 Opt Freq\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Tight\nend\n"
+
+
+def _second_attempt(session, sample_task, tmp_path, ran: str):
+    """The retry folder (rendered *TIGHT*) after an attempt 1 that ran *ran* and left an imaginary mode."""
+    from autodft.engine import state_machine as sm
+
+    failed = tmp_path / "job_1"
+    failed.mkdir()
+    (failed / "input.inp").write_text(ran + "\n*xyzfile 0 1 input.xyz\n")
+    (failed / "submit.cmd").write_text("#SBATCH --ntasks-per-node=4\n")
+    (failed / "output.out").write_text(freq_block(-150.0, MODE))
+    (failed / "input.xyz").write_text("2\n\nC 0.0 0.0 0.0\nH 1.1 0.0 0.0\n")
+    retry = tmp_path / "job_2"
+    retry.mkdir()
+    (retry / "input.inp").write_text(TIGHT + "\n*xyzfile 0 1 input.xyz\n")
+    (retry / "submit.cmd").write_text("#SBATCH --ntasks-per-node=4\n")
+    job = ComputationJob(task_id=sample_task.id, attempt=1, success=False,
+                         fail_reason="['Imaginary Frequencies']", job_path=str(failed))
+    session.add(job)
+    session.commit()
+    actions = sm._apply_retry_modifications(session, retry, sample_task, job, 2, 0, 1, Settings())
+    return (retry / "input.inp").read_text(), actions
+
+
+def test_an_already_tight_retry_displaces_at_once(session, sample_task, tmp_path):
+    text, actions = _second_attempt(session, sample_task, tmp_path, TIGHT)
+    assert "*xyz 0 1\nC  0.000000  0.000000  0.050000\n" in text
+    assert [a["strategy"] for a in actions] == ["PerturbImaginaryMode"]
+
+
+def test_a_retry_that_tightens_keeps_the_geometry(session, sample_task, tmp_path):
+    loose = TIGHT.replace("%geom\n  Convergence Tight\nend\n", "")
+    text, actions = _second_attempt(session, sample_task, tmp_path, loose)
+    assert "*xyzfile 0 1 input.xyz" in text
+    assert actions == []

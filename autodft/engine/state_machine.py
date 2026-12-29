@@ -1839,6 +1839,10 @@ def _apply_retry_modifications(
         if (_job_resources(input_content, submit_content) == ran if ran is not None
                 else (input_content, submit_content) == unchanged):
             raise TaskCannotRun(MP2_CAP_REACHED)
+    ran = _read_job_files(latest.job_path, "input.inp", "submit.cmd")
+    if ran is not None and _rerun_key(*ran, "") == _rerun_key(input_content, submit_content, ""):
+        # Nothing else changes the input (convergence already Tight): displace now, not after a wasted rerun.
+        perturbations = [PerturbImaginaryMode(s.displacement, from_attempt=1) for s in perturbations]
     if perturbations:
         input_content, submit_content = apply_retry_strategies(
             task_type, failure(latest), input_content, submit_content, strategies=perturbations, actions=actions,

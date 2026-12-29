@@ -388,17 +388,19 @@ class PerturbImaginaryMode(RetryStrategy):
 
     FROM_ATTEMPT = 3
 
-    def __init__(self, displacement: float = DEFAULT_DISPLACEMENT):
+    def __init__(self, displacement: float = DEFAULT_DISPLACEMENT, from_attempt: int = FROM_ATTEMPT):
         self.displacement = displacement
+        self.from_attempt = from_attempt
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """A third attempt after imaginary modes; never a transition-state job."""
-        return (failure.attempt >= self.FROM_ATTEMPT and "Imaginary Frequencies" in failure.checks
+        """From *from_attempt* on after imaginary modes; never a transition-state job."""
+        return (failure.attempt >= self.from_attempt and "Imaginary Frequencies" in failure.checks
                 and not task_type.startswith("ts_"))
 
     def describe(self) -> str:
-        return (f"imaginary frequencies from attempt {self.FROM_ATTEMPT} on: the last attempt's final geometry "
-                f"displaced {self.displacement} A along its lowest mode")
+        return (f"imaginary frequencies from attempt {self.FROM_ATTEMPT} on, or at once when the retry would rerun "
+                f"the failed input unchanged: the last attempt's final geometry displaced {self.displacement} A "
+                f"along its lowest mode")
 
     def modify(
         self,

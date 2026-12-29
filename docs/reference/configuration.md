@@ -64,7 +64,7 @@ none).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_iter` | 1000 | `%geom MaxIter` of a retry after an unconverged optimisation |
-| `displacement` | 0.1 | Å along the lowest imaginary mode, from the third attempt |
+| `displacement` | 0.1 | Å along the lowest imaginary mode, from the third attempt (the second when the input is already tight) |
 
 ## [pipeline.retry]
 
