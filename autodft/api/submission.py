@@ -6,7 +6,7 @@ import json
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlmodel import select
+from sqlmodel import col, select
 
 from autodft import accounts, categories, paths
 from autodft.api import project_jobs
@@ -295,31 +295,54 @@ def submission_advanced(session, body: SubmitRequest, project: str, headers,
     return resolved
 
 
-def submission_orca_version(body: SubmitRequest, family: Optional[dict] = None) -> str:
-    """*body*'s ORCA version, else the project's one (*family*), else the config default."""
+def submission_orca_version(body: SubmitRequest, family: Optional[dict] = None) -> tuple[str, Optional[str]]:
+    """*body*'s ORCA version, else the project's one (*family*) if configured, else the config default;
+    with a warning when the project's is no longer configured."""
     settings = get_active_settings()
-    version = body.orca_version or (family or {}).get("orca_version") or settings.orca.default_version
+    own, warning = (family or {}).get("orca_version"), None
+    if not body.orca_version and own and own not in settings.orca.versions:
+        warning = (f"The project's molecules run on ORCA {own}, which [orca.versions] no longer lists; "
+                   f"this submission runs on {settings.orca.default_version}.")
+        own = None
+    version = body.orca_version or own or settings.orca.default_version
     error = versions.requested_error(version, settings)
     if error is not None:
         raise SubmissionRefused(error)
-    return version
+    return version, warning
+
+
+def _shown_header(session, text: Optional[str], slot: str) -> Optional[dict]:
+    """*text* with the id of the live row the submit form offers for *slot*."""
+    if not text:
+        return None
+    row = session.exec(select(ComputationHeader).where(
+        ComputationHeader.header_text == text, ComputationHeader.deleted == False)  # noqa: E712
+        .order_by(col(ComputationHeader.kind) != slot, col(ComputationHeader.id))).first()
+    return {"id": row.id if row else None, "text": text}
 
 
 def submission_settings(session, body: SubmitRequest, project: str) -> tuple[tuple, Optional[dict], str, dict]:
-    """(headers, advanced, ORCA version) a submission of *body* into *project* runs at, and what of it the
-    project's method family supplied (``/api/submit-defaults`` shows the same)."""
+    """(headers, advanced, ORCA version) a submission of *body* into *project* runs at, and its method family:
+    ``{"headers", "advanced", "orca_version", "inherited", "warnings"}`` as replies and
+    ``/api/submit-defaults`` show it."""
     family = project_family(session, project)
     headers = resolved_headers(session, body, family)
     advanced = submission_advanced(session, body, project, headers, family)
-    version = submission_orca_version(body, family)
-    inherited = {
-        "headers": [slot for slot, text in zip(HEADER_SLOTS, headers)
-                    if text is not None and text == family["headers"][slot]
-                    and getattr(body, f"header_{slot}_id") is None and not getattr(body, f"header_{slot}")],
-        "advanced": _inherited_stages(headers, family) if advanced is not None else [],
-        "orca_version": not body.orca_version and family["orca_version"] is not None,
+    version, warning = submission_orca_version(body, family)
+    method = {
+        "headers": {slot: _shown_header(session, text, slot) for slot, text in zip(HEADER_SLOTS, headers)},
+        "advanced": advanced,
+        "orca_version": version,
+        "inherited": {
+            "headers": [slot for slot, text in zip(HEADER_SLOTS, headers)
+                        if text is not None and text == family["headers"][slot]
+                        and getattr(body, f"header_{slot}_id") is None and not getattr(body, f"header_{slot}")],
+            "advanced": _inherited_stages(headers, family) if advanced is not None else [],
+            "orca_version": not body.orca_version and warning is None and family["orca_version"] is not None,
+        },
+        "warnings": [warning] if warning else [],
     }
-    return headers, advanced, version, inherited
+    return headers, advanced, version, method
 
 
 def target_project(username: str, body: SubmitRequest) -> str:

@@ -519,3 +519,90 @@ def test_an_admins_bare_name_is_the_admins_own_project(tmp_path, monkeypatch):
     with _family(tmp_path, monkeypatch, _family_project(), user=None) as (client, key, settings):
         shown = client.get("/api/submit-defaults", headers=key, params={"project": "p"}).json()
         assert shown["project"] == "admin/p" and shown["headers"]["optimization"]["text"] == R2SCAN3C_HEADER
+
+
+# -- the resolved method family in replies, unconfigured versions, Methods flags --------------------
+
+
+def test_the_submit_reply_names_the_method_family(tmp_path, monkeypatch):
+    with _family(tmp_path, monkeypatch, _family_project()) as (client, key, settings):
+        one = client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).json()
+        batch = client.post("/api/submit-batch", headers=key, json={
+            "smiles_list": ["CC#N"], "project": "p", "orca_version": "7.0"}).json()
+        shown = client.get("/api/submit-defaults", headers=key, params={"project": "p"}).json()
+        assert one["method"] == {k: v for k, v in shown.items() if k != "project"}
+        assert one["method"]["headers"]["optimization"]["text"] == WB97XD3_SVP_HEADER
+        assert one["method"]["inherited"]["orca_version"] is True and one["method"]["warnings"] == []
+        assert batch["method"]["orca_version"] == "7.0" and batch["method"]["inherited"]["orca_version"] is False
+
+
+def test_a_dry_run_names_the_method_family_and_the_mcp_schema_carries_it(tmp_path, monkeypatch):
+    from autodft import service
+    from autodft.api.identity import Identity
+    from autodft.api.mcp_server import Submitted
+    from autodft.schemas import Submission
+
+    with _family(tmp_path, monkeypatch, _family_project()):
+        out = service.submit(Identity(username="nho", is_admin=False),
+                             Submission(smiles="CC=O", project="p"), dry_run=True)
+        assert out["queued"] and out["method"]["orca_version"] == "6.1"
+        assert out["method"]["inherited"]["advanced"] == ["confsearch", "optimization", "singlepoint"]
+        assert Submitted(**out).method == out["method"]
+
+
+def test_the_cli_dry_run_prints_the_method_family(tmp_path, monkeypatch, site_config):
+    from typer.testing import CliRunner
+
+    from autodft.cli.main import app as cli_app
+
+    with _family(tmp_path, monkeypatch, _family_project()):
+        result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CC=O",
+                                              "--project", "p", "--user", "nho", "--dry-run"])
+        assert result.exit_code == 0, result.output
+        text = " ".join(result.output.split())
+        assert "optimization: !wB97X-D3 def2-SVP (the project's)" in text
+        assert "ORCA 6.1 (the project's)" in text
+        assert "Advanced: the project's for confsearch, optimization, singlepoint" in text
+
+
+def test_an_unconfigured_project_version_falls_back_with_a_warning(tmp_path, monkeypatch):
+    with _family(tmp_path, monkeypatch, _family_project(version="5.0")) as (client, key, settings):
+        shown = client.get("/api/submit-defaults", headers=key, params={"project": "p"})
+        assert shown.status_code == 200, shown.text
+        r = client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"})
+        assert r.status_code == 200, r.text
+        method = r.json()["method"]
+        assert method["orca_version"] == settings.orca.default_version and not method["inherited"]["orca_version"]
+        assert method["warnings"] == [
+            f"The project's molecules run on ORCA 5.0, which [orca.versions] no longer lists; this submission "
+            f"runs on {settings.orca.default_version}."]
+        assert shown.json()["warnings"] == method["warnings"]
+        # Named, an unconfigured version is still refused.
+        named = client.post("/api/submit", headers=key, json={"smiles": "CCC", "project": "p", "orca_version": "5.0"})
+        assert named.status_code == 400
+
+
+def _legacy_and_new(advanced):
+    def seed(session):
+        legacy = ComputationHeader(header_text="!wB97X-D3 def2-SVP def2/J RIJCOSX DEFGRID3 Opt TightSCF CPCM(MeCN) "
+                                               "Freq\n", kind="optimization")
+        new = ComputationHeader(header_text=WB97XD3_SVP_HEADER, kind="optimization")
+        sp = ComputationHeader(header_text="!wB97X-D3 def2-TZVP def2/J RIJCOSX DEFGRID3 TightSCF CPCM(MeCN)\n",
+                               kind="singlepoint")
+        sp_new = ComputationHeader(header_text=DEFAULT_HEADER_SINGLEPOINT, kind="singlepoint")
+        session.add_all([legacy, new, sp, sp_new])
+        session.commit()
+        for smiles, opt, single, meta in (("CCO", legacy, sp, {}), ("CC=O", new, sp_new, {"advanced": advanced})):
+            mol = Molecule(smiles=smiles, project_name="nho/p")
+            session.add(mol)
+            session.commit()
+            session.add(MoleculeState(molecule_id=mol.id, description="S0", multiplicity=1, charge=0,
+                                      metadata_json=json.dumps(meta), optimization_header_id=opt.id,
+                                      singlepoint_header_id=single.id))
+    return seed
+
+
+@pytest.mark.parametrize("adv, mixed", [(SETTINGS, []), (TIGHT_GAS, ["optimization"])])
+def test_advanced_mixed_compares_values_and_skips_resource_only_stages(tmp_path, monkeypatch, adv, mixed):
+    with _family(tmp_path, monkeypatch, _legacy_and_new(adv)) as (client, key, _):
+        assert client.get("/api/projects/p/methods", headers=key).json()["pipeline"]["advanced_mixed"] == mixed

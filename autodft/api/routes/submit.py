@@ -86,7 +86,7 @@ def api_submit(body: SubmitRequest, identity: Identity = Depends(current_identit
     [entry] = out["queued"]
     # The caller sent a bare name: say which namespace it landed in.
     return {"id": entry["id"], "smiles": entry["smiles"], "status": "queued", "project": out["project"],
-            "author": identity.username, "time_created": entry["time_created"]}
+            "author": identity.username, "time_created": entry["time_created"], "method": out["method"]}
 
 
 @router.get("/api/projects/{name}/extend-info")
@@ -120,4 +120,4 @@ def api_submit_batch(body: SubmitBatchRequest, identity: Identity = Depends(curr
     out = service.submit(identity, _spec(body, smiles=""))
     rejected = _rejected(out)
     return {"queued": _queued(out), "rejected": rejected, "project": out["project"], "author": identity.username,
-            "counts": {"queued": len(out["queued"]), "rejected": len(rejected)}}
+            "counts": {"queued": len(out["queued"]), "rejected": len(rejected)}, "method": out["method"]}

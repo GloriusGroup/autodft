@@ -57,7 +57,7 @@ See [Submitting](../guide/submitting.md).
 | `--densities`, `--no-eldens`, `--no-spindens`, `--density-grid` (75), `--eldens-file`, `--spindens-file` | density cubes |
 | `--nbo`, `--nbo-keywords` | NBO 7 |
 | `--reactivity` | Reactivity singlepoints |
-| `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset ones take the project's own, else `[advanced.*]` |
+| `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset method settings take the project's own, else `[advanced.*]`; cores and memory always `[advanced.*]` (time limits: the `[pipeline.*]` stages) |
 | `--dry-run`, `--json`, `--config` | |
 
 ## status

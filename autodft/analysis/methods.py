@@ -23,7 +23,7 @@ from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
 from autodft.qm.orca.advanced import (
-    COMPOSITE_KEYS, STAGE_KEYS, STAGES, composite_method, stored_method_settings, with_geom_floor,
+    COMPOSITE_KEYS, RESOURCE_KEYS, STAGE_KEYS, STAGES, composite_method, with_geom_floor,
 )
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
@@ -239,10 +239,26 @@ def _headers_mixed(session: Session, project: str) -> dict[str, list[str]]:
 
 
 def _advanced_mixed(session: Session, project: str) -> list[str]:
-    """The stages whose Advanced method settings differ between *project*'s live S0 states."""
-    settings = [stored_method_settings(state_metadata(st)) for st in _live_s0(session, project)]
-    return [stage for stage in STAGES
-            if len({json.dumps(s[stage] if s else None, sort_keys=True) for s in settings}) > 1]
+    """The stages whose method settings differ between *project*'s live S0 states: stored Advanced settings,
+    else what a legacy state's header sets; stages without method settings (confsearch) never."""
+    out = []
+    states = _live_s0(session, project)
+    for stage in STAGES:
+        keys = [key for key in STAGE_KEYS[stage] if key not in RESOURCE_KEYS]
+        seen = set()
+        for state in keys and states:
+            advanced = state_metadata(state).get("advanced")
+            header_id = getattr(state, f"{stage}_header_id")
+            if advanced:
+                rows = _from_settings(advanced[stage], stage)
+            elif header_id is not None:
+                rows = describe(session.get(ComputationHeader, header_id).header_text, stage)
+            else:
+                continue
+            seen.add(json.dumps({key: rows[key]["value"] for key in keys}, sort_keys=True))
+        if len(seen) > 1:
+            out.append(stage)
+    return out
 
 
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:

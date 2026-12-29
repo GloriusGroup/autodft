@@ -1011,14 +1011,15 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic:
     ``{"project", "dry_run", "queued": [{"id", "smiles", "time_created"}], "rejected": [{"smiles", "detail",
     "code"}], "skipped": [{"smiles", "reason"}] (Extend), "reactions": [ids], "validation": {smiles: SMILES
     check}}``; a TS dry run's ``reactions`` are the planned ``{"id": None, "reaction", "multiplicity", "reactants",
-    "products"}``. ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
+    "products"}``. ``method`` (new molecules): the headers, Advanced settings and ORCA version they run at, which
+    of them came from the project (the rest: named, or the defaults) and warnings. ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
     *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is. Priority other than 10
     is admin's.
     """
     if spec.reactions and (spec.extend or spec.smiles or spec.smiles_list):
         raise Refused("reactions take no smiles, smiles_list or extend.")
     out = {"project": None, "dry_run": dry_run, "queued": [], "rejected": [], "skipped": [], "reactions": [],
-           "validation": {}}
+           "validation": {}, "method": None}
     if spec.reactions:
         out["project"] = name = project_name(caller, spec.project)
         with get_session() as session:
@@ -1041,15 +1042,7 @@ def submit_defaults(caller: Identity, project: str) -> dict:
     spec = Submission(project=project)
     with get_session() as session:
         name = target_project(caller.username, spec)
-        headers, advanced, version, inherited = submission_settings(session, spec, name)
-        shown = {}
-        for slot, text in zip(HEADER_SLOTS, headers):
-            row = session.exec(select(ComputationHeader).where(
-                ComputationHeader.header_text == text, ComputationHeader.deleted == False)  # noqa: E712
-                .order_by(col(ComputationHeader.kind) != slot, col(ComputationHeader.id))).first() if text else None
-            shown[slot] = {"id": row.id if row else None, "text": text} if text else None
-        return {"project": name, "headers": shown, "advanced": advanced, "orca_version": version,
-                "inherited": inherited}
+        return {"project": name, **submission_settings(session, spec, name)[3]}
 
 
 def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
@@ -1064,7 +1057,7 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
         out["project"] = project = target_project(caller.username, spec)
         if not single:
             check_nbo(spec)  # refuses the whole batch
-        headers, advanced, orca_version, _ = submission_settings(session, spec, project)
+        headers, advanced, orca_version, out["method"] = submission_settings(session, spec, project)
         if single:
             # A lone SMILES is refused for itself before the NBO check, which then names it
             # (check_molecule below validates it again).

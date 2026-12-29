@@ -7,6 +7,53 @@
   "status": "queued",
   "project": "nho/fail",
   "author": "nho",
-  "time_created": "<datetime>"
+  "time_created": "<datetime>",
+  "method": {
+   "headers": {
+    "confsearch": null,
+    "optimization": {
+     "id": 7,
+     "text": "!r2SCAN-3c\n"
+    },
+    "singlepoint": {
+     "id": 6,
+     "text": "!wB97X-D3 def2-TZVP\n"
+    }
+   },
+   "advanced": {
+    "confsearch": {
+     "nprocs": 32,
+     "maxcore": 500
+    },
+    "optimization": {
+     "grid": "DEFGRID3",
+     "scf_convergence": "Tight",
+     "geom_convergence": "Normal",
+     "ri": "omit",
+     "aux_basis": "omit",
+     "solvation": "CPCM",
+     "solvent": "MeCN",
+     "nprocs": 12,
+     "maxcore": 2000
+    },
+    "singlepoint": {
+     "grid": "DEFGRID3",
+     "scf_convergence": "Tight",
+     "ri": "RIJCOSX",
+     "aux_basis": "def2/J",
+     "solvation": "CPCM",
+     "solvent": "MeCN",
+     "nprocs": 8,
+     "maxcore": 1500
+    }
+   },
+   "orca_version": "7.0",
+   "inherited": {
+    "headers": [],
+    "advanced": [],
+    "orca_version": false
+   },
+   "warnings": []
+  }
  }
 }
