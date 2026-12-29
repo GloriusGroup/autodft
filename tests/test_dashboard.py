@@ -2672,7 +2672,7 @@ def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
         var tsState = {candidates: {singles: [], pairs: [
             {products: [{state_id: 31}], allowed: [1]},
             {products: [{state_id: 31}, {state_id: 40}], allowed: [1, 3], default: 1}]}};
-        """ + _functions("tsReactantIds", "tsCandidate", "tsBody") + r"""
+        """ + _functions("tsReactantIds", "tsCandidate", "tsCandidateAt", "tsBody") + r"""
         var a = tsBody();
         vals.tsReactant2 = ''; vals.tsMapped = '[CH3:1][CH3:2]>>x';
         var b = tsBody();
@@ -2745,9 +2745,10 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     script = (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
         + "var tsState = {open: {}, viewers: {}};\nvar TS_OPEN_SHELL = 'x';\n"
-        + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsStageCell", "tsRow",
-                     "tsTable", "tsBarrierItems", "tsProfileSvg", "tsNebSvg", "tsConformerRows", "tsSpeciesLine",
-                     "tsOpenShellSinglet", "tsCard")
+        + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml",
+                     "tsStatusCell", "tsRow", "tsPanel", "tsTable", "tsBarrierItems", "tsProfileSvg", "tsNebSvg",
+                     "tsConformerRows", "tsTasksTable", "tsSpeciesLine", "tsOpenShellSinglet", "tsCard")
+        + "\nvar TS_COLS = 6;"
         + f"\nprocess.stdout.write(JSON.stringify([tsTable([{json.dumps(row)}], 'kcal'),"
         + f" tsCard({json.dumps(detail)}, 'kcal')]));")
     table, card = _node(script)
@@ -2755,8 +2756,8 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     assert row["summary"]["dG_fwd_kcal"] == dg
     for html in (table, card):
         assert evil not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
-        assert f"{dg:.2f}" in html and "1117i" in html
-    assert 'data-ts-id="3"' in table and "✓" in table
+        assert f"{dg:.2f}" in html
+    assert 'data-ts-id="3"' in table and "1117i" in card and "✓" in card
     assert 'data-ts-card="3"' in card and 'data-conf="0"' in card and "reported" in card
     assert "ts-profile-svg" in card
 
@@ -2856,6 +2857,7 @@ TS_CANDIDATES = {"singles": [
 def test_the_product_menu_lists_the_candidates_and_greys_out_existing_reactions():
     script = ("var sel = {value: '', disabled: true, innerHTML: ''};\n"
               + "var document = {getElementById: function () { return sel; }};\n"
+              + "function tsComboSyncAll() {}\n"
               + _functions("escHtml", "tsTaken", "tsExists", "tsProductText", "tsRenderProducts")
               + f"\nvar c = {json.dumps(TS_CANDIDATES)};\n"
               + "tsRenderProducts(c); var full = [sel.innerHTML, sel.disabled];\n"
@@ -2896,7 +2898,8 @@ def test_a_taken_multiplicity_is_never_picked_and_the_cards_follow_the_picks(key
         var identityKnown = true, TS_OPEN_SHELL = 'x';
         function tsArchived() { return false; }
         function drawStructureInto(div, smiles) { drawn.push(smiles); }
-        """ + _functions("escHtml", "fmtFixed", "tsFamily", "tsReactantIds", "tsCandidate", "tsTaken",
+        function tsComboSyncAll() {}
+        """ + _functions("escHtml", "fmtFixed", "tsFamily", "tsReactantIds", "tsCandidate", "tsCandidateAt", "tsTaken",
                          "tsStructCard", "tsRenderStructures", "tsSyncForm") + r"""
         tsSyncForm();
         var mult = el('tsMult');
@@ -2913,3 +2916,171 @@ def test_a_taken_multiplicity_is_never_picked_and_the_cards_follow_the_picks(key
     products = {"s1": ["C<b>"], "p0": ["[CH3]", "[H]"], "": []}[key]
     assert drawn == ["C#N"] + [escape(p) for p in products]
     assert ("→" in cards) == bool(key)
+
+
+# A select of the product picker: placeholder, one disabled ("reaction exists") and two free options in groups.
+_COMBO_SELECT = r"""
+function opt(value, text, disabled, group) {
+    return {value: value, textContent: text, disabled: !!disabled,
+            parentNode: group ? {tagName: 'OPTGROUP', label: group} : {tagName: 'SELECT'}};
+}
+var changes = [];
+var sel = {value: '', selectedIndex: 0, disabled: false, options: [
+    opt('', '(pick a product)'), opt('s0', 'CC=O (mol 2 S0, M1) · TS M: 1 — reaction exists (#1)', true, '1 product'),
+    opt('s1', 'C1CO1 (mol 3 S0, M1) · TS M: 1', false, '1 product'),
+    opt('p0', 'C=C (mol 4 S0, M1) + O (mol 5 S0, M1) · TS M: 1', false, '2 products')],
+    dispatchEvent: function (e) { changes.push(this.value); }};
+Object.defineProperty(sel, 'value', {get: function () { return this._v || ''; }, set: function (v) {
+    this._v = v; this.selectedIndex = this.options.map(function (o) { return o.value; }).indexOf(v); }});
+function Event(t) { this.type = t; }
+var focused = [];
+function fakeEl() { return {attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; },
+                            focus: function () { focused.push(this.name); }}; }
+var btn = fakeEl(), pop = fakeEl(), list = fakeEl();
+btn.name = 'btn'; list.name = 'list';
+var painted = [];
+function tsComboPaint(c) { painted.push(c.active); }
+var SPECIES = {s1: [{smiles: 'C1CO1', description: 'S0', multiplicity: 1, molecule_id: 3, e_sp_eh: -153.81, g_eh: null}],
+               p0: [{smiles: 'C=C', description: 'S0', multiplicity: 1, molecule_id: 4},
+                    {smiles: 'O', description: 'S0', multiplicity: 1, molecule_id: 5}]};
+var c = {id: 'tsProduct', sel: sel, btn: btn, pop: pop, list: list, items: [], open: true, active: -1, buf: '', bufAt: 0,
+         preview: function (v) { return SPECIES[v] || []; }};
+"""
+
+
+@needs_node
+def test_the_picker_lists_the_options_with_groups_and_disabled_entries_marked():
+    script = (_COMBO_SELECT + _functions("escHtml", "tsComboItems", "tsComboMove", "tsComboListHtml")
+              + "\nc.items = tsComboItems(sel); sel.value = 's1';\n"
+              + "process.stdout.write(JSON.stringify([c.items, tsComboListHtml('tsProduct', c.items, 's1', 2)]));")
+    items, html = _node(script)
+    assert [(i["value"], i["disabled"], i["group"]) for i in items] == [
+        ("", False, ""), ("s0", True, "1 product"), ("s1", False, "1 product"), ("p0", False, "2 products")]
+    assert re.findall(r'class="ts-combo-group" role="presentation">([^<]*)<', html) == ["1 product", "2 products"]
+    opts = re.findall(r'<div class="ts-combo-opt([^"]*)" role="option" id="tsProductOpt(\d)" data-k="\d" '
+                      r'data-value="\w*" aria-selected="(\w+)"( aria-disabled="true")?>', html)
+    assert opts == [("", "0", "false", ""), (" disabled", "1", "false", ' aria-disabled="true"'),
+                    (" active", "2", "true", ""), ("", "3", "false", "")]
+    assert "reaction exists (#1)" in html
+
+
+@needs_node
+def test_the_picker_keyboard_skips_disabled_entries_picks_on_enter_and_closes_on_escape():
+    script = (_COMBO_SELECT + _functions("escHtml", "tsComboItems", "tsComboMove", "tsComboFind", "tsComboActivate",
+                                         "tsComboClose", "tsComboPick", "tsComboSync", "tsComboKey") + r"""
+        c.items = tsComboItems(sel); c.active = 0;
+        var log = [];
+        tsComboKey(c, 'ArrowDown', 0); log.push(c.active);      // over the disabled s0
+        tsComboKey(c, 'ArrowUp', 0); log.push(c.active);
+        tsComboKey(c, 'End', 0); log.push(c.active);
+        tsComboKey(c, 'ArrowDown', 0); log.push(c.active);      // stays at the end
+        tsComboKey(c, 'Home', 0); log.push(c.active);
+        tsComboKey(c, 'c', 1000); log.push(c.active);            // type-ahead: first enabled "c…" after the placeholder
+        tsComboKey(c, '=', 1100); log.push(c.active);            // "c=": C=C + O
+        tsComboKey(c, 'c', 5000); log.push(c.active);            // a new search after the pause: the next "c…"
+        c.active = 1; tsComboKey(c, 'Enter', 6000);              // a disabled entry is never picked
+        log.push([c.open, sel.value, changes.length]);
+        c.active = 3; tsComboKey(c, 'Enter', 6000);
+        log.push([c.open, sel.value, changes.slice(), btn.textContent, btn.attrs['aria-expanded'], focused.slice()]);
+        c.open = true; c.active = 2; var handled = tsComboKey(c, 'Escape', 7000);
+        log.push([handled, c.open, sel.value, pop.hidden, tsComboKey(c, 'F5', 7000)]);
+        process.stdout.write(JSON.stringify(log));
+    """)
+    log = _node(script)
+    assert log[:8] == [2, 0, 3, 3, 0, 2, 3, 2]
+    assert log[8] == [True, "", 0]
+    assert log[9] == [False, "p0", ["p0"], "C=C (mol 4 S0, M1) + O (mol 5 S0, M1) · TS M: 1", "false", ["btn"]]
+    assert log[10] == [True, False, "p0", True, False]
+
+
+@needs_node
+def test_the_hovered_option_shows_its_species_in_2d():
+    script = (_COMBO_SELECT + _functions("escHtml", "fmtFixed", "tsComboItems", "tsComboActivate", "tsStructCard",
+                                         "tsComboPreviewHtml") + r"""
+        c.items = tsComboItems(sel);
+        var out = [];
+        [0, 2, 3, 2].forEach(function (k) { tsComboActivate(c, k); out.push(tsComboPreviewHtml(c)); });
+        process.stdout.write(JSON.stringify([out, painted]));
+    """)
+    (placeholder, one, two, again), painted = _node(script)
+    assert placeholder == ""
+    assert re.findall(r'data-smiles="([^"]*)"', one) == ["C1CO1"] and "E(SP) -153.810000 Eh" in one
+    assert re.findall(r'data-smiles="([^"]*)"', two) == ["C=C", "O"] and two.count("ts-struct-sign") == 1
+    assert "no energy" in two
+    # Hovering repaints only when the active option changes.
+    assert painted == [0, 2, 3, 2] and again == one
+
+
+_TS_ROWS = [
+    {"id": 4, "reaction": "C=C.[CH2]C>>[CH2]CCC", "status": "successful", "stage": "done",
+     "tasks": {"total": 9, "successful": 9}, "error": None, "flag": None,
+     "summary": {"dG_r_kcal": -21.234, "dG_fwd_kcal": 7.5, "dG_rev_kcal": 28.734, "no_barrier": None,
+                 "imaginary_cm": -512.0, "irc": "ok", "neb_barrier_kcal": 3.0}},
+    {"id": 5, "reaction": "C=CO>>CC=O", "status": "running", "stage": "neb", "tasks": {"total": 1, "successful": 0},
+     "error": None, "flag": None,
+     "summary": {"dG_r_kcal": None, "dG_fwd_kcal": None, "dG_rev_kcal": None, "no_barrier": "IRC pending",
+                 "imaginary_cm": None, "irc": None, "neb_barrier_kcal": None}},
+]
+
+
+def _ts_table_script(open_state: str, body: str) -> str:
+    return (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+        r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
+        + f"var tsState = {{open: {open_state}, viewers: {{}}}};\nvar TS_COLS = 6;\n"
+        + _functions("tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml", "tsStatusCell", "tsRow",
+                     "tsPanel", "tsTable")
+        + f"\nvar rows = {json.dumps(_TS_ROWS)};\n" + body)
+
+
+def _cells(tr: str) -> list[str]:
+    return re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+
+
+@needs_node
+def test_the_overview_shows_only_the_scheme_status_and_the_three_free_energies():
+    table = _node(_ts_table_script("{}", "process.stdout.write(JSON.stringify(tsTable(rows, 'kcal')));"))
+    head = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", table)
+    assert head == ["", "Reaction", "Status", "ΔG<sub>r</sub> (kcal/mol)", "ΔG‡ fwd (kcal/mol)", "ΔG‡ rev (kcal/mol)"]
+    assert table.count("<col ") == 6 and "ts-table" in table
+    rows = re.findall(r'<tr class="ts-row[^"]*" data-ts-id="(\d+)">(.*?)</tr>', table, re.S)
+    assert [r[0] for r in rows] == ["4", "5"]
+    done, running = (_cells(r[1]) for r in rows)
+    assert len(done) == len(running) == 6
+    assert re.findall(r'data-smiles="([^"]*)"', done[1]) == ["C=C", "[CH2]C", "[CH2]CCC"]
+    assert done[1].count('ts-scheme-sign">+<') == 1 and done[1].count("→") == 1
+    assert "badge-successful" in done[2] and "done · 9/9 tasks" in done[2]
+    assert done[3:] == ["-21.23", "7.50", "28.73"]
+    assert "badge-running" in running[2] and running[3:] == ["—", "—", "—"]
+    # ν‡, IRC and NEB are in the details only.
+    assert "512i" not in table and "✓" not in table and "NEB" not in table
+    assert 'aria-expanded="false"' in done[0] and "ts-detail-row" not in table
+
+
+@needs_node
+def test_the_chevron_opens_the_details_in_a_full_width_row_under_its_reaction():
+    open_state = '{5: {html: "<div class=\\"pp-waiting\\">Reading reaction #5…</div>"}}'
+    table = _node(_ts_table_script(open_state, "process.stdout.write(JSON.stringify(tsTable(rows, 'kcal')));"))
+    trs = re.findall(r"<tr[^>]*>", table.split("<tbody")[1])
+    assert trs == ['<tr class="ts-row" data-ts-id="4">', '<tr class="ts-row open" data-ts-id="5">',
+                   '<tr class="ts-detail-row" id="tsDetail5">']
+    assert 'aria-expanded="true" aria-controls="tsDetail5"' in table
+    detail = table[table.index('id="tsDetail5"'):]
+    assert detail.startswith('id="tsDetail5"><td colspan="6"><div class="ts-panel" data-ts-card="5">')
+    assert "Reading reaction #5…" in detail
+    # The columns are fixed, so an open panel cannot move them.
+    assert table.count("<col ") == 6
+
+    script = r"""
+        var tsState = {open: {}, viewers: {}}, log = [];
+        function tsRender() { log.push(['render', Object.keys(tsState.open)]); }
+        function tsLoadDetail(id) { log.push(['load', id]); }
+        function tsDropViewer(vid) { log.push(['drop', vid]); }
+        function escHtml(s) { return String(s); }
+        """ + _functions("tsToggle") + r"""
+        tsToggle('5'); var opened = tsState.open['5'].html;
+        tsToggle('5');
+        process.stdout.write(JSON.stringify([log, opened]));
+    """
+    log, opened = _node(script)
+    assert log == [["render", ["5"]], ["load", "5"], ["drop", "tsModeViewer5"], ["render", []]]
+    assert "Reading reaction #5" in opened

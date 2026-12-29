@@ -37,9 +37,16 @@ on every atom, H included) overrides the automatic mapping.
 The product menu lists the finished species whose atoms, charge and spin match
 the reactants. A product whose reaction (same direction, no mapping) already
 exists at every allowed multiplicity is greyed out as *reaction exists*; a
-multiplicity already taken is greyed out in the multiplicity menu. Under the
-menus, 2D structures of the picked reactants and products show each species'
-SMILES, state, multiplicity and its E(SP) and G in Eh.
+multiplicity already taken is greyed out in the multiplicity menu. Hovering or
+arrowing through a reactant or product menu shows that species in 2D beside the
+list (Enter picks, Esc closes, typing jumps to a match). Under the menus, 2D
+structures of the picked reactants and products show each species' SMILES,
+state, multiplicity and its E(SP) and G in Eh.
+
+The reactions list shows per reaction its scheme in 2D, status, ΔG_r and the
+forward and reverse ΔG‡ (— until known). The chevron opens the details under
+the row: barriers and profile, NEB, TS conformers (ν‡, IRC, active bonds), the
+tasks, the imaginary-mode viewer, downloads, and Retry/Delete.
 
 **CLI:** reactants and products are state IDs; list them with
 `GET /api/projects/{name}/ts/species` or the dashboard picker.

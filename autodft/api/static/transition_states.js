@@ -94,7 +94,11 @@ function tsReactantIds() {
 
 // The picked candidate {products, allowed, default, open_shell_singlet, existing}, or null.
 function tsCandidate() {
-    var key = document.getElementById('tsProduct').value;
+    return tsCandidateAt(document.getElementById('tsProduct').value);
+}
+
+// The candidate of a product option value ('s0', 'p1'), or null.
+function tsCandidateAt(key) {
     var c = tsState.candidates;
     if (!key || !c) return null;
     var list = key[0] === 's' ? c.singles : c.pairs;
@@ -159,6 +163,7 @@ function tsSyncForm(want) {
     var start = document.getElementById('tsStartBtn');
     start.disabled = !free.length || !identityKnown || tsArchived();
     start.title = tsArchived() ? 'Project is archived — new reactions cannot start.' : '';
+    tsComboSyncAll();
 }
 
 function tsClearPreview() {
@@ -179,7 +184,11 @@ function tsProductText(c) {
 function tsRenderProducts(c, text) {
     var sel = document.getElementById('tsProduct');
     sel.disabled = !c;
-    if (!c) { sel.innerHTML = '<option value="">' + escHtml(text || '(pick a reactant first)') + '</option>'; return; }
+    if (!c) {
+        sel.innerHTML = '<option value="">' + escHtml(text || '(pick a reactant first)') + '</option>';
+        tsComboSyncAll();
+        return;
+    }
     function group(title, list, prefix) {
         return list.length ? '<optgroup label="' + title + '">' + list.map(function (x, i) {
             return '<option value="' + prefix + i + '"' + (tsExists(x) ? ' disabled' : '') + '>' +
@@ -189,6 +198,186 @@ function tsRenderProducts(c, text) {
     var n = c.singles.length + c.pairs.length;
     sel.innerHTML = '<option value="">' + (n ? '(pick a product)' : '(no matching product)') + '</option>' +
                     group('1 product', c.singles, 's') + group('2 products', c.pairs, 'p');
+    tsComboSyncAll();
+}
+
+// ── Pickers with a 2D preview: a listbox over each native select, which keeps the value ──
+
+// {select id: combo state}; preview(value) gives the species to draw for an option.
+var tsCombos = {};
+
+// [{value, text, disabled, group}] of the select's options.
+function tsComboItems(sel) {
+    return Array.prototype.map.call(sel.options, function (o) {
+        var g = o.parentNode && o.parentNode.tagName === 'OPTGROUP' ? o.parentNode.label : '';
+        return { value: o.value, text: o.textContent, disabled: !!o.disabled, group: g };
+    });
+}
+
+// The next enabled item from i in direction step, or i when there is none.
+function tsComboMove(items, i, step) {
+    for (var j = i + step; j >= 0 && j < items.length; j += step) if (!items[j].disabled) return j;
+    return i;
+}
+
+// Type-ahead: the first enabled item after *from* starting with buf (else containing it), or -1.
+function tsComboFind(items, buf, from) {
+    var b = buf.toLowerCase(), n = items.length;
+    function hit(test) {
+        for (var k = 1; k <= n; k++) {
+            var i = (from + k + n) % n;
+            if (!items[i].disabled && test(items[i].text.toLowerCase())) return i;
+        }
+        return -1;
+    }
+    var i = hit(function (t) { return t.indexOf(b) === 0; });
+    return i !== -1 ? i : hit(function (t) { return t.indexOf(b) !== -1; });
+}
+
+function tsComboListHtml(id, items, value, active) {
+    var group = '', html = '';
+    items.forEach(function (it, k) {
+        if (it.group !== group) {
+            group = it.group;
+            if (group) html += '<div class="ts-combo-group" role="presentation">' + escHtml(group) + '</div>';
+        }
+        html += '<div class="ts-combo-opt' + (k === active ? ' active' : '') + (it.disabled ? ' disabled' : '') +
+                '" role="option" id="' + id + 'Opt' + k + '" data-k="' + k + '" data-value="' + escHtml(it.value) + '" aria-selected="' +
+                (it.value === value) + '"' + (it.disabled ? ' aria-disabled="true"' : '') + '>' +
+                escHtml(it.text) + '</div>';
+    });
+    return html;
+}
+
+// The hover/focus card: the active option's species in 2D.
+function tsComboPreviewHtml(c) {
+    var it = c.items[c.active];
+    var list = it && it.value ? c.preview(it.value) : [];
+    return list.length ? list.map(tsStructCard).join('<div class="ts-struct-sign">+</div>') : '';
+}
+
+function tsComboPaint(c) {
+    Array.prototype.forEach.call(c.list.querySelectorAll('.ts-combo-opt'), function (el) {
+        el.classList.toggle('active', Number(el.dataset.k) === c.active);
+    });
+    var el = document.getElementById(c.id + 'Opt' + c.active);
+    if (el) {
+        c.list.setAttribute('aria-activedescendant', el.id);
+        el.scrollIntoView({ block: 'nearest' });
+    }
+    c.card.innerHTML = tsComboPreviewHtml(c);
+    c.card.querySelectorAll('div.struct').forEach(function (d) { drawStructureInto(d, d.dataset.smiles); });
+}
+
+function tsComboActivate(c, k) {
+    if (k === c.active) return;
+    c.active = k;
+    tsComboPaint(c);
+}
+
+function tsComboOpen(c) {
+    if (c.sel.disabled) return;
+    c.items = tsComboItems(c.sel);
+    var k = c.items.map(function (it) { return it.value; }).indexOf(c.sel.value);
+    c.active = k !== -1 && !c.items[k].disabled ? k : tsComboMove(c.items, -1, 1);
+    c.list.innerHTML = tsComboListHtml(c.id, c.items, c.sel.value, c.active);
+    c.pop.hidden = false;
+    c.open = true;
+    c.btn.setAttribute('aria-expanded', 'true');
+    c.list.focus();
+    tsComboPaint(c);
+}
+
+function tsComboClose(c, focus) {
+    c.pop.hidden = true;
+    c.open = false;
+    c.buf = '';
+    c.btn.setAttribute('aria-expanded', 'false');
+    if (focus) c.btn.focus();
+}
+
+function tsComboPick(c, k) {
+    var v = c.items[k].value;
+    tsComboClose(c, true);
+    if (c.sel.value !== v) {
+        c.sel.value = v;
+        c.sel.dispatchEvent(new Event('change'));
+    }
+    tsComboSync(c);
+}
+
+// Keys on the open list; true when handled. now: the time in ms (type-ahead resets after 700 ms).
+function tsComboKey(c, key, now) {
+    var items = c.items;
+    if (key === 'ArrowDown' || key === 'ArrowUp') tsComboActivate(c, tsComboMove(items, c.active, key === 'ArrowDown' ? 1 : -1));
+    else if (key === 'Home') tsComboActivate(c, tsComboMove(items, -1, 1));
+    else if (key === 'End') tsComboActivate(c, tsComboMove(items, items.length, -1));
+    else if (key === 'Enter' || (key === ' ' && !c.buf)) {
+        if (c.active !== -1 && !items[c.active].disabled) tsComboPick(c, c.active);
+    } else if (key === 'Escape') tsComboClose(c, true);
+    else if (key === 'Tab') { tsComboClose(c); return false; }
+    else if (key.length === 1) {
+        c.buf = (now - c.bufAt > 700 ? '' : c.buf) + key;
+        c.bufAt = now;
+        var k = tsComboFind(items, c.buf, c.buf.length > 1 ? c.active - 1 : c.active);
+        if (k !== -1) tsComboActivate(c, k);
+    } else return false;
+    return true;
+}
+
+// The button follows the select: its option text and disabled state.
+function tsComboSync(c) {
+    var opts = c.sel.options || [];
+    var o = opts[c.sel.selectedIndex];
+    c.btn.textContent = o ? o.textContent : '';
+    c.btn.disabled = c.sel.disabled || !opts.length;
+    if (c.open && c.btn.disabled) tsComboClose(c);
+}
+
+function tsComboSyncAll() {
+    Object.keys(tsCombos).forEach(function (id) { tsComboSync(tsCombos[id]); });
+}
+
+function tsComboInit(id, preview) {
+    var sel = document.getElementById(id);
+    sel.insertAdjacentHTML('afterend', '<div class="ts-combo" id="' + id + 'Combo"><button type="button" ' +
+        'class="ts-combo-btn" id="' + id + 'Btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="' + id +
+        'List"></button><div class="ts-combo-pop" id="' + id + 'Pop" hidden><div class="ts-combo-list" role="listbox" ' +
+        'tabindex="-1" id="' + id + 'List"></div><div class="ts-combo-card ts-structs" id="' + id + 'Card"></div></div></div>');
+    sel.classList.add('ts-native');
+    var label = document.querySelector('label[for="' + id + '"]');
+    if (label) label.htmlFor = id + 'Btn';
+    var wrap = document.getElementById(id + 'Combo');
+    var c = tsCombos[id] = { id: id, sel: sel, btn: document.getElementById(id + 'Btn'),
+                             pop: document.getElementById(id + 'Pop'), list: document.getElementById(id + 'List'),
+                             card: document.getElementById(id + 'Card'), items: [], open: false, active: -1,
+                             buf: '', bufAt: 0, preview: preview };
+    c.btn.addEventListener('click', function () { if (c.open) tsComboClose(c, true); else tsComboOpen(c); });
+    c.btn.addEventListener('keydown', function (e) {
+        if (['ArrowDown', 'ArrowUp', 'Enter', ' '].indexOf(e.key) === -1) return;
+        e.preventDefault();
+        tsComboOpen(c);
+    });
+    c.list.addEventListener('keydown', function (e) { if (tsComboKey(c, e.key, Date.now())) e.preventDefault(); });
+    c.list.addEventListener('mousemove', function (e) {
+        var o = e.target.closest('.ts-combo-opt');
+        if (o) tsComboActivate(c, Number(o.dataset.k));
+    });
+    // The list keeps focus while clicked.
+    c.list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    c.list.addEventListener('click', function (e) {
+        var o = e.target.closest('.ts-combo-opt');
+        if (o && !c.items[Number(o.dataset.k)].disabled) tsComboPick(c, Number(o.dataset.k));
+    });
+    wrap.addEventListener('focusout', function (e) { if (c.open && !wrap.contains(e.relatedTarget)) tsComboClose(c); });
+    document.addEventListener('mousedown', function (e) { if (c.open && !wrap.contains(e.target)) tsComboClose(c); });
+    tsComboSync(c);
+}
+
+// The species of a reactant option (a state id of the family).
+function tsSpeciesAt(value) {
+    var f = tsFamily();
+    return (f ? f.species : []).filter(function (s) { return String(s.state_id) === String(value); });
 }
 
 function tsStructCard(s) {
@@ -420,7 +609,7 @@ async function tsStart() {
     await tsLoadReactions().catch(ignoreAbort);
 }
 
-// ── Reactions table ──
+// ── Reactions table: scheme, status, ΔG_r, ΔG‡ fwd/rev; a chevron opens the details under the row ──
 
 function tsIrcCell(r) {
     var v = r.summary.irc;
@@ -429,40 +618,48 @@ function tsIrcCell(r) {
     return r.status === 'running' || r.status === 'created' ? '…' : '—';
 }
 
-function tsStageCell(r) {
-    var t = r.tasks || {};
-    var html = badge(r.status) + ' ' + escHtml(r.stage) +
-               (t.total ? ' <span class="sa-metric-sub">(' + t.successful + '/' + t.total + ' tasks)</span>' : '');
-    if (r.stage === 'done' && r.summary.conformers) html += ' <span class="sa-metric-sub">' + r.summary.conformers + ' conf</span>';
-    if (r.error) html += '<div class="pp-warn" style="font-size: 0.78rem;">' + escHtml(r.error) + '</div>';
-    if (r.flag) html += '<div class="pp-warn" style="font-size: 0.78rem;">flag: ' + escHtml(r.flag) + '</div>';
-    return html;
+// Reactants → products in 2D, drawn after the table is in the page.
+function tsSchemeHtml(reaction) {
+    var sides = String(reaction).split('>>').map(function (x) { return x ? x.split('.') : []; });
+    function side(list) {
+        return list.map(function (smi) {
+            return '<div class="struct" data-smiles="' + escHtml(smi) + '" title="' + escHtml(smi) + '"></div>';
+        }).join('<span class="ts-scheme-sign">+</span>');
+    }
+    return '<div class="ts-scheme" title="' + escHtml(reaction) + '">' + side(sides[0]) +
+           '<span class="ts-scheme-sign">→</span>' + side(sides[1] || []) + '</div>';
 }
+
+function tsStatusCell(r) {
+    var t = r.tasks || {};
+    return badge(r.status) + '<div class="sa-metric-sub">' + escHtml(r.stage) +
+           (t.total ? ' · ' + t.successful + '/' + t.total + ' tasks' : '') + '</div>' +
+           (r.error || r.flag ? '<div class="pp-warn ts-row-note">' + escHtml(r.error ? 'error' : 'flag: ' + r.flag) + '</div>' : '');
+}
+
+var TS_COLS = 6;
 
 function tsRow(r, unitKey) {
     var s = r.summary;
     var open = !!tsState.open[r.id];
     var title = s.no_barrier ? ' title="' + escHtml('No barrier: ' + s.no_barrier) + '"' : '';
-    return '<tr data-ts-id="' + escHtml(r.id) + '">' +
-           '<td class="mono">' + escHtml(r.id) + '</td>' +
-           '<td class="mono" style="word-break: break-all; max-width: 280px;">' + escHtml(r.reaction) + '</td>' +
-           '<td>' + escHtml(r.multiplicity) + '</td>' +
-           '<td>' + tsStageCell(r) + '</td>' +
-           '<td class="mono"' + title + '>' + tsEnergy(s.dG_fwd_kcal, unitKey) + '</td>' +
-           '<td class="mono">' + tsEnergy(s.dE_fwd_kcal, unitKey) + '</td>' +
-           '<td class="mono">' + tsEnergy(s.dG_rev_kcal, unitKey) + '</td>' +
-           '<td class="mono">' + tsEnergy(s.dG_r_kcal, unitKey) + '</td>' +
-           '<td class="mono">' + tsImag(s.imaginary_cm) + '</td>' +
-           '<td>' + tsIrcCell(r) + '</td>' +
-           '<td>' + escHtml(r.neb_level) + (s.neb_barrier_kcal != null
-               ? ' <span class="sa-metric-sub">' + tsEnergy(s.neb_barrier_kcal, unitKey) + '</span>' : '') + '</td>' +
-           '<td style="white-space: nowrap;">' +
-           '<button type="button" class="btn-mini ts-open" data-ts-id="' + escHtml(r.id) + '">' +
-           (open ? 'Hide' : 'Details') + '</button> ' +
-           (r.status === 'failed' ? '<button type="button" class="btn-mini ts-retry" data-ts-id="' + escHtml(r.id) +
-                                    '">Retry</button> ' : '') +
-           '<button type="button" class="btn-mini danger ts-delete" data-ts-id="' + escHtml(r.id) + '">Delete</button>' +
-           '</td></tr>';
+    return '<tr class="ts-row' + (open ? ' open' : '') + '" data-ts-id="' + escHtml(r.id) + '">' +
+           '<td><button type="button" class="ts-chevron ts-open" data-ts-id="' + escHtml(r.id) + '" aria-expanded="' +
+           open + '" aria-controls="tsDetail' + escHtml(r.id) + '" aria-label="Details of reaction #' + escHtml(r.id) +
+           '"></button></td>' +
+           '<td>' + tsSchemeHtml(r.reaction) + '</td>' +
+           '<td>' + tsStatusCell(r) + '</td>' +
+           '<td class="mono num">' + tsEnergy(s.dG_r_kcal, unitKey) + '</td>' +
+           '<td class="mono num"' + title + '>' + tsEnergy(s.dG_fwd_kcal, unitKey) + '</td>' +
+           '<td class="mono num">' + tsEnergy(s.dG_rev_kcal, unitKey) + '</td></tr>' +
+           (open ? '<tr class="ts-detail-row" id="tsDetail' + escHtml(r.id) + '"><td colspan="' + TS_COLS + '">' +
+                   tsPanel(r.id, unitKey) + '</td></tr>' : '');
+}
+
+// The open row's panel: the details once read, else the loading or error note.
+function tsPanel(id, unitKey) {
+    var d = tsState.open[id];
+    return d.id ? tsCard(d, unitKey) : '<div class="ts-panel" data-ts-card="' + escHtml(id) + '">' + d.html + '</div>';
 }
 
 function tsTable(rows, unitKey) {
@@ -472,11 +669,12 @@ function tsTable(rows, unitKey) {
     }
     var u = escHtml(tsUnitLabel(unitKey));
     return '<div class="sa-card" id="tsReactions"><div class="sa-col-title">Reactions</div>' +
-           '<div class="table-scroll" style="max-height: none;"><table><thead><tr><th>#</th><th>Reaction</th><th>M</th>' +
-           '<th>Stage</th><th>ΔG‡ fwd (' + u + ')</th><th>ΔE‡ fwd</th><th>ΔG‡ rev</th><th>ΔG<sub>r</sub></th>' +
-           '<th>ν‡ (cm⁻¹)</th><th>IRC</th><th>NEB</th><th></th></tr></thead>' +
+           '<table class="ts-table"><colgroup><col class="ts-c-toggle"><col class="ts-c-scheme"><col class="ts-c-status">' +
+           '<col class="ts-c-num"><col class="ts-c-num"><col class="ts-c-num"></colgroup><thead><tr><th></th>' +
+           '<th>Reaction</th><th>Status</th><th class="num">ΔG<sub>r</sub> (' + u + ')</th><th class="num">ΔG‡ fwd (' + u +
+           ')</th><th class="num">ΔG‡ rev (' + u + ')</th></tr></thead>' +
            '<tbody id="tsReactionsBody">' + rows.map(function (r) { return tsRow(r, unitKey); }).join('') +
-           '</tbody></table></div></div>';
+           '</tbody></table></div>';
 }
 
 // ── Reaction card ──
@@ -571,6 +769,18 @@ function tsConformerRows(conformers, id, unitKey) {
     }).join('');
 }
 
+// Every task of the reaction: stage, role, conformer, status.
+function tsTasksTable(tasks) {
+    if (!tasks.length) return '';
+    return '<div class="sa-col-title" style="margin-top: 14px;">Tasks</div><div class="table-scroll" style="max-height: none;">' +
+           '<table><thead><tr><th>Task</th><th>Stage</th><th>Type</th><th>Role</th><th>Conformer</th><th>Status</th></tr></thead>' +
+           '<tbody>' + tasks.map(function (t) {
+               return '<tr><td class="mono">' + escHtml(t.task_id) + '</td><td>' + escHtml(t.stage) + '</td><td>' +
+                      escHtml(t.type) + '</td><td>' + escHtml(t.role || '—') + '</td><td class="mono">' +
+                      (t.conformer == null ? '—' : escHtml(t.conformer)) + '</td><td>' + badge(t.status) + '</td></tr>';
+           }).join('') + '</tbody></table></div>';
+}
+
 function tsSpeciesLine(list) {
     return list.map(function (s) {
         return '<span class="mono">' + escHtml(s.smiles) + '</span> (mol ' + escHtml(s.molecule_id) + ' ' +
@@ -620,13 +830,17 @@ function tsCard(d, unitKey) {
                '">' + label + '</button>';
     }).join(' ');
     var vid = 'tsModeViewer' + d.id;
-    return '<div class="sa-card" data-ts-card="' + escHtml(d.id) + '"><div class="sa-card-head">' +
+    return '<div class="ts-panel" data-ts-card="' + escHtml(d.id) + '"><div class="sa-card-head">' +
            '<span class="sa-mol-id">#' + escHtml(d.id) + '</span><span class="sa-smiles">' + escHtml(d.reaction) + '</span>' +
            '<span class="sa-metric-sub">' + escHtml(d.kind.replace('to', ' → ')) + ' · charge ' + escHtml(d.charge) +
            ' · M ' + escHtml(d.multiplicity) + ' · ORCA ' + escHtml(d.orca_version) + ' · NEB ' + escHtml(d.neb_level) +
-           '</span><button type="button" class="btn-mini ts-open" data-ts-id="' + escHtml(d.id) + '">Hide</button></div>' +
-           species + (d.mapped_smiles ? '<div class="pp-summary">Mapped SMILES <span class="mono">' +
-           escHtml(d.mapped_smiles) + '</span></div>' : '') + notes.join('') + energies + neb + conformers +
+           (d.summary.neb_barrier_kcal != null ? ' ' + tsEnergy(d.summary.neb_barrier_kcal, unitKey) : '') +
+           ' · ν‡ ' + tsImag(d.summary.imaginary_cm) + ' cm⁻¹ · IRC ' + tsIrcCell(d) + '</span><span class="ts-panel-actions">' +
+           (d.status === 'failed' ? '<button type="button" class="btn-mini ts-retry" data-ts-id="' + escHtml(d.id) +
+                                    '">Retry</button> ' : '') +
+           '<button type="button" class="btn-mini danger ts-delete" data-ts-id="' + escHtml(d.id) + '">Delete</button>' +
+           '</span></div>' + species + (d.mapped_smiles ? '<div class="pp-summary">Mapped SMILES <span class="mono">' +
+           escHtml(d.mapped_smiles) + '</span></div>' : '') + notes.join('') + energies + neb + conformers + tsTasksTable(res.tasks || []) +
            '<div class="sa-col-title" style="margin-top: 14px;">Imaginary mode</div>' +
            '<div class="sa-card-note" id="tsModeStatus' + escHtml(d.id) + '">' +
            (tsState.viewers[vid] ? escHtml(tsState.viewers[vid].label) : 'Mode on a conformer row animates its imaginary mode (read from its .out).') +
@@ -645,11 +859,8 @@ function tsRender() {
         var el = document.getElementById(k);
         if (el) keep[k] = el;
     });
-    var open = (tsState.reactions || []).filter(function (r) { return tsState.open[r.id]; });
-    host.innerHTML = tsTable(tsState.reactions || [], unitKey) + open.map(function (r) {
-        var d = tsState.open[r.id];
-        return d.id ? tsCard(d, unitKey) : '<div class="sa-card" data-ts-card="' + escHtml(r.id) + '">' + d.html + '</div>';
-    }).join('');
+    host.innerHTML = tsTable(tsState.reactions || [], unitKey);
+    host.querySelectorAll('.ts-scheme div.struct').forEach(function (d) { drawStructureInto(d, d.dataset.smiles); });
     Object.keys(tsState.viewers).forEach(function (k) {
         var slot = document.getElementById(k);
         if (slot && keep[k]) slot.replaceWith(keep[k]);
@@ -939,6 +1150,9 @@ async function loadTransitionStatesPage() {
 }
 
 (function () {
+    tsComboInit('tsReactant1', tsSpeciesAt);
+    tsComboInit('tsReactant2', tsSpeciesAt);
+    tsComboInit('tsProduct', function (key) { var c = tsCandidateAt(key); return c ? c.products : []; });
     document.getElementById('tsFamily').addEventListener('change', function () {
         tsFillReactants();
         tsLoadCandidates();
