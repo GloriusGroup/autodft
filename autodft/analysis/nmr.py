@@ -23,6 +23,7 @@ from autodft.analysis.state_analysis import parse_xyz
 from autodft.engine import nmr_references
 from autodft.extraction import results as stored
 from autodft.models import ComputationHeader, ComputationTask, Molecule, MoleculeGeometry, MoleculeState, TaskStatus, TaskType
+from autodft.models.header import has_text, header_texts
 from autodft.models.state import state_metadata
 from autodft.qm.orca.advanced import effective_header, stored_method_settings
 from autodft.qm.orca.spectra_parser import Efg, Shielding
@@ -247,12 +248,14 @@ def _reference(session: Session, canonical: str, method: NmrMethod) -> dict:
     ).first()
     if molecule is None:
         return {"status": "missing"}
+    # By text: a reference may hold a same-text header row of another kind.
+    opt_text, sp_text = header_texts(session, (method.opt_header_id, method.sp_header_id))
     states = session.exec(
         select(MoleculeState).where(
             MoleculeState.molecule_id == molecule.id,
             MoleculeState.description == "S0",
-            MoleculeState.optimization_header_id == method.opt_header_id,
-            MoleculeState.singlepoint_header_id == method.sp_header_id,
+            has_text(MoleculeState.optimization_header_id, opt_text),
+            has_text(MoleculeState.singlepoint_header_id, sp_text),
         ).order_by(col(MoleculeState.id))
     ).all()
     found = [(state, _reference_state(session, molecule, state)) for state in states]

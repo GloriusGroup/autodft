@@ -944,7 +944,7 @@ def _goat_header_id(session: Session, state: MoleculeState) -> int:
     from autodft.engine.entrypoint_processor import get_or_create_header
     from autodft.qm.orca.defaults import DEFAULT_HEADER_CONFSEARCH
 
-    return get_or_create_header(session, DEFAULT_HEADER_CONFSEARCH, live_first=True).id
+    return get_or_create_header(session, DEFAULT_HEADER_CONFSEARCH, kind="confsearch", live_first=True).id
 
 
 def _stage_confsearch(ctx: _Ctx) -> None:

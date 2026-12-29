@@ -23,7 +23,7 @@ from autodft.engine import circuit_breaker, conformer_selection, nmr_references,
 from autodft.engine.state_machine import SINGLE_ATOM
 from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.geometry import MoleculeGeometry
-from autodft.models.header import ComputationHeader, header_ids_for
+from autodft.models.header import ComputationHeader, has_text
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
@@ -130,10 +130,11 @@ def _process_entrypoint_body(
     )
 
     for_user = by_user and not metadata.get("extend")
-    cs_header = get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
-    opt_header = get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
-    sp_header = get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
-    header_ids = {
+    cs_header = get_or_create_header(session, entrypoint.header_confsearch, kind="confsearch", live_first=for_user)
+    opt_header = get_or_create_header(session, entrypoint.header_optimization, kind="optimization",
+                                      live_first=for_user)
+    sp_header = get_or_create_header(session, entrypoint.header_singlepoint, kind="singlepoint", live_first=for_user)
+    header_ids = _project_header_ids(session, molecule.project_name, headers, for_user) or {
         "confsearch": cs_header.id if cs_header else None,
         "optimization": opt_header.id if opt_header else None,
         "singlepoint": sp_header.id if sp_header else None,
@@ -805,17 +806,14 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     the optimisation one setting what Advanced owns."""
     if not (headers[1] and advanced.is_legacy_header(headers[1])):
         return False
-    ids = header_ids_for(session, headers)
-    if ids is None:
-        return False
     rows = session.exec(
         select(MoleculeState.metadata_json).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
             Molecule.project_name == project,
             species(),
             MoleculeState.description == "S0",
-            MoleculeState.confsearch_header_id == ids[0],
-            MoleculeState.optimization_header_id == ids[1],
-            MoleculeState.singlepoint_header_id == ids[2],
+            has_text(MoleculeState.confsearch_header_id, headers[0]),
+            has_text(MoleculeState.optimization_header_id, headers[1]),
+            has_text(MoleculeState.singlepoint_header_id, headers[2]),
         )
     ).all()
     return any("advanced" not in json.loads(m or "{}") for m in rows)
@@ -845,17 +843,18 @@ def _deleted_header_error(session: Session, headers) -> Optional[str]:
 
 
 def get_or_create_header(
-    session: Session, header_text: Optional[str], *, live_first: bool = False,
+    session: Session, header_text: Optional[str], *, kind: Optional[str] = None, live_first: bool = False,
 ) -> Optional[ComputationHeader]:
     """Find or create a ``ComputationHeader``.  Returns ``None`` if
-    *header_text* is ``None`` or empty. *live_first* prefers a row not deleted."""
+    *header_text* is ``None`` or empty. *live_first* prefers a row not deleted, then one of *kind*."""
     if not header_text:
         return None
 
     stmt = select(ComputationHeader).where(ComputationHeader.header_text == header_text)
+    order = [col(ComputationHeader.kind).is_not(kind)] if kind else []
     if live_first:
-        stmt = stmt.order_by(ComputationHeader.deleted, ComputationHeader.id)
-    existing = session.exec(stmt).first()
+        order.insert(0, col(ComputationHeader.deleted))
+    existing = session.exec(stmt.order_by(*order, col(ComputationHeader.id))).first()
     if existing is not None:
         return existing
 
@@ -864,6 +863,29 @@ def get_or_create_header(
     session.flush()
     logger.info("Created header id=%d", header.id)
     return header
+
+
+def _project_header_ids(session: Session, project: str, headers: tuple, for_user: bool) -> Optional[dict]:
+    """The header ids *project*'s S0 states already run *headers* (texts) under, so its molecules share them.
+
+    Rows from before kinds were matched may hold a same-text row of another kind; *for_user* skips deleted ones.
+    """
+    state = session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
+            Molecule.project_name == project,
+            species(),
+            MoleculeState.description == "S0",
+            has_text(MoleculeState.confsearch_header_id, headers[0]),
+            has_text(MoleculeState.optimization_header_id, headers[1]),
+            has_text(MoleculeState.singlepoint_header_id, headers[2]),
+        ).order_by(col(MoleculeState.id))
+    ).first()
+    if state is None:
+        return None
+    ids = (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
+    if for_user and any(hid is not None and session.get(ComputationHeader, hid).deleted for hid in ids):
+        return None
+    return dict(zip(("confsearch", "optimization", "singlepoint"), ids))
 
 
 def _create_state(

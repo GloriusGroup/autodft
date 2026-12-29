@@ -543,10 +543,11 @@ def existing_conflict(
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
     """
-    from autodft.models.header import header_ids_for
+    from autodft.models.header import header_texts
     from autodft.models.molecule import Molecule, species
     from autodft.models.state import MoleculeState, state_metadata
 
+    texts = tuple(text or None for text in headers)
     molecule = session.exec(
         select(Molecule).where(
             Molecule.smiles == canonical_smiles,
@@ -556,9 +557,8 @@ def existing_conflict(
     ).first()
     if molecule is not None:
         # Only states at these headers would be reused (and the new settings dropped).
-        header_ids = header_ids_for(session, headers)
-        rows = [(state_metadata(state), header_ids == (
-            state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id))
+        rows = [(state_metadata(state), texts == header_texts(session, (
+            state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)))
             for state in session.exec(
                 select(MoleculeState).where(
                     MoleculeState.molecule_id == molecule.id,
@@ -568,7 +568,7 @@ def existing_conflict(
         return _conflict(f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id})",
                          rows, wanted, requested_options, advanced, orca_version)
     for entry, metadata in (_queued(session, project_name, canonical_smiles) if queued else ()):
-        same_headers = tuple(text or None for text in headers) == (
+        same_headers = texts == (
             entry.header_confsearch or None, entry.header_optimization or None, entry.header_singlepoint or None)
         reason = _conflict(f"{canonical_smiles} is already queued in {project_name} (entrypoint {entry.id})",
                            [(metadata, same_headers)], wanted, requested_options, advanced, orca_version)

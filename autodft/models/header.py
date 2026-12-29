@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from sqlmodel import Field, SQLModel, select
+from sqlmodel import Field, SQLModel, col, select
 
 
 class ComputationHeader(SQLModel, table=True):
@@ -33,8 +33,13 @@ class ComputationHeader(SQLModel, table=True):
     deleted: bool = Field(default=False, index=True)
 
 
-def header_ids_for(session, texts: tuple) -> Optional[tuple]:
-    """The ids of the header *texts* (None for an empty one); None when a text has no header row."""
-    ids = tuple(session.exec(select(ComputationHeader.id).where(ComputationHeader.header_text == text)).first()
-                if text else None for text in texts)
-    return None if any(text and hid is None for text, hid in zip(texts, ids)) else ids
+def has_text(column, text: Optional[str]):
+    """SQL: header id *column* names a row with *text* (NULL for no text); rows of any kind count."""
+    if not text:
+        return col(column).is_(None)
+    return col(column).in_(select(ComputationHeader.id).where(ComputationHeader.header_text == text))
+
+
+def header_texts(session, ids: tuple) -> tuple:
+    """The texts of the header *ids* (None for no id)."""
+    return tuple(session.get(ComputationHeader, hid).header_text if hid is not None else None for hid in ids)
