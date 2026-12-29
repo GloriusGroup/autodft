@@ -371,7 +371,8 @@ function refreshAdvanced() {}
 function control(id, value, type, options) {
     return { id: id, value: value, type: type || 'select-one',
              options: (options || []).map(function (v) { return { value: v }; }),
-             appendChild: function (o) { this.options.push(o); } };
+             appendChild: function (o) { o.parentNode = this; this.options.push(o); },
+             removeChild: function (o) { this.options.splice(this.options.indexOf(o), 1); } };
 }
 var els = {
     headerConfsearch: control('headerConfsearch', 'id:2', null, ['id:1', 'id:2']),
@@ -382,19 +383,29 @@ var els = {
 };
 var adv = [control('adv-optimization-geom_convergence', 'Normal'), control('adv-optimization-nprocs', '12', 'number')];
 adv.forEach(function (el) { els[el.id] = el; });
+els.submitDefaultsNote = { textContent: '', style: {}, classList: { toggle: function (c, on) { this.warn = on; } } };
 var document = {
     getElementById: function (id) { return els[id]; },
-    querySelectorAll: function () { return adv; },
-    createElement: function () { return {}; },
+    querySelectorAll: function (sel) {
+        var prefix = (/\\[id\\^="([^"]+)"\\]/.exec(sel) || [])[1] || 'adv-';
+        return adv.filter(function (el) { return el.id.indexOf(prefix) === 0; });
+    },
+    createElement: function () { return { parentNode: null }; },
 };
 var extendMode = null;
+var advancedDefaults = { confsearch: {nprocs: 32}, optimization: {geom_convergence: 'Normal', nprocs: 12},
+                         singlepoint: {} };
+var headerCache = { custom: [{id: 4, text: 'wb'}, {id: 7, text: 'r2'}, {id: 2, text: 'c'}, {id: 6, text: 's'}] };
 """
+
+_FAMILY_FUNCTIONS = ("isMethodControl", "noteSubmitChange", "shownHeaderText", "stageAdvanced", "showStageAdvanced",
+                     "methodFields", "applySubmitDefaults", "setSubmitDefaultsNote")
 
 
 @needs_node
 def test_only_the_users_own_changes_are_sent():
     # A quick Submit before the project's lookup returns names nothing: the server applies the project's family.
-    script = (_FAMILY_DOM + _method_vars() + _functions("isMethodControl", "noteSubmitChange", "methodFields")
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
               + "\nvar out = {quick: methodFields()};\n"
               + "noteSubmitChange({isTrusted: true, target: els.headerOptimization});\n"
               + "noteSubmitChange({isTrusted: true, target: adv[0]});\n"
@@ -413,10 +424,11 @@ def test_only_the_users_own_changes_are_sent():
 def test_the_defaults_fill_only_untouched_controls():
     reply = {"headers": {"confsearch": {"id": 1, "text": "c"}, "optimization": {"id": 9, "text": "o"},
                          "singlepoint": {"id": 3, "text": "s"}},
-             "advanced": {"optimization": {"geom_convergence": "Tight", "nprocs": 16}}, "orca_version": "6.1"}
-    script = (_FAMILY_DOM + _method_vars() + _functions("applySubmitDefaults")
+             "advanced": {"optimization": {"geom_convergence": "Tight", "nprocs": 16}}, "orca_version": "6.1",
+             "inherited": {"headers": ["optimization"], "advanced": ["optimization"], "orca_version": True}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
               + "\nsubmitDirty = {headerSinglepoint: true, 'adv-optimization-nprocs': true};\n"
-              + f"applySubmitDefaults({json.dumps(reply)});\n"
+              + f"submitDefaults = {json.dumps(reply)};\napplySubmitDefaults(submitDefaults);\n"
               + "process.stdout.write(JSON.stringify(['headerConfsearch', 'headerOptimization', 'headerSinglepoint',"
               + " 'orcaVersion', 'adv-optimization-geom_convergence', 'adv-optimization-nprocs']"
               + ".map(function (id) { return els[id].value; }).concat([els.headerOptimization.options.length])));\n")
@@ -430,16 +442,80 @@ def test_a_stale_defaults_reply_is_dropped():
               + "var pending = {};\n"
               + "function apiJSON(label, url) { return new Promise(function (r) { pending[url] = r; }); }\n"
               + "var applied = [];\nfunction applySubmitDefaults(d) { applied.push(d.orca_version); }\n"
-              + _functions("fetchSubmitDefaults")
+              + _functions("fetchSubmitDefaults", "setSubmitDefaultsNote")
               + "\n(async function () {\n"
               + "  els.project.value = 'a'; var first = fetchSubmitDefaults();\n"
               + "  els.project.value = 'b'; var second = fetchSubmitDefaults();\n"
-              + "  pending['/api/submit-defaults?project=b']({orca_version: 'B'});\n"
-              + "  pending['/api/submit-defaults?project=a']({orca_version: 'A'});\n"
+              + "  pending['/api/submit-defaults?project=b']({project: 'u/b', orca_version: 'B'});\n"
+              + "  pending['/api/submit-defaults?project=a']({project: 'u/a', orca_version: 'A'});\n"
               + "  await Promise.all([first, second]);\n"
               + "  process.stdout.write(JSON.stringify({applied: applied, kept: submitDefaults.orca_version}));\n"
               + "})();\n")
     assert _node(script) == {"applied": ["B"], "kept": "B"}
+
+
+_FAMILY_REPLY = {"project": "u/p", "headers": {"confsearch": {"id": 2, "text": "c"},
+                                                "optimization": {"id": 4, "text": "wb"},
+                                                "singlepoint": {"id": 6, "text": "s"}},
+                 "advanced": {"confsearch": {"nprocs": 32}, "optimization": {"geom_convergence": "Tight", "nprocs": 12},
+                              "singlepoint": {}},
+                 "orca_version": "6.1", "warnings": [],
+                 "inherited": {"headers": ["confsearch", "optimization", "singlepoint"],
+                               "advanced": ["confsearch", "optimization", "singlepoint"], "orca_version": True}}
+
+
+@needs_node
+def test_a_header_change_shows_the_settings_the_server_will_run():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + f"\nsubmitDefaults = {json.dumps(_FAMILY_REPLY)};\napplySubmitDefaults(submitDefaults);\n"
+              + "var geom = els['adv-optimization-geom_convergence'], out = [geom.value];\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "els.headerOptimization.value = 'id:4';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "geom.value = 'VeryTight'; noteSubmitChange({isTrusted: true, target: geom});\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "process.stdout.write(JSON.stringify(out));\n")
+    # The project's Tight with its own header, the config's Normal with another; a user's own value stays.
+    assert _node(script) == ["Tight", "Normal", "Tight", "VeryTight"]
+
+
+@needs_node
+@pytest.mark.parametrize("dirty", [True, False])
+def test_another_project_drops_the_changes_and_the_added_options(dirty):
+    other = {**_FAMILY_REPLY, "project": "u/q", "headers": {**_FAMILY_REPLY["headers"],
+                                                           "singlepoint": {"id": 77, "text": "x"}}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar replies = " + json.dumps({"p": {**_FAMILY_REPLY, "headers": {
+                  **_FAMILY_REPLY["headers"], "optimization": {"id": 99, "text": "untagged"}}}, "q": other}) + ";\n"
+              + "function apiJSON(label, url) { return Promise.resolve(replies[url.split('=')[1]]); }\n"
+              + "(async function () {\n"
+              + "  await fetchSubmitDefaults();\n"
+              + "  var added = els.headerOptimization.options.length;\n"
+              + ("  els.orcaVersion.value = '7.0'; noteSubmitChange({isTrusted: true, target: els.orcaVersion});\n"
+                 if dirty else "")
+              + "  els.project.value = 'q'; await fetchSubmitDefaults();\n"
+              + "  process.stdout.write(JSON.stringify({added: added, after: els.headerOptimization.options.length,\n"
+              + "    dirty: Object.keys(submitDirty), orca: els.orcaVersion.value, sent: methodFields(),\n"
+              + "    note: els.submitDefaultsNote.textContent}));\n"
+              + "})();\n")
+    out = _node(script)
+    assert (out["added"], out["after"], out["dirty"], out["orca"], out["sent"]) == (3, 2, [], "6.1", {})
+    assert ("Your method changes for u/p were reset: the form shows what u/q runs at." in out["note"]) is dirty
+
+
+@needs_node
+def test_a_defaults_error_and_warnings_are_shown():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar fail = true;\n"
+              + "function apiJSON() { return fail ? Promise.reject(new Error('orca_version: no')) : Promise.resolve("
+              + json.dumps({**_FAMILY_REPLY, "warnings": ["ORCA 5.0 is gone."]}) + "); }\n"
+              + "(async function () { await fetchSubmitDefaults(); var first = els.submitDefaultsNote.textContent;\n"
+              + "  fail = false; await fetchSubmitDefaults();\n"
+              + "  process.stdout.write(JSON.stringify([first, els.submitDefaultsNote.textContent,"
+              + " els.submitDefaultsNote.classList.warn])); })();\n")
+    assert _node(script) == ["Cannot show what p runs at: orca_version: no", "ORCA 5.0 is gone.", True]
 
 
 def test_the_project_field_asks_for_its_defaults_and_header_saves_do_not():

@@ -376,14 +376,55 @@ var submitDirty = {};          // control id -> true once the user changed it
 var submitDefaults = null;     // the last /api/submit-defaults reply for the form's project
 var submitDefaultsSeq = 0;
 var submitDefaultsTimer = null;
+var HEADER_STAGES = { headerConfsearch: 'confsearch', headerOptimization: 'optimization',
+                      headerSinglepoint: 'singlepoint' };
+var projectHeaderOptions = []; // "Header #id (this project)" options added for the shown project
 
 function isMethodControl(id) {
     return /^(headerConfsearch|headerOptimization|headerSinglepoint|orcaVersion|adv-.+)$/.test(id || '');
 }
 
-// A user's own change (a trusted event) makes the control part of the submission.
+// A user's own change (a trusted event) makes the control part of the submission; a header change
+// shows its stage's Advanced settings as the server will then run them.
 function noteSubmitChange(event) {
-    if (event.isTrusted && isMethodControl(event.target.id)) submitDirty[event.target.id] = true;
+    if (!event.isTrusted || !isMethodControl(event.target.id)) return;
+    submitDirty[event.target.id] = true;
+    if (HEADER_STAGES[event.target.id]) {
+        if (window.refreshCategoryDetails) window.refreshCategoryDetails();
+        showStageAdvanced(HEADER_STAGES[event.target.id]);
+        refreshAdvanced();
+    }
+}
+
+// The text of the header a slot's select shows.
+function shownHeaderText(slot) {
+    var v = document.getElementById(SUBMIT_HEADER_SELECTS[slot]).value, id = parseInt(v.slice(3), 10);
+    if (v.indexOf('id:') !== 0) return v;
+    var own = submitDefaults && submitDefaults.headers[slot];
+    if (own && own.id === id) return own.text;
+    var row = (typeof headerCache !== 'undefined' ? headerCache.custom : []).filter(function (c) {
+        return c.id === id;
+    })[0];
+    return row ? row.text : null;
+}
+
+// What the server runs a stage's untouched settings at: the project's with its own header, else the config's.
+function stageAdvanced(stage) {
+    var d = submitDefaults, own = d && d.headers[stage];
+    if (d && d.advanced && d.inherited.advanced.indexOf(stage) !== -1 && own && shownHeaderText(stage) === own.text) {
+        return d.advanced[stage];
+    }
+    return advancedDefaults ? advancedDefaults[stage] : null;
+}
+
+// Shows *stage*'s settings in its controls the user has not changed (3c-locked ones keep omit).
+function showStageAdvanced(stage) {
+    var values = stageAdvanced(stage);
+    if (!values) return;
+    document.querySelectorAll('#submitAdvanced [id^="adv-' + stage + '-"]').forEach(function (el) {
+        var key = el.id.split('-')[2];
+        if (!submitDirty[el.id] && !el.disabled && values[key] !== undefined) el.value = values[key];
+    });
 }
 
 // Header ids, Advanced settings and ORCA version of the controls the user changed; the server decides the rest.
@@ -419,16 +460,13 @@ function applySubmitDefaults(d) {
             opt.value = value;
             opt.textContent = 'Header #' + h.id + ' (this project)';
             sel.appendChild(opt);
+            projectHeaderOptions.push(opt);
         }
         sel.value = value;
     });
-    // First the header notes and the 3c lock of the shown headers, then the project's own settings.
+    // First the header notes and the 3c lock of the shown headers, then each stage's settings.
     if (window.refreshCategoryDetails) window.refreshCategoryDetails();
-    document.querySelectorAll('#submitAdvanced [id^="adv-"]').forEach(function (el) {
-        var parts = el.id.split('-');
-        var stage = d.advanced && d.advanced[parts[1]];
-        if (!submitDirty[el.id] && stage && stage[parts[2]] !== undefined) el.value = stage[parts[2]];
-    });
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(showStageAdvanced);
     var orca = document.getElementById('orcaVersion');
     if (!submitDirty.orcaVersion && [].some.call(orca.options, function (o) { return o.value === d.orca_version; })) {
         orca.value = d.orca_version;
@@ -436,17 +474,40 @@ function applySubmitDefaults(d) {
     refreshAdvanced();
 }
 
-// Asks what a submission into the form's project gets; a reply for an older name is dropped.
+function setSubmitDefaultsNote(text, warn) {
+    var el = document.getElementById('submitDefaultsNote');
+    el.textContent = text;
+    el.classList.toggle('warn', !!warn);
+    el.style.display = text ? '' : 'none';
+}
+
+// Asks what a submission into the form's project gets; a reply for an older name is dropped. Switching to
+// another project drops the changes made for the previous one, and says so.
 async function fetchSubmitDefaults() {
     if (extendMode) return;
     var seq = ++submitDefaultsSeq;
     var name = document.getElementById('project').value.trim() || 'default';
     var d;
     try { d = await apiJSON(null, '/api/submit-defaults?project=' + encodeURIComponent(name)); }
-    catch (_) { return; }
+    catch (err) {
+        if (seq === submitDefaultsSeq) setSubmitDefaultsNote('Cannot show what ' + name + ' runs at: ' + err.message, true);
+        return;
+    }
     if (seq !== submitDefaultsSeq || extendMode) return;
+    var notes = (d.warnings || []).slice();
+    if (submitDefaults && d.project !== submitDefaults.project) {
+        var changed = Object.keys(submitDirty).length;
+        submitDirty = {};
+        projectHeaderOptions.forEach(function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
+        projectHeaderOptions = [];
+        if (changed) {
+            notes.unshift('Your method changes for ' + submitDefaults.project + ' were reset: the form shows what ' +
+                          d.project + ' runs at.');
+        }
+    }
     submitDefaults = d;
     applySubmitDefaults(d);
+    setSubmitDefaultsNote(notes.join(' '), notes.length > 0);
 }
 
 document.getElementById('submitForm').addEventListener('change', noteSubmitChange);
