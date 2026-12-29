@@ -23,7 +23,8 @@ def export(
     format: str = typer.Option("csv", "--format", help="csv, json, files, xlsx, photophysics or reactivity"),
     output: Optional[Path] = typer.Option(
         None, "--output", "-o",
-        help="csv/json: the output file (default: <export_data>/<owner>/<project>/<project>.<format>); "
+        help="csv/json: the output file (default: <export_data>/<owner>/<project>/<project>.<format>, "
+             "<project>_all_conformers.<format> with --all-conformers); "
              "files: the export root, the tree going into <root>/<owner>/<project>/ (default: <export_data>)",
     ),
     all_conformers: bool = typer.Option(

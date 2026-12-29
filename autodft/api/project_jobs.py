@@ -404,15 +404,17 @@ def execute(
     all_conformers = bool(params.get("all_conformers", False))
     keep_gbw = bool(params.get("keep_gbw", False))
     output = Path(params["output"]) if params.get("output") else None
+    # Every conformer has its own file, as in the export tree; <stem>.csv stays the reported one.
+    every = "_all_conformers" if all_conformers else ""
 
     if kind == ProjectJobKind.export_csv:
-        target = output or out_root / f"{stem}.csv"
+        target = output or out_root / f"{stem}{every}.csv"
         if not extractor.export_summary_csv(target, all_conformers=all_conformers):
             return {"format": "csv", "message": NOTHING_TO_EXPORT, "downloadable": False}
         return {"format": "csv", "path": str(target), "downloadable": True}
 
     if kind == ProjectJobKind.export_json:
-        target = output or out_root / f"{stem}.json"
+        target = output or out_root / f"{stem}{every}.json"
         if not extractor.export_summary_json(target, all_conformers=all_conformers):
             return {"format": "json", "message": NOTHING_TO_EXPORT, "downloadable": False}
         return {"format": "json", "path": str(target), "downloadable": True}

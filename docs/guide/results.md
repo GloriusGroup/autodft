@@ -45,8 +45,8 @@ Files go to `<export_data>/<owner>/<project>/` unless you pass `--output`.
 
 | Format | Writes |
 | --- | --- |
-| `csv` | `<project>.csv`: energies of the reported (lowest) conformer per state |
-| `json` | `<project>.json`: the same as JSON |
+| `csv` | `<project>.csv`: energies of the reported (lowest) conformer per state; `<project>_all_conformers.csv` with `--all-conformers` |
+| `json` | `<project>.json`: the same as JSON; `<project>_all_conformers.json` with `--all-conformers` |
 | `xlsx` | `<project>_state_analysis.xlsx` |
 | `photophysics` | `<project>_photophysics.xlsx` and `.json` |
 | `reactivity` | `<project>_reactivity.xlsx` and `.json`: sheets `molecular`, `atomic`, `wiberg` |

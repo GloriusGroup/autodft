@@ -205,7 +205,8 @@ def api_project_export(
     Writes into ``<export_data>/<name>/``. Format: ``files`` -> the export
     tree ("Export Project": summary files plus ``molecules/``, replacing a
     previous one; ``keep_gbw`` adds singlepoint ``.gbw`` files); ``csv`` ->
-    ``<name>.csv``; ``json`` -> ``<name>.json``; ``xlsx`` -> the
+    ``<name>.csv``; ``json`` -> ``<name>.json`` (``<name>_all_conformers.*`` with
+    ``all_conformers``); ``xlsx`` -> the
     state-analysis workbook.
 
     The work runs on a background thread so it survives the browser closing;

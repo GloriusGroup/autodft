@@ -111,8 +111,8 @@ Export a project in this process.
 | --- | --- |
 | `--project` | required |
 | `--format` | `csv` (default), `json`, `files`, `xlsx`, `photophysics`, `reactivity` |
-| `--output`, `-o` | csv/json: the file; files: the export root (default `<export_data>`) |
-| `--all-conformers` | every conformer, not only the reported one |
+| `--output`, `-o` | csv/json: the file (default `<export_data>/<owner>/<project>/<project>.<format>`); files: the export root (default `<export_data>`) |
+| `--all-conformers` | every conformer, not only the reported one; csv/json go to `<project>_all_conformers.<format>` |
 | `--keep-gbw` | files: also copy singlepoint `.gbw` files |
 | `--json`, `--config` | |
 
