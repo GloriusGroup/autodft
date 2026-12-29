@@ -8,6 +8,7 @@ the caller, so line widths change without re-parsing anything.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
@@ -74,6 +75,7 @@ class Conformer:
     sp_record: Optional[dict] = None  # the energy singlepoint's own record, read once
     note: Optional[str] = None  # results.exclusion() of the optimisation
     xyz: Optional[str] = None  # the optimised geometry
+    e_opt: Optional[float] = None  # the optimisation's own energy (Eh)
 
 
 def conformer_pool(
@@ -121,6 +123,7 @@ def conformer_pool(
         pool.append(conformer)
         if record is None or results.excludes(note):
             continue
+        conformer.e_opt = record.get("energy")
         if ir:
             conformer.ir_modes = results.ir_modes(record)
         correction = record["free_energy_correction"]
@@ -164,15 +167,16 @@ def ensemble(
     basis = weighting([c for c, _ in ready])
     have = [(c, data) for c, data in ready if basis == "equal" or _energy(c, basis) is not None]
     waiting = [c for c, _ in ready if basis != "equal" and _energy(c, basis) is None]
-    # Optimisations that re-found one conformer weigh once: the lowest's data, the group's largest g.
-    twins = conformer_selection.copies(
-        [c.xyz for c, _ in have], [_energy(c, basis) * HARTREE_TO_KCAL for c, _ in have],
-    ) if basis != "equal" else {}
-    duplicates = [(have[i][0], have[j][0]) for i, j in sorted(twins.items())]
+    # Optimisations that re-found one conformer weigh once: the member lowest on the weighting energy
+    # stands for the group, with the group's largest g.
     g = {id(c): c.degeneracy for c, _ in have}
-    for i, j in twins.items():
-        g[id(have[j][0])] = max(g[id(have[j][0])], have[i][0].degeneracy)
-    have = [h for i, h in enumerate(have) if i not in twins]
+    dropped: dict[int, int] = {}
+    for group in _merged(tuple((c.xyz, _grouping(c)) for c, _ in have)):
+        stand = min(group, key=lambda k: (_energy(have[k][0], basis) if basis != "equal" else _grouping(have[k][0]), k))
+        dropped.update((k, stand) for k in group if k != stand)
+        g[id(have[stand][0])] = max(have[k][0].degeneracy for k in group)
+    duplicates = [(have[k][0], have[s][0]) for k, s in sorted(dropped.items())]
+    have = [h for k, h in enumerate(have) if k not in dropped]
     weights = boltzmann_weights(
         [_energy(c, basis) for c, _ in have], degeneracies=[g[id(c)] for c, _ in have],
     )
@@ -192,7 +196,7 @@ def ensemble(
         out["excluded_conformers"] = [
             {"conformer_index": c.conformer_index, "opt_task_id": c.opt.id, "note": c.note} for c in excluded
         ]
-    if detail and duplicates:
+    if duplicates:
         out["duplicate_conformers"] = [
             {"conformer_index": c.conformer_index, "opt_task_id": c.opt.id, "of": kept.conformer_index}
             for c, kept in duplicates
@@ -206,6 +210,20 @@ def ensemble(
             for c, data, w in weighted
         ]
     return out
+
+
+def _grouping(conformer) -> Optional[float]:
+    """kcal/mol that tells copies apart: E_sp, else the optimisation's (G carries soft-mode noise)."""
+    e = conformer.e_singlepoint if conformer.e_singlepoint is not None else getattr(conformer, "e_opt", None)
+    return None if e is None else e * HARTREE_TO_KCAL
+
+
+@functools.lru_cache(maxsize=1024)
+def _merged(key: tuple) -> tuple:
+    """Groups of positions in *key* ``((xyz, kcal), ...)`` that are one conformer; once per ensemble."""
+    known = [k for k, (_, e) in enumerate(key) if e is not None]
+    found = conformer_selection.groups([key[k][0] for k in known], [key[k][1] for k in known])
+    return tuple(tuple(known[m] for m in group) for group in found)
 
 
 def _energy(conformer, basis: str) -> Optional[float]:

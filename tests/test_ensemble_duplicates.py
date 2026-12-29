@@ -12,10 +12,12 @@ from tests.test_conformer_selection import ACRYLATE, HEXANE, PYRROLE
 E0 = -306.0
 
 
-def _conformer(index: int, kcal: float, xyz, g: int = 1) -> Conformer:
+def _conformer(index: int, kcal: float, xyz, g: int = 1, g_kcal: float = None) -> Conformer:
+    """E_sp at *kcal*, G at *g_kcal* (default the same)."""
     opt = ComputationTask(id=index, task_type=TaskType.optimization, state_id=1, header_id=1)
     e = E0 + kcal / HARTREE_TO_KCAL
-    return Conformer(index, opt, e_singlepoint=e, e_combined=e, degeneracy=g, xyz=xyz)
+    g_e = E0 + (kcal if g_kcal is None else g_kcal) / HARTREE_TO_KCAL
+    return Conformer(index, opt, e_singlepoint=e, e_combined=g_e, degeneracy=g, xyz=xyz)
 
 
 def _weights(out: dict) -> dict:
@@ -74,6 +76,48 @@ def test_an_unreadable_or_foreign_geometry_is_kept(xyz):
     assert set(_weights(out)) == {1, 2}
 
 
+def test_copies_are_grouped_on_e_sp_and_weighed_on_g():
+    xyzs, _ = ACRYLATE
+    # G of the copy is 0.3 kcal/mol off (soft modes), E_sp 0.02: one conformer, the lower G stands for it.
+    pool = [_conformer(1, 0.02, xyzs[0], g_kcal=0.3), _conformer(2, 0.0, xyzs[1], g_kcal=0.0),
+            _conformer(3, 0.62, xyzs[2])]
+    out = ensemble([(c, "ok", {}) for c in pool], detail=True)
+    assert set(_weights(out)) == {2, 3}
+    assert out["duplicate_conformers"] == [{"conformer_index": 1, "opt_task_id": 1, "of": 2}]
+
+
+def test_e_sp_apart_keeps_both_whatever_g_says():
+    xyzs, _ = ACRYLATE
+    pool = [_conformer(1, 0.0, xyzs[0], g_kcal=0.0), _conformer(2, 0.3, xyzs[1], g_kcal=0.01)]
+    assert set(_weights(ensemble([(c, "ok", {}) for c in pool], detail=True))) == {1, 2}
+
+
+def test_without_a_singlepoint_the_optimisation_energy_groups():
+    xyzs, _ = ACRYLATE
+    pool = [Conformer(i, ComputationTask(id=i, task_type=TaskType.optimization, state_id=1, header_id=1),
+                      e_opt=E0 + k / HARTREE_TO_KCAL, xyz=x) for i, k, x in ((1, 0.0, xyzs[0]), (2, 0.05, xyzs[1]))]
+    out = ensemble([(c, "ok", {}) for c in pool], detail=True)
+    assert out["weighting"] == "equal" and set(_weights(out)) == {1} and out["duplicates"] == 1
+
+
+def test_a_chain_of_copies_weighs_once():
+    xyzs, _ = ACRYLATE
+    pool = [_conformer(1, 0.0, xyzs[0]), _conformer(2, 0.06, xyzs[1]), _conformer(3, 0.12, xyzs[0])]
+    out = ensemble([(c, "ok", {}) for c in pool], detail=True)
+    assert set(_weights(out)) == {1} and out["duplicates"] == 2
+
+
+def test_the_merge_is_worked_out_once_per_ensemble():
+    from autodft.analysis import spectroscopy
+
+    xyzs, _ = ACRYLATE
+    pool = [_conformer(1, 0.0, xyzs[0]), _conformer(2, 0.05, xyzs[1]), _conformer(3, 0.62, xyzs[2])]
+    spectroscopy._merged.cache_clear()
+    for _ in range(4):  # UV/Vis, IR, NMR, NBO
+        ensemble([(c, "ok", {}) for c in pool], detail=True)
+    assert spectroscopy._merged.cache_info().misses == 1
+
+
 def test_without_energies_nothing_is_dropped():
     xyzs, _ = ACRYLATE
     pool = [Conformer(i, ComputationTask(id=i, task_type=TaskType.optimization, state_id=1, header_id=1), xyz=x)
@@ -82,7 +126,7 @@ def test_without_energies_nothing_is_dropped():
     assert out["weighting"] == "equal" and set(_weights(out)) == {1, 2}
 
 
-def test_the_summary_counts_duplicates_without_listing_them():
+def test_the_summary_lists_duplicates_too():
     xyzs, _ = ACRYLATE
     out = ensemble([(_conformer(1, 0.0, xyzs[0]), "ok", {}), (_conformer(2, 0.0, xyzs[1]), "ok", {})], detail=False)
-    assert out["duplicates"] == 1 and "duplicate_conformers" not in out
+    assert out["duplicates"] == 1 and out["duplicate_conformers"] == [{"conformer_index": 2, "opt_task_id": 2, "of": 1}]

@@ -185,6 +185,19 @@ def test_categories_list_every_request_flag_and_option(seeded):
     assert cats["request_optimization"] is True
     assert cats["max_conformers"] == {"S0": 5}
     assert cats["conformer_dedup_rmsd"] == {"S0": 0.1}
+
+
+def test_the_floor_names_the_molecules_it_covers(seeded):
+    session, _ = seeded
+    states = session.exec(select(MoleculeState).where(MoleculeState.description == "S0")).all()
+    carrying = [s for s in states if "conformer_dedup_rmsd" in json.loads(s.metadata_json)]
+    meta = json.loads(carrying[0].metadata_json)
+    del meta["conformer_dedup_rmsd"]
+    carrying[0].metadata_json = json.dumps(meta)
+    session.add(carrying[0])
+    session.commit()
+    cats = _group(project_methods(session, _settings(), "nho/p"), False)["categories"]
+    assert cats["conformer_dedup_rmsd"] == {"S0": f"0.1 (new molecules only: {len(carrying) - 1} of {len(carrying)})"}
     assert "conformer_dedup_rmsd" not in _group(seeded[1], True)["categories"]
 
 

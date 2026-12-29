@@ -197,13 +197,15 @@ Conformers are Boltzmann-weighted at 298.15 K by g·exp(−E/kT):
 - else on the singlepoint energy (`weighting: "E_sp"`),
 - else equally (`weighting: "equal"`).
 
-g is GOAT's degeneracy of the starting conformer (1 when not from GOAT). An
-optimisation that ended within 0.1 Å heavy-atom RMSD and 0.1 kcal/mol of a
-lower one re-found that conformer: it is left out (`duplicates`, listed in
-`duplicate_conformers` with the conformer it repeats). The lowest of such a
-group stands for it with the group's largest g. The weights apply to UV/Vis,
-IR, NMR and NBO; the CSV and State Analysis still report the lowest conformer.
-Archived projects keep the averages they were frozen with.
+g is GOAT's degeneracy of the starting conformer (1 when not from GOAT).
+Optimisations that ended within 0.1 Å heavy-atom RMSD and 0.1 kcal/mol in
+singlepoint energy (else the optimisation's; G is left out, its soft modes are
+noisy) of one another re-found one conformer; a chain of such pairs is one
+group. The member lowest on the weighting energy stands for the group with the
+group's largest g, and the others are left out (`duplicates`, listed in
+`duplicate_conformers` with the conformer they repeat). The weights apply to
+UV/Vis, IR, NMR and NBO; the CSV and State Analysis still report the lowest
+conformer. Archived projects keep the averages they were frozen with.
 
 ## Exports
 

@@ -126,12 +126,85 @@ def test_sampling_keeps_the_lower_of_two_copies():
     assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 3, 3.0, FLOOR) == [0, 1, 2]
 
 
-def test_copies_map_each_repeat_to_the_lower_one():
+def test_groups_gather_copies_in_energy_order():
     xyzs, kcal = ACRYLATE
-    assert conformer_selection.copies(xyzs, [0.0, 0.05, 0.62]) == {1: 0}
-    assert conformer_selection.copies(xyzs, kcal) == {}  # 0.85 kcal/mol apart
-    assert conformer_selection.copies([xyzs[1], None, xyzs[0]], [0.05, 0.0, 0.0]) == {0: 2}
-    assert conformer_selection.copies([xyzs[0], HEXANE[0], xyzs[1]], [0.0, 0.0, 0.0]) == {2: 0}
+    assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.62]) == [[0, 1]]
+    assert conformer_selection.groups(xyzs, kcal) == []  # 0.85 kcal/mol apart
+    assert conformer_selection.groups([xyzs[1], None, xyzs[0]], [0.05, 0.0, 0.0]) == [[2, 0]]
+    assert conformer_selection.groups([xyzs[0], HEXANE[0], xyzs[1]], [0.0, 0.0, 0.0]) == [[0, 2]]
+
+
+def test_a_chain_of_copies_is_one_group():
+    # A-B and B-C are within 0.1 kcal/mol, A-C is not: single linkage still joins all three.
+    xyzs, _ = ACRYLATE
+    assert conformer_selection.groups([xyzs[0], xyzs[1], xyzs[0]], [0.0, 0.06, 0.12]) == [[0, 1, 2]]
+    assert conformer_selection.groups([xyzs[0], xyzs[0], xyzs[1]], [0.12, 0.0, 0.06]) == [[1, 2, 0]]
+
+
+def test_over_budget_falls_back_to_the_old_answer():
+    xyzs, _ = ACRYLATE
+    assert conformer_selection.distinct(xyzs, [0.0, 0.05, 0.62], 3, FLOOR, budget=0.0) is None
+    assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.62], budget=0.0) == []
+    legacy = conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0)
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0, FLOOR, budget=0.0) == legacy
+
+
+def _rotated(smiles: str, centre_smarts: str, extra: list[tuple[int, float]]) -> list[str]:
+    """*smiles* embedded, a copy with one terminal group turned 120°, a jittered copy, then each (bond, angle) turn."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    AllChem.EmbedMolecule(mol, randomSeed=3)
+    AllChem.MMFFOptimizeMolecule(mol)
+    a = mol.GetSubstructMatch(Chem.MolFromSmarts(centre_smarts))
+
+    def turned(i, j, angle):
+        conf = Chem.Conformer(mol.GetConformer())
+        k = next(n.GetIdx() for n in mol.GetAtomWithIdx(i).GetNeighbors() if n.GetIdx() != j)
+        m = next(n.GetIdx() for n in mol.GetAtomWithIdx(j).GetNeighbors() if n.GetIdx() != i)
+        rdMolTransforms.SetDihedralDeg(conf, k, i, j, m, rdMolTransforms.GetDihedralDeg(conf, k, i, j, m) + angle)
+        return conf
+
+    confs = [Chem.Conformer(mol.GetConformer()), turned(a[0], a[1], 120.0), Chem.Conformer(mol.GetConformer())]
+    for p in range(mol.GetNumAtoms()):
+        x = confs[2].GetAtomPosition(p)
+        confs[2].SetAtomPosition(p, (x.x + 0.01 * (p % 3 - 1), x.y, x.z))
+    confs += [turned(mol.GetBondWithIdx(b).GetBeginAtomIdx(), mol.GetBondWithIdx(b).GetEndAtomIdx(), angle)
+              for b, angle in extra]
+    out = []
+    for conf in confs:
+        copy = Chem.Mol(mol)
+        copy.RemoveAllConformers()
+        copy.AddConformer(conf)
+        out.append(Chem.MolToXYZBlock(copy))
+    return out
+
+
+# 497,664 heavy-atom automorphisms; a tBu turned 120° is the same conformer.
+TBU_PHENYL = "CC(C)(C)c1ccc(cc1)C(c1ccc(cc1)C(C)(C)C)(c1ccc(cc1)C(C)(C)C)c1ccc(cc1)C(C)(C)C"
+# (CF3)3C-C(CF3)3: a CF3 turned 120° is the same conformer.
+PERFLUORO = "FC(F)(F)C(C(F)(F)F)(C(F)(F)F)C(C(F)(F)F)(C(F)(F)F)C(F)(F)F"
+
+
+@pytest.mark.parametrize("smiles, centre", [(TBU_PHENYL, "c-[CX4](-[CH3])(-[CH3])-[CH3]"),
+                                            (PERFLUORO, "[CX4]-[CX4](F)(F)F")])
+def test_symmetric_terminal_groups_are_settled_in_bounded_time(smiles, centre):
+    import time
+
+    xyzs = _rotated(smiles, centre, [])
+    started = time.monotonic()
+    assert conformer_selection.distinct(xyzs, [0.0, 0.1, 0.2], 3, FLOOR) == [0]
+    assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.08]) == [[0, 1, 2]]
+    assert time.monotonic() - started < 20.0
+
+
+def test_a_real_turn_of_a_symmetric_molecule_is_its_own_conformer():
+    # Turning one aryl about its bond to the central carbon moves heavy atoms for real.
+    mol = Chem.MolFromSmiles(TBU_PHENYL)
+    centre, aryl = mol.GetSubstructMatch(Chem.MolFromSmarts("[CX4](c)(c)(c)c"))[:2]
+    bond = mol.GetBondBetweenAtoms(centre, aryl).GetIdx()
+    xyzs = _rotated(TBU_PHENYL, "c-[CX4](-[CH3])(-[CH3])-[CH3]", [(bond, 40.0)])
+    assert conformer_selection.distinct(xyzs, [0.0, 0.1, 0.2, 0.3], 3, FLOOR) == [0, 3]
+
+
 
 
 def test_one_candidate_or_one_slot_needs_no_comparison():
