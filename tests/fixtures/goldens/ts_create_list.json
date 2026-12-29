@@ -5,6 +5,7 @@
   "created": [
    {
     "id": 2,
+    "project": "nho/ts",
     "reaction": "[C-]#[NH+]>>C#N",
     "host_molecule_id": 6,
     "kind": "1to1",

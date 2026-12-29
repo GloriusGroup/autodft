@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+import io
+import zipfile
+from pathlib import Path
+from typing import Callable, Iterator, Optional
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from autodft import service
@@ -248,12 +251,49 @@ def api_job_detail(job_id: int, identity: Identity = Depends(current_identity)):
 
 @router.get("/api/jobs/{job_id}/download")
 def api_job_download(job_id: int, identity: Identity = Depends(current_identity)):
-    """Stream the file a finished export produced.
-
-    Only for successful jobs whose result is a single downloadable file
-    (csv / json / xlsx). ``files`` exports and archives produce a directory
-    tree on the server and answer 400 here.
-    """
+    """Stream the file a finished export produced; a ``files`` export's tree as one zip. An archive answers 400."""
     job = service.status(identity, operation_id=job_id)
     found = service.results(identity, job["qualified_name"], "file", operation_id=job_id)
+    if found.get("tree"):
+        return StreamingResponse(_zipped(Path(found["path"])), media_type="application/zip",
+                                 headers={"Content-Disposition": f'attachment; filename="{found["filename"]}"'})
     return FileResponse(found["path"], filename=found["filename"])
+
+
+class _Sink(io.RawIOBase):
+    """An unseekable stream that keeps what was written until drained."""
+
+    def __init__(self):
+        self.chunks, self.position = [], 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        self.chunks.append(bytes(data))
+        self.position += len(data)
+        return len(data)
+
+    def tell(self) -> int:
+        return self.position
+
+    def drain(self) -> bytes:
+        out = b"".join(self.chunks)
+        self.chunks.clear()
+        return out
+
+
+def _zipped(root: Path, chunk: int = 1 << 20) -> Iterator[bytes]:
+    """*root*'s files as a zip under ``<root name>/``, streamed a chunk at a time."""
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            with path.open("rb") as source, archive.open(str(path.relative_to(root.parent)), "w",
+                                                          force_zip64=True) as target:
+                while data := source.read(chunk):
+                    target.write(data)
+                    yield sink.drain()
+            yield sink.drain()
+    yield sink.drain()

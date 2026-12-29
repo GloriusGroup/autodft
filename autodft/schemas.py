@@ -68,6 +68,8 @@ class Job(BaseModel):
     success: Optional[bool]
     failed_checks: list[str]
     fail_reason: Optional[str]
+    # A failed job's ORCA error lines, from its output.out.
+    orca_error: Optional[str] = None
     retry_actions: list[dict] = []
     orca_version: Optional[str]
     path: Optional[str]

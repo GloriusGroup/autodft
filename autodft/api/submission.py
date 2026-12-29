@@ -133,18 +133,18 @@ class SubmitRequest(BaseModel):
     density_spindens_file: str = Field(_category_default("density_spindens_file"),
                                        description="Spin density cube file name")
     nbo_keywords: str = Field(_category_default("nbo_keywords"), description='Extra $NBO keywords, e.g. "BNDIDX"')
-    header_confsearch: Optional[str] = Field(None, description="Conformer search header text (admin only unless "
-                                                               "stored); null: the default GOAT g-xTB")
-    header_optimization: Optional[str] = Field(None, description="Optimisation header text, method only (admin "
-                                                                 "only unless stored); null: wB97X-D3/def2-SVP")
-    header_singlepoint: Optional[str] = Field(None, description="Singlepoint header text, method only (admin only "
-                                                                "unless stored); null: wB97X-D3/def2-TZVP")
-    header_confsearch_id: Optional[int] = Field(None, description="A stored confsearch header's id; wins over "
-                                                                  "header_confsearch")
-    header_optimization_id: Optional[int] = Field(None, description="A stored optimization header's id; wins over "
-                                                                    "header_optimization")
-    header_singlepoint_id: Optional[int] = Field(None, description="A stored singlepoint header's id; wins over "
-                                                                   "header_singlepoint")
+    header_confsearch: Optional[str] = Field(None, description="Conformer search header text; only admin creates "
+                                                               "headers, so yours must equal a stored one; null: GOAT")
+    header_optimization: Optional[str] = Field(None, description="Optimisation header text; only admin creates "
+                                                                 "headers, so yours must equal a stored one")
+    header_singlepoint: Optional[str] = Field(None, description="Singlepoint header text; only admin creates headers, "
+                                                                "so yours must equal a stored one")
+    header_confsearch_id: Optional[int] = Field(None, description="A stored confsearch header's id from "
+                                                                  "search(kind='headers'); null: the default")
+    header_optimization_id: Optional[int] = Field(None, description="A stored optimization header's id from "
+                                                                    "search(kind='headers'); null: wB97X-D3/def2-SVP")
+    header_singlepoint_id: Optional[int] = Field(None, description="A stored singlepoint header's id from "
+                                                                   "search(kind='headers'); null: wB97X-D3/def2-TZVP")
     # Accepted only to refuse it with a pointer (see check_options).
     strict_convergence: Any = Field(default=None, exclude=True,
                                     description="Removed: refused, use imag_freq_tolerance")
@@ -233,7 +233,8 @@ def check_header_access(session, admin: bool, body: SubmitRequest) -> None:
         if rows:
             raise SubmissionRefused(f"header_{slot}: header #{rows[0].id} with this text was deleted; pick another.")
         raise SubmissionRefused(
-            f"header_{slot}: only the admin account adds header text; pick a saved header (header_{slot}_id).",
+            f"header_{slot}: only admin creates headers, and this text matches no stored header; send a stored "
+            f"header's id (header_{slot}_id) from search kind headers.",
             status=403, code="forbidden",
         )
 

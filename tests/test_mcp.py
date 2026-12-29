@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 
@@ -17,8 +18,9 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
 from autodft import service  # noqa: E402
 from autodft.analysis import densities  # noqa: E402
+from autodft.analysis.units import HARTREE_TO_KCAL  # noqa: E402
 from autodft.api.identity import Identity  # noqa: E402
-from autodft.api.mcp_server import build_server  # noqa: E402
+from autodft.api.mcp_server import _server_paths, build_server  # noqa: E402
 from autodft.schemas import Operation  # noqa: E402
 from tests.test_rest_goldens import _seed  # noqa: E402
 
@@ -173,7 +175,7 @@ def test_the_instructions_are_a_short_playbook_ending_in_the_docs():
         async with Client(build_server()) as client:
             return client.instructions
     lines = anyio.run(main).splitlines()
-    assert len(lines) <= 10 and sum(map(len, lines)) <= 1200 and max(map(len, lines)) <= 120
+    assert len(lines) <= 11 and sum(map(len, lines)) <= 1300 and max(map(len, lines)) <= 120
     assert "autodft://docs/" in lines[-1] and "https://niklashoelter.github.io/autodft/" in lines[-1]
     text = " ".join(lines)
     for step in ("dry_run=True", "rejected", "status(project)", "results(", "spec.reactions", "status(reaction_id)",
@@ -203,7 +205,7 @@ def test_the_instructions_are_a_short_playbook_ending_in_the_docs():
 ])
 def test_a_tool_returns_what_its_verb_returns(seeded, nho, name, args, verb):
     args = {k: seeded.ids.get(v, v) if isinstance(v, str) and k.endswith("_id") else v for k, v in args.items()}
-    assert _ok(_one(nho, name, args)) == _wire(verb(nho, seeded.ids))
+    assert _ok(_one(nho, name, args)) == _server_paths(_wire(verb(nho, seeded.ids)))
 
 
 def test_submit_plans_and_queues(seeded, nho):
@@ -227,9 +229,9 @@ def test_an_export_runs_in_the_background_and_names_its_download(seeded, nho):
     route = f"/api/jobs/{started['id']}/download"
     assert op["download"] == {"method": "GET", "path": route, "url": None}
     got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "operation_id": started["id"]}))
-    with open(op["result"]["path"], "rb") as fh:
+    with open(op["result"]["server_path"], "rb") as fh:
         size = len(fh.read())
-    assert got == {"filename": op["result"]["path"].rsplit("/", 1)[1], "bytes": size,
+    assert got == {"filename": op["result"]["server_path"].rsplit("/", 1)[1], "bytes": size,
                    "download": {"method": "GET", "path": route, "url": None}}
 
 
@@ -240,12 +242,6 @@ def _poll(identity, operation_id: int, timeout: float = 60) -> dict:
         if op["status"] != "running" or time.monotonic() > deadline:
             return op
         time.sleep(0.2)
-
-
-def test_a_files_export_names_no_download(seeded, nho):
-    started = _ok(_one(nho, "export", {"project": "nho:p", "format": "files"}))
-    op = _poll(nho, started["id"])
-    assert op["status"] == "successful" and "download" not in op
 
 
 # -- files -------------------------------------------------------------------------
@@ -638,3 +634,142 @@ def test_over_http_a_download_names_its_url_on_this_server(seeded, app):
                                                          "task_id": seeded.ids["s0_optimization"]}))
     route = f"/api/projects/nho:p/tasks/{seeded.ids['s0_optimization']}/files/out"
     assert _ok(got)["download"] == {"method": "GET", "path": route, "url": f"http://testserver{route}"}
+
+
+# -- evaluation round 1 ----------------------------------------------------------------
+
+_RFC3339 = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$")
+
+
+def _tools():
+    async def main():
+        async with Client(build_server()) as client:
+            return (await client.list_tools()).tools
+    return {t.name: t for t in anyio.run(main)}
+
+
+def _server_path_free(value, where="") -> list[str]:
+    """Paths of every ``path`` key outside a ``download``."""
+    if isinstance(value, dict):
+        return [p for k, v in value.items() if k != "download"
+                for p in ([f"{where}.{k}"] if k == "path" else []) + _server_path_free(v, f"{where}.{k}")]
+    if isinstance(value, list):
+        return [p for v in value for p in _server_path_free(v, where)]
+    return []
+
+
+def test_every_structured_result_matches_its_output_schema(seeded, nho):
+    from jsonschema import Draft202012Validator, FormatChecker
+
+    checker = FormatChecker()
+    checker.checks("date-time")(lambda value: not isinstance(value, str) or bool(_RFC3339.match(value)))
+    ids = seeded.ids
+    failed_opt = service.status(nho, molecule_id=ids["fail_molecule"])["tasks"][0]["id"]
+    csv = _ok(_one(nho, "export", {"project": "nho:p", "format": "csv"}))
+    _poll(nho, csv["id"])
+    files = _ok(_one(nho, "export", {"project": "nho:p", "format": "files"}))
+    _poll(nho, files["id"])
+    calls = [("submit", {"spec": {"project": "schema", "smiles_list": ["CCO", "not a smiles"]}, "dry_run": True}),
+             ("submit", {"spec": {"project": "nho/p", "extend": True, "request_t1": True}, "dry_run": True}),
+             ("status", {}), ("status", {"project": "nho:p", "view": "extend"}),
+             ("status", {"operation_id": csv["id"]}), ("status", {"operation_id": files["id"]}),
+             ("search", {"kind": "reactions"}), ("search", {"kind": "jobs", "status": "failed"}),
+             *[("search", {"kind": k, "project": "nho:p"} if k in ("operations", "reactions") else {"kind": k})
+               for k in service.SearchKind.__args__],
+             *[(name, {**args, "detail": d}) for d in ("concise", "detailed") for name, args in (
+                 ("submit", {"spec": {"project": "schema", "smiles_list": ["CCO"]}, "dry_run": True}),
+                 ("status", {"project": "nho:p"}), ("status", {"project": "nho:p", "view": "molecules"}),
+                 ("status", {"molecule_id": ids["molecule_id"]}), ("status", {"molecule_id": ids["fail_molecule"]}),
+                 ("status", {"project": "nho:ts", "reaction_id": ids["reaction_id"]}),
+                 ("status", {"project": "nho:ts", "reaction_id": ids["failed_reaction"]}),
+                 *[("results", {"project": "nho:p", "view": v}) for v in service.ResultView.__args__ if v != "file"])],
+             ("results", {"project": "nho:p", "view": "file", "file": "out", "task_id": ids["s0_singlepoint"]}),
+             ("results", {"project": "nho:fail", "view": "file", "file": "out", "task_id": failed_opt}),
+             ("results", {"project": "nho:p", "view": "file", "operation_id": csv["id"]}),
+             ("results", {"project": "nho:p", "view": "file", "operation_id": files["id"]}),
+             ("rerun", {"project": "nho:ts", "reaction_id": ids["failed_reaction"], "dry_run": True}),
+             ("cancel", {"molecule_id": ids["molecule_id"]}), ("cancel", {"project": "nho:p"}),
+             ("cancel", {"project": "nho:p", "unfinished": True}),
+             ("cancel", {"project": "nho:ts", "reaction_id": ids["failed_reaction"]})]
+    tools = _tools()
+    for (name, args), result in zip(calls, _inproc(nho, *calls)):
+        body = _ok(result)
+        errors = [e.message for e in Draft202012Validator(tools[name].output_schema, format_checker=checker)
+                  .iter_errors(body)]
+        assert errors == [], (name, args, errors)
+        assert _server_path_free(body) == [], (name, args)
+
+
+def test_a_failed_tasks_output_is_named_with_its_download(seeded, nho):
+    [task] = service.status(nho, molecule_id=seeded.ids["fail_molecule"])["tasks"]
+    assert task["status"] == "failed"
+    got = _ok(_one(nho, "results", {"project": "nho:fail", "view": "file", "file": "out", "task_id": task["id"]}))
+    assert got["download"]["path"] == f"/api/projects/nho:fail/tasks/{task['id']}/files/out"
+    assert got["filename"].endswith(".out") and got["bytes"] > 0
+
+
+def test_energies_name_their_molecule_state_and_type(seeded, nho):
+    tasks = _ok(_one(nho, "results", {"project": "nho:p", "view": "energies"}))["tasks"]
+    entry = tasks[str(seeded.ids["s0_singlepoint"])]
+    assert entry["molecule_id"] == seeded.ids["molecule_id"] and entry["smiles"] == "CCC(C)=O"
+    assert (entry["state"], entry["type"]) == ("S0", "singlepoint")
+    assert {e["type"] for e in tasks.values()} >= {"singlepoint", "singlepoint_vert_ox"}
+
+
+def test_reactions_are_searched_without_a_project_and_counted_in_the_overview(seeded, nho):
+    found = _ok(_one(nho, "search", {"kind": "reactions"}))
+    assert {r["id"] for r in found["items"]} == {seeded.ids["reaction_id"], seeded.ids["failed_reaction"]}
+    assert {r["project"] for r in found["items"]} == {"nho/ts"}
+    reactions = _ok(_one(nho, "status", {}))["reactions"]
+    assert reactions["total"] == 2 and reactions["failed"] == 1
+
+
+def test_an_extend_dry_run_says_what_each_molecule_gains_and_keeps(seeded, nho):
+    out = _ok(_one(nho, "submit", {"spec": {"project": "nho/p", "extend": True, "request_spec_ir": True},
+                                   "dry_run": True}))
+    [entry] = out["queued"]
+    assert entry["adds"] == {"states": [], "categories": ["IR"], "singlepoints": False}
+    assert entry["kept_tasks"] == len(service.status(nho, molecule_id=seeded.ids["molecule_id"])["tasks"])
+
+
+def test_a_files_export_is_one_zip_download(seeded, nho):
+    import io
+    import zipfile
+
+    started = _ok(_one(nho, "export", {"project": "nho:p", "format": "files"}))
+    op = _poll(nho, started["id"])
+    route = f"/api/jobs/{started['id']}/download"
+    assert op["status"] == "successful" and op["download"]["path"] == route
+    got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "operation_id": started["id"]}))
+    assert got["filename"] == "p_files.zip" and got["download"]["path"] == route
+    response = seeded.client.get(route, headers=seeded.keys["nho"])
+    assert response.status_code == 200 and response.headers["content-type"] == "application/zip"
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert any(n.startswith("p/molecules/") and n.endswith("opt.xyz") for n in names), names
+
+
+def test_header_fields_say_only_admin_creates_headers(seeded, nho):
+    spec = _tools()["submit"].input_schema["$defs"]["Submission"]["properties"]
+    for slot in ("confsearch", "optimization", "singlepoint"):
+        assert "search(kind='headers')" in spec[f"header_{slot}_id"]["description"]
+        assert "only admin creates headers" in spec[f"header_{slot}"]["description"]
+    body = _refused(_one(nho, "submit", {"spec": {"project": "hints", "smiles": "CCO",
+                                                  "header_singlepoint": "! PBE def2-SVP\n"}}), 403, "forbidden")
+    assert "only admin creates headers" in body["detail"] and "search kind headers" in body["detail"]
+
+
+def test_a_running_reactions_summary_has_the_reaction_energy(seeded, nho):
+    detail = _ok(_one(nho, "status", {"project": "nho:ts", "reaction_id": seeded.ids["failed_reaction"],
+                                      "detail": "detailed"}))
+    species = detail["results"]["species"]
+    de = sum(s["e_sp"] for s in species["products"]) - sum(s["e_sp"] for s in species["reactants"])
+    de *= HARTREE_TO_KCAL
+    assert detail["summary"]["dE_r_kcal"] == pytest.approx(de, abs=1e-3)
+    assert detail["summary"]["dG_r_kcal"] is not None and detail["summary"]["dG_fwd_kcal"] is None
+
+
+def test_the_instructions_ask_for_plain_language():
+    async def main():
+        async with Client(build_server()) as client:
+            return client.instructions
+    assert "plain language" in anyio.run(main)

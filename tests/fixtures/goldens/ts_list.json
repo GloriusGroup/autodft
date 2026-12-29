@@ -4,6 +4,7 @@
  "body": [
   {
    "id": 1,
+   "project": "nho/ts",
    "reaction": "C#N>>[C-]#[NH+]",
    "host_molecule_id": 5,
    "kind": "1to1",
@@ -48,6 +49,7 @@
   },
   {
    "id": 2,
+   "project": "nho/ts",
    "reaction": "[C-]#[NH+]>>C#N",
    "host_molecule_id": 6,
    "kind": "1to1",
@@ -77,8 +79,8 @@
     "dE_fwd_kcal": null,
     "dG_rev_kcal": null,
     "dE_rev_kcal": null,
-    "dG_r_kcal": null,
-    "dE_r_kcal": null,
+    "dG_r_kcal": 0.0,
+    "dE_r_kcal": 0.0,
     "imaginary_cm": null,
     "irc": null,
     "conformers": 0,

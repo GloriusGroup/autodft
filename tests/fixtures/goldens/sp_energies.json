@@ -5,42 +5,82 @@
   "name": "nho/p",
   "tasks": {
    "10": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "S0",
+    "type": "singlepoint",
     "energy": -232.2423125176,
     "gibbs": -232.1583502976
    },
    "11": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "S0",
+    "type": "singlepoint_vert_ox",
     "energy": -231.9763118629,
     "gibbs": null
    },
    "12": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "S0",
+    "type": "singlepoint_vert_red",
     "energy": -231.9753118629,
     "gibbs": null
    },
    "13": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "S0",
+    "type": "singlepoint_vert_spin_change",
     "energy": -231.9743118629,
     "gibbs": null
    },
    "15": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "T1",
+    "type": "singlepoint",
     "energy": -232.1423125176,
     "gibbs": -232.0583502976
    },
    "16": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "T1",
+    "type": "singlepoint_vert_spin_change",
     "energy": -231.8743118629,
     "gibbs": null
    },
    "17": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "ox",
+    "type": "singlepoint",
     "energy": -232.0423125176,
     "gibbs": -231.9583502976
    },
    "18": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "ox",
+    "type": "singlepoint_vert_red",
     "energy": -231.7753118629,
     "gibbs": null
    },
    "19": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "red",
+    "type": "singlepoint",
     "energy": -231.9423125176,
     "gibbs": -231.8583502976
    },
    "20": {
+    "molecule_id": 1,
+    "smiles": "CCC(C)=O",
+    "state": "red",
+    "type": "singlepoint_vert_ox",
     "energy": -231.6763118629,
     "gibbs": null
    }

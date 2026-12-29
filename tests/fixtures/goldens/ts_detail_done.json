@@ -3,6 +3,7 @@
  "content_type": "application/json",
  "body": {
   "id": 1,
+  "project": "nho/ts",
   "reaction": "C#N>>[C-]#[NH+]",
   "host_molecule_id": 5,
   "kind": "1to1",

@@ -3,7 +3,8 @@
 Needs the ``mcp`` extra. The caller is the API key's user, never a tool argument; a refusal is an error result
 whose structured content is ``{"detail", "code", "status", ...}``, any other failure one with code ``internal``;
 an unknown argument is refused (``invalid_request``), other invalid arguments are the SDK's plain-text error results.
-No file content is ever a tool result: a file is named with its REST download route. The docs pages are resources.
+No file content is ever a tool result: a file is named with its REST download route, and a server-side path is
+labelled ``server_path``. The docs pages are resources.
 The verbs are synchronous; the SDK runs a sync tool on a worker thread, off the event loop.
 """
 
@@ -54,8 +55,9 @@ INSTRUCTIONS = "\n".join((
     "TS: each species must be a finished molecule of the project (submit it and wait first); submit spec.reactions",
     "with state ids from status(molecule_id); poll status(reaction_id) until successful; it holds the barriers.",
     "cancel previews by default; cancel and export(archive=True) need confirm, the exact value a refusal names.",
-    "Files are never returned inline: export writes them; status(operation_id) gives the download path.",
+    "Files are never returned inline: export writes them; status(operation_id) then gives the download route.",
     "Large views are concise by default; detail=\"detailed\" returns the full payload.",
+    "Answer the user in plain language and chemistry terms; never show them tool calls or their syntax.",
     "Details: the autodft://docs/... resources or https://niklashoelter.github.io/autodft/.",
 ))
 
@@ -106,7 +108,7 @@ class Results(Payload):
     """A view's payload; view="file" gives the fields below."""
 
     filename: Optional[str] = None
-    bytes: Optional[int] = Field(None, description="The file's size")
+    bytes: Optional[int] = Field(None, description="The file's size; null for a zip built as it downloads")
     download: Optional[Download] = None
 
 
@@ -135,10 +137,20 @@ def _result(data: dict, error: bool = False) -> CallToolResult:
                           is_error=error)
 
 
+def _server_paths(value, key: Optional[str] = None):
+    """*value* with each ``path`` (a server path, not the client's) renamed ``server_path``; a download's kept."""
+    if isinstance(value, dict):
+        return value if key == "download" else {
+            ("server_path" if k == "path" else k): _server_paths(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_server_paths(v) for v in value]
+    return value
+
+
 def _call(verb: Callable[[], dict]) -> CallToolResult:
     """*verb*'s return, or its refusal as an error result; anything else is logged and code "internal"."""
     try:
-        return _result(verb())
+        return _result(_server_paths(verb()))
     except Refused as exc:
         return _result({**exc.body(), "status": exc.status}, error=True)
     except Exception as exc:  # noqa: BLE001 - CubeError and faults, as the REST handler renders them
@@ -224,13 +236,16 @@ def _concise_conformer_status(found: dict) -> dict:
 
 
 def _concise_molecule(found: dict) -> dict:
-    """The molecule with its states' counts, and each task's id, state, type, status (a failed one's reason)."""
+    """The molecule with its states' counts, and each task's id, state, type, status (a failed one's reasons)."""
     m = found["molecule"]
 
     def task(t: dict) -> dict:
         out = {k: t[k] for k in ("id", "state_id", "type", "status")}
         if t["status"] == TaskStatus.failed.value and t["jobs"]:
-            out["fail_reason"] = max(t["jobs"], key=lambda j: j["attempt"]).get("fail_reason")
+            last = max(t["jobs"], key=lambda j: j["attempt"])
+            ran = [j for j in t["jobs"] if j.get("orca_error")]
+            out["fail_reason"] = last.get("fail_reason")
+            out["orca_error"] = ran[-1]["orca_error"] if ran else None
         return out
     return {**found,
             "molecule": {**{k: m[k] for k in ("id", "smiles", "project", "kind", "archived", "priority")},
@@ -303,7 +318,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         Next: poll status(project), or status(reaction_id) for a reaction, until done.
 
         Molecules: spec.smiles or spec.smiles_list into spec.project. Extend: spec.extend, for all of the
-        project's molecules or spec.smiles_list. TS reactions: spec.reactions, all or none.
+        project's molecules or spec.smiles_list; it only adds what each lacks and never reruns existing tasks
+        (queued lists each molecule's adds and kept_tasks). TS reactions: spec.reactions, all or none.
         dry_run checks and plans, writing nothing; atomic refuses the whole batch when any line is refused.
         A priority other than 10 is admin's. concise keeps only the SMILES checks with a warning.
         """
@@ -335,7 +351,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         No target: your overview with the cluster (breaker, hold, queue). project: its detail, per-conformer
         task status (view="molecules") or what Extend may add (view="extend"). molecule_id: {molecule, tasks}.
         reaction_id (of project if given): the reaction with its barriers. operation_id: a background export or
-        archive (poll it until status is successful or failed; a file export then names its download).
+        archive (poll it until status is successful or failed; an export then names its download). A
+        server_path is on the server and not readable by you.
         concise trims view="molecules" to counts and failed task ids, molecule_id to task statuses and a
         reaction's conformers to their values (no xyz or mode vectors).
         """
@@ -343,7 +360,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
             found = service.status(who(ctx), project=project, molecule_id=molecule_id, reaction_id=reaction_id,
                                    operation_id=operation_id, view=view)
             if operation_id is not None:
-                if found["status"] == "successful" and (found["result"] or {}).get("downloadable"):
+                files = found["kind"] == "export_files"
+                if found["status"] == "successful" and ((found["result"] or {}).get("downloadable") or files):
                     found["download"] = _download(ctx, *_file_route(found["qualified_name"], None, None, None,
                                                                     operation_id))
                 return found
@@ -359,8 +377,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
     @tool(_READ)
     def search(ctx: Context,
                kind: Annotated[service.SearchKind, Field(description="What to list")],
-               project: Annotated[Optional[str], Field(description="Only this project's items; operations and "
-                                                                   "reactions need it")] = None,
+               project: Annotated[Optional[str], Field(description="Only this project's items; operations need "
+                                                                   "it")] = None,
                status: Annotated[Optional[SearchStatus],
                                  Field(description="tasks: a task status; jobs: a SLURM state, or running/pending; "
                                                    "headers: all (admin: the deleted too)")] = None,
@@ -376,9 +394,9 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
 
         Returns {items, total}: newest first but projects (by name), the queue (by priority) and reactions (by
         id); total counts every match. tasks take project, status (a task status) and type (a task type); jobs
-        take project, status (a SLURM state, or running/pending) and task_id; molecules, queue and
-        failed_submissions take project; operations and reactions need project; headers take type (their kind)
-        and status="all".
+        take project, status (a SLURM state, or running/pending) and task_id; molecules, queue,
+        failed_submissions and reactions take project; operations need project; headers take type (their kind)
+        and status="all". Jobs name a failed one's orca_error.
         """
         return _call(lambda: service.search(who(ctx), kind, project=project, status=status, type=type,
                                             task_id=task_id, limit=limit, offset=offset))
@@ -404,12 +422,14 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         """Use to read a project's results: energies, observables and the dashboard's analyses, once it is complete.
         Next: export for files; a file itself is only ever downloaded, over REST with your API key.
 
-        conformers: the Result of every successful task (of molecule_id/task_id if given); energies,
-        densities, state_analysis, photophysics (of molecule_id if given), methods: the dashboard's payloads.
-        file: {filename, bytes, download} of task task_id's out, xyz, eldens or spindens (a density cube is built
-        first if needed), of reaction reaction_id's out, mep, irc or interp (of host task task_id if given), or
-        of the successful export operation_id. concise trims conformers to energies and compact observables
-        (omitted names the rest) and state_analysis to the lowest-energy values.
+        conformers: the Result of every successful task (of molecule_id/task_id if given). energies: E and G
+        (Eh) by singlepoint task, each with its molecule_id, smiles, state and type (type singlepoint is the
+        state's relaxed energy of one conformer). densities, state_analysis, photophysics (of molecule_id if
+        given), methods: the dashboard's payloads. file: {filename, bytes, download} of task task_id's out (a
+        failed task's too), xyz, eldens or spindens (a density cube is built first if needed), of reaction
+        reaction_id's out, mep, irc or interp (of host task task_id if given), or of the export operation_id.
+        concise trims conformers to energies and compact observables (omitted names the rest) and
+        state_analysis to the lowest-energy values.
         """
         def run() -> dict:
             identity = who(ctx)
@@ -437,7 +457,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                project: Annotated[str, Field(description="The project (owner/project, or bare for yours)")],
                format: Annotated[Literal["csv", "json", "files", "xlsx", "photophysics", "reactivity"],
                                  Field(description="csv/json: reported conformer per state; xlsx: state analysis; "
-                                                   "files: the full export tree")] = "csv",
+                                                   "files: the export tree, downloaded as one zip")] = "csv",
                all_conformers: Annotated[bool, Field(description="Every valid conformer, not only the reported "
                                                                  "one")] = False,
                keep_gbw: Annotated[bool, Field(description="files: also copy singlepoint .gbw files")] = False,
@@ -449,7 +469,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         """Use to write a project's results to files (csv, json, xlsx, the export tree), or to archive a project.
         Next: poll status(operation_id) until successful; it then names the file's path and download route.
 
-        Starts a background Operation writing format into the project's export folder on the server. archive
+        Starts a background Operation writing format into the project's export folder on the server; every
+        format, files too (as one zip of the tree), then downloads from the route status names. archive
         is Export and Delete instead (confirm = the qualified project name): it deletes the project's comp_data
         once its jobs finish. Only archive is destructive.
         """
@@ -497,17 +518,21 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                                                           "deletes")] = True,
                delete_exports: Annotated[bool, Field(description="With project: also delete its export folder")]
                = False,
+               unfinished: Annotated[bool, Field(description="With project: only its molecules with work still "
+                                                             "open, under one confirm")] = False,
                ) -> Annotated[CallToolResult, Payload]:
         """Use to delete a molecule, a project or a TS reaction for good; preview first (the default).
         Next: call again with dry_run=false and confirm, the exact value a refusal names.
 
         Deletes a molecule (confirm = its SMILES), a project (its qualified name; delete_exports also its
-        export folder) or a reaction with its host molecule (its reaction SMILES; of project if given): rows,
-        SLURM jobs and files. dry_run, the default, returns what would go and changes nothing. Irreversible.
+        export folder), every unfinished molecule of a project (unfinished=true; confirm = "unfinished in
+        <owner/project>", as the preview names it) or a reaction with its host molecule (its reaction SMILES; of
+        project if given): rows, SLURM jobs and files. Stopping running work means deleting it. dry_run, the
+        default, returns what would go and changes nothing. Irreversible.
         """
         return _call(lambda: service.cancel(who(ctx), molecule_id=molecule_id, project=project,
                                             reaction_id=reaction_id, confirm=confirm, dry_run=dry_run,
-                                            delete_exports=delete_exports))
+                                            delete_exports=delete_exports, unfinished=unfinished))
 
     return server
 

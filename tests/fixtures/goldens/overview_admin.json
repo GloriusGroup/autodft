@@ -16,6 +16,13 @@
    "running": 0,
    "pending": 0
   },
-  "queue_length": 0
+  "queue_length": 0,
+  "reactions": {
+   "total": 2,
+   "created": 0,
+   "running": 0,
+   "successful": 1,
+   "failed": 1
+  }
  }
 }

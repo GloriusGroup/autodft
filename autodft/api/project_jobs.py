@@ -262,7 +262,10 @@ def serialize(job: ProjectJob) -> dict:
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
-    return value.isoformat() if value is not None else None
+    """RFC 3339 with its offset; SQLite hands back the stored UTC without one."""
+    if value is None:
+        return None
+    return (value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
 def _loads(text: Optional[str]):
