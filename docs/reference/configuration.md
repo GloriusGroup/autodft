@@ -110,7 +110,7 @@ entries add to and override the defaults `"6.1" = "orca"` and
 | `enabled` | true | serve the dashboard and REST API from `admin run` (needs the `webapp` extra) |
 | `host` | `0.0.0.0` | listen address |
 | `port` | 8080 | listen port (8085 in `config/reaction.toml`) |
-| `mcp` | false | serve MCP at `/mcp` (needs the `mcp` extra) |
+| `mcp` | false | serve MCP at `/mcp` (needs the `mcp` extra; true in `config/reaction.toml`) |
 
 ## [security]
 
