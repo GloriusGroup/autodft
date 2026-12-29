@@ -54,36 +54,87 @@ A client configured in JSON (for Claude Code, a project's `.mcp.json`):
 
 | Tool | Kind | Notes |
 | --- | --- | --- |
-| `submit(spec, dry_run, atomic)` | write | `spec` is the submission (molecules, `extend` or `reactions`) |
-| `status(project, molecule_id, reaction_id, operation_id, view)` | read | poll an export with `operation_id` |
+| `submit(spec, dry_run, atomic, detail)` | write | `spec` is the submission (molecules, `extend` or `reactions`) |
+| `status(project, molecule_id, reaction_id, operation_id, view, detail)` | read | poll an export with `operation_id` |
 | `search(kind, project, status, type, task_id, limit, offset)` | read | `limit` 1–500, default 50 |
-| `results(project, view, molecule_id, task_id, file, reaction_id, operation_id, offset, max_bytes)` | read | `view="file"` returns the content, 256 KiB per call by default, up to 1 MiB; an xlsx comes base64 |
-| `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; fetch the file with `results(view="file", operation_id=…)` |
+| `results(project, view, molecule_id, task_id, file, reaction_id, operation_id, detail)` | read | `view="file"` names a file and its download route |
+| `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background |
 | `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
 | `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
 
 `spec` takes the fields of the REST submit body (see
 [Submitting](../guide/submitting.md#cli-flags-and-rest-fields)).
 
+## Playbook
+
+An agent sees only what the server sends, so the playbook is in the
+`initialize` instructions:
+
+- **Library:** `submit` with `dry_run=True` and read `rejected`; `submit`;
+  poll `status(project)` until its status is `complete` (or
+  `complete_with_failures`); then `results`.
+- **Transition states:** every species must be a finished molecule of the
+  project, so submit and wait first; submit `spec.reactions` with the state
+  ids from `status(molecule_id)`; poll `status(reaction_id)`, which holds the
+  barriers.
+- `cancel` and `export(archive=True)` need `confirm`, the exact value a
+  refusal names.
+
+Each tool description starts with when to use it and the usual next step.
+
+## Output policy
+
+Tool results carry values (energies, barriers, rates, shifts, statuses, ids),
+never file content. `results(view="file")` returns the file's `filename`,
+`bytes` and `download` (`method`, the REST `path`, and the `url` on this
+server); fetch it there with your API key. `export` writes files on the server;
+once `status(operation_id)` is `successful`, a csv, json, xlsx, photophysics or
+reactivity export also carries `download`, beside `result.path`.
+
+## Detail
+
+`submit`, `status` and `results` take `detail`: `concise` (the default) or
+`detailed` (the payload the REST API returns). Concise changes only the large
+views; the rest are the same either way.
+
+| Call | Concise keeps |
+| --- | --- |
+| `submit` | the SMILES checks with a warning |
+| `status(project, view="molecules")` | per state: task status counts, failed task ids, conformers that lost bonds |
+| `status(molecule_id)` | the molecule's states with counts; each task's id, state, type, status and a failed one's reason |
+| `status(reaction_id)` | the reaction without its conformers' xyz and mode vectors |
+| `results(view="conformers")` | energies, exclusion and the compact observables; `omitted` names the rest |
+| `results(view="state_analysis")` | per molecule the lowest-energy triplet, ox and red values and the picked conformers |
+
+## Resources
+
+The docs pages are read-only resources, `text/markdown`, read from the
+repository's `docs/` at each request: `autodft://docs/index`,
+`autodft://docs/guide/submitting`, `autodft://docs/guide/transition-states`,
+`autodft://docs/guide/photophysics`, `autodft://docs/guide/results`,
+`autodft://docs/reference/mcp` and `autodft://docs/reference/configuration`.
+An install without the repository's `docs/` offers none. A refusal that
+points at `docs/<page>.md` means the resource `autodft://docs/<page>`.
+
 ## Discovery
 
-A client learns everything from the server:
-
-- **`initialize`** returns the server name `autodft`, its version and short
-  instructions: what autodft does, that projects are `owner/project` (a bare
-  name is yours), and that `cancel` and `export(archive)` preview or need
-  `confirm`.
-- **`tools/list`** gives each tool a description whose first line says when to
-  use it, an input schema in which every argument and every `spec` field
-  (`$defs`) has a description, an output schema, and hints: `status`,
-  `search` and `results` are `readOnlyHint` (and idempotent); `submit` writes
-  but is not destructive; `export`, `rerun` and `cancel` are
-  `destructiveHint`. No tool is open-world.
+- **`initialize`** returns the server name `autodft`, its version and the
+  playbook.
+- **`tools/list`** gives each tool's description, an input schema in which
+  every argument and every `spec` field (`$defs`) has a description, an
+  output schema, and hints: `status`, `search` and `results` are
+  `readOnlyHint` (and idempotent); `submit` writes but is not destructive;
+  `export`, `rerun` and `cancel` are `destructiveHint`. No tool is
+  open-world.
+- **`resources/list`** and **`resources/read`** serve the docs pages.
 - **`tools/call`** returns `structuredContent`, with the same JSON as text
   content.
 
 A refusal is an error result (`isError`) whose structured content is
-`{"detail", "code", "status", ...}`, with the [REST error codes](rest.md#errors);
-an argument a tool does not take is refused with `invalid_request`, naming it.
+`{"detail", "code", "status", ...}`, with the [REST error codes](rest.md#errors).
+Refusals met in normal use say what to do next: an unknown id points at
+`search`, a missing confirmation names the exact value, and an invalid SMILES,
+a species not ready for a reaction or a refused Extend points at its docs page.
+An argument a tool does not take is refused with `invalid_request`, naming it.
 Other invalid arguments are the SDK's plain-text error results, and any other
 failure has code `internal` (status 500).
