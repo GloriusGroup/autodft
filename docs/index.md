@@ -28,15 +28,4 @@ flowchart LR
 4. Failed jobs are retried with more resources or adjusted settings, up to a
    fixed number of attempts.
 
-## Where to start
-
-- New here: [Getting started](getting-started.md) takes you from install to
-  your first result.
-- Submitting work: [Submitting](guide/submitting.md),
-  [Photophysics](guide/photophysics.md),
-  [Transition states](guide/transition-states.md).
-- Reading results: [Results and exports](guide/results.md).
-- Running the controller: [Operations](operations.md).
-- Lookups: [CLI](reference/cli.md), [REST and MCP API](reference/api.md),
-  [Configuration](reference/configuration.md).
-- Changing the code: [Development](development.md).
+New here? Start with [Getting started](getting-started.md).

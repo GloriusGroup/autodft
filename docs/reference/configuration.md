@@ -93,7 +93,8 @@ none).
 
 ## [orca.versions]
 
-ORCA binary per version on the compute nodes, as absolute paths. Your file's
+ORCA binary per version on the compute nodes: an absolute path (recommended;
+ORCA needs one for parallel runs) or a name on the nodes' `PATH`. Your file's
 entries add to and override the defaults `"6.1" = "orca"` and
 `"7.0" = "orca"`. See [ORCA versions](../operations.md#orca-versions).
 

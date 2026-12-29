@@ -5,8 +5,11 @@ This page is for whoever runs the controller.
 ## Running the controller
 
 ```bash
-python -m autodft admin run --config config/reaction.toml
+autodft admin run --config config/local.toml
 ```
+
+`python -m autodft` is the same command as `autodft`; use
+`.venv/bin/python -m autodft …` when the virtualenv is not activated.
 
 One process runs the worker loop (a tick every `loop_interval_seconds`) and,
 with `[api] enabled = true`, the dashboard and API. Run it inside `screen` or
@@ -16,8 +19,8 @@ with `[api] enabled = true`, the dashboard and API. Run it inside `screen` or
 **One host only.** The database is SQLite on a shared filesystem, which must
 be opened from a single host. `admin run` takes `<data_path>/controller.lock`
 (host, pid, start time) and refuses to start while it names a live controller
-or another host. Every other command exits 1 when the lock names another
-host, so run them on the controller host. A lock left by a killed controller
+or another host. Every command, `admin run` included, exits 1 when the lock
+names another host, so run them all on the controller host. A lock left by a killed controller
 on the same host is taken over; to move the controller to another host, stop
 it first, or delete a lock whose controller is certainly gone.
 
@@ -33,7 +36,7 @@ kill -INT <pid>
 runs a single tick. Never point either at the live database.
 
 ```bash
-python -m autodft admin run --config test.toml --scheduler local --once
+autodft admin run --config test.toml --scheduler local --once
 ```
 
 **Requirements.** `admin run` refuses to start without the `webapp` extra while
@@ -53,7 +56,7 @@ After an update that changes the parsers, store the parsed results of older
 jobs once (otherwise every read re-parses their files):
 
 ```bash
-autodft admin backfill-results --config config/reaction.toml [--project owner/project]
+autodft admin backfill-results --config config/local.toml [--project owner/project]
 ```
 
 It is safe to run while the controller runs, and safe to repeat.
@@ -75,7 +78,9 @@ default_version = "7.0"
 "7.0" = "/mnt/share/public/software/orca-7.0.0-gxtb/orca"
 ```
 
-Paths are absolute; no `module load` happens. Each job records the release
+Give absolute paths (a bare name such as the default `orca` is looked up on
+the compute node's `PATH`); no `module load` happens. Your file's entries are
+merged into the defaults, so a version you do not list keeps `"orca"`. Each job records the release
 that ran it, and the Methods page and exports flag a project whose jobs ran
 on more than one.
 
@@ -120,8 +125,9 @@ A task fails at once when:
 - its pending job can never run (squeue reason `PartitionConfig`,
   `PartitionTimeLimit`, `MaxMemPerLimit`, `BadConstraints`,
   `DependencyNeverSatisfied`): the job is cancelled and fails as
-  `unsatisfiable: <Reason>`. More than ten such jobs in one tick are taken as
-  a cluster-side change: nothing is cancelled and a critical is logged;
+  `unsatisfiable: <Reason>`. When more than ten pending jobs show the same
+  reason in one tick, that is taken as a cluster-side change: nothing is
+  cancelled that tick and a critical is logged;
 - the failure would repeat on every retry (`Excited Root`, `LibXC Needed`,
   `S1 Stays Bound`, `g-xTB Unavailable (ran GFN2-xTB)`);
 - a failure no retry strategy changes repeats after one unchanged rerun
@@ -170,28 +176,37 @@ after `Excited Root`, `SCF Convergence` or `Imaginary Frequencies`, which
 restart from the seed.
 
 Every retried job records which strategy changed which lines of its
-`input.inp` or `submit.cmd` in `retry_actions`. It shows in the molecule
-detail (`autodft status --molecule <id>`), the exports' `retry_actions`
-column, `molecule.json` and the Methods page.
+`input.inp` or `submit.cmd` in `retry_actions`. It shows in
+`autodft status --molecule <id> --json`, `GET /api/molecules/{id}`, the
+exports' `retry_actions` column, `molecule.json` and the Methods page.
 
-## Recovering
+## Rerun and cancel
 
 ```bash
-autodft rerun --config config/reaction.toml --task 17            # a failed task back to created
-autodft rerun --config config/reaction.toml --task 17 --force    # any status; deletes what was built on it
-autodft rerun --config config/reaction.toml --project admin/phenols   # every failed task of a project
-autodft rerun --config config/reaction.toml --all                # every failed task
-autodft rerun --config config/reaction.toml --reaction 5         # a TS reaction, from its failed stage
+autodft rerun --config config/local.toml --task 17            # a failed task back to created
+autodft rerun --config config/local.toml --task 17 --force    # any status; deletes what was built on it
+autodft rerun --config config/local.toml --project admin/phenols   # every failed task of a project
+autodft rerun --config config/local.toml --all                # every failed task
+autodft rerun --config config/local.toml --reaction 5         # a TS reaction, from its failed stage
 ```
 
 All take `--dry-run`. A requeued task gets a fresh set of attempts. `--force`
 deletes the task's jobs and every task built on its results (singlepoints,
 category jobs, ESD rates), with their files. A task with a job SLURM may be
 running is refused (skipped in bulk), and so is a task of an archived project
-or of one with an export running.
+or of one with an export running. A submission that failed before expansion
+(e.g. bad SMILES) is fixed by resubmitting.
 
-A submission that failed before expansion (e.g. bad SMILES) is fixed by
-resubmitting.
+`cancel` deletes a molecule, a project or a TS reaction: database rows, SLURM
+jobs and files, irreversibly. Without `--confirm` it only shows what would go
+and the confirmation to type (the molecule's stored SMILES, the qualified
+project name, or the reaction SMILES):
+
+```bash
+autodft cancel --config config/local.toml --molecule 7                # preview
+autodft cancel --config config/local.toml --molecule 7 --confirm 'OCC'
+autodft cancel --config config/local.toml --project admin/phenols --confirm 'admin/phenols' --delete-exports
+```
 
 ## Circuit breaker and submission hold
 
@@ -200,8 +215,9 @@ resubmitting.
 judged tasks failed, with at least `failure_breaker_min_samples` judged, that
 owner's job creation and submission stop. Other owners carry on. Fix the
 cause, then reset it in **Admin** or with
-`POST /api/admin/circuit-breaker/reset`. Category jobs (UV/Vis, NMR, SOC, ESD
-rates) and `project archived` failures do not count.
+`POST /api/admin/circuit-breaker/reset`. Category tasks (UV/Vis, NMR, SOC, ESD
+rates), transition-state tasks and `project archived` failures do not count;
+ESD's S1 and T1 optimisations do.
 
 **Submission hold.** Admin can pause all `sbatch` submission by hand
 (**Admin**, or `POST /api/admin/submission-hold`). Finished jobs are still

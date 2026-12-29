@@ -25,41 +25,20 @@ E vs SCE = ΔG (eV) − 4.42 V (absolute SCE in MeCN).
 
 ## Command line
 
-The read commands default to the checkout's `config/reaction.toml`. They take
-the **qualified** project name.
+`autodft status`, `search` and `results` show the same data in the terminal;
+`--json` prints the raw payload. See the [CLI reference](../reference/cli.md)
+for their options. For example:
 
 ```bash
-autodft status                                   # your totals
-autodft status --project admin/phenols           # progress and success rate
-autodft status --project admin/phenols --view molecules   # per-conformer status
-autodft status --molecule 42                     # one molecule's states, tasks and jobs
-autodft search projects
-autodft search molecules --project admin/phenols
-autodft search tasks --project admin/phenols --status failed
-autodft search jobs --status RUNNING
-autodft search queue                             # waiting submissions, most urgent first
-autodft search failed_submissions                # SMILES that could not be expanded
+autodft results --config config/local.toml --project admin/phenols --view energies
 ```
-
-`results` returns a project's data as the dashboard shows it:
-
-```bash
-autodft results --project admin/phenols --view energies
-autodft results --project admin/phenols --view state_analysis --json
-autodft results --project admin/phenols --view photophysics --molecule 42
-autodft results --project admin/phenols --view file --task 1234 --file out
-```
-
-Views: `conformers`, `energies`, `densities`, `state_analysis`,
-`photophysics`, `methods`, `file`. `--json` prints exactly what the
-underlying call returns.
 
 ## Exports
 
 ```bash
-autodft export --config config/reaction.toml --project admin/phenols                  # CSV
-autodft export --config config/reaction.toml --project admin/phenols --format json --all-conformers -o /tmp/phenols.json
-autodft export --config config/reaction.toml --project admin/phenols --format files --keep-gbw
+autodft export --config config/local.toml --project admin/phenols                  # CSV
+autodft export --config config/local.toml --project admin/phenols --format json --all-conformers -o /tmp/phenols.json
+autodft export --config config/local.toml --project admin/phenols --format files --keep-gbw
 ```
 
 Files go to `<export_data>/<owner>/<project>/` unless you pass `--output`.
@@ -113,10 +92,12 @@ judged, writes the export tree, then deletes each molecule's raw folder. The
 project stays browsable but cannot be exported again in `csv`, `json`, `files`
 or `reactivity`. It is refused for `admin/default`, for an archived project,
 and while an NMR reference it needs is pending. An archive cut short can be
-re-run safely. Type the project name to confirm.
+re-run safely. Type the project name to confirm. The project's photophysics
+payloads and transition-state results are frozen first, so those pages keep
+working after the raw files are gone.
 
 **Delete Project** is the same as `autodft cancel --project`. See
-[Submitting](submitting.md#rerun-and-cancel).
+[Rerun and cancel](../operations.md#rerun-and-cancel).
 
 ## Over REST
 

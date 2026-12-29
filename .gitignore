@@ -41,3 +41,6 @@ Thumbs.db
 
 # MkDocs build output
 site/
+
+# A deployment config copied from reaction.toml
+config/local.toml

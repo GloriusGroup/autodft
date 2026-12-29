@@ -65,4 +65,6 @@ mkdocs build --strict       # what CI runs
 
 Use relative links between pages (`[x](guide/submitting.md)`) so they work
 in both places. A push to `main` builds the site and deploys it to GitHub
-Pages (`.github/workflows/docs.yml`).
+Pages (`.github/workflows/docs.yml`). Set the repository's **Settings → Pages →
+Source** to **GitHub Actions** once; `enablement: true` in the workflow can
+only do that with a token that has admin rights.

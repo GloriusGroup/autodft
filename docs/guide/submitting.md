@@ -12,8 +12,8 @@ A project groups molecules. You send a **bare** name; it is stored in your
 namespace as `owner/project`, so two users can each have a `screening`.
 
 ```bash
-autodft submit --config config/reaction.toml --smiles CCO --project screening              # admin/screening
-autodft submit --config config/reaction.toml --smiles CCO --project screening --user alice # alice/screening
+autodft submit --config config/local.toml --smiles CCO --project screening              # admin/screening
+autodft submit --config config/local.toml --smiles CCO --project screening --user alice # alice/screening
 ```
 
 The CLI has no API key, so `--user` (default `admin`) names the account; it
@@ -95,14 +95,12 @@ molecules already ran on such full headers before Advanced settings existed.
 Override per submission:
 
 ```bash
-autodft submit --config config/reaction.toml --smiles CCO --project test \
+autodft submit --config config/local.toml --smiles CCO --project test \
     --sp-grid DEFGRID2 --sp-solvation SMD --sp-solvent water --opt-nprocs 16
 ```
 
-The flags are `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`,
-`--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`,
-`--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs` and
-`--{cs,opt,sp}-maxcore`. Each choice also accepts `omit` (ORCA's default).
+Every Advanced flag is listed in the [CLI reference](../reference/cli.md#submit);
+each choice also accepts `omit` (ORCA's default).
 
 **ORCA version.** `--orca-version 6.1` or `7.0` (REST `orca_version`); the
 default is `[orca] default_version`. All states of a molecule run on one
@@ -123,11 +121,8 @@ Categories add work on top of the states. Details and methods are in
 | `--nbo` | NBO | NBO 7 in every state's energy singlepoint (needs `[orca] nbo_exe`) |
 | `--reactivity` | Reactivity | Hirshfeld, polarizability, quadrupole, NBO with Wiberg indices and a kept `.gbw` in every relaxed and vertical singlepoint (needs `nbo_exe`) |
 
-Category options: `--uvvis-nroots`, `--uvvis-tda`; `--nmr-nuclei`,
-`--nmr-reference`, `--nmr-method`, `--nmr-dh-nprocs`, `--nmr-dh-maxcore`;
-`--esd-ic`, `--esd-ht`, `--esd-ht-scope`, `--esd-ht-method`,
-`--esd-temperature`, `--esd-tn-window`; `--no-eldens`, `--no-spindens`,
-`--density-grid`, `--eldens-file`, `--spindens-file`; `--nbo-keywords`.
+Each category's options and defaults are in the
+[CLI reference](../reference/cli.md#submit).
 
 ## Batches
 
@@ -135,7 +130,7 @@ Submit a CSV file: the `smiles` column if the file has a header row, else the
 first column.
 
 ```bash
-autodft submit --config config/reaction.toml --file batch.csv --project library --uvvis
+autodft submit --config config/local.toml --file batch.csv --project library --uvvis
 ```
 
 The CLI queues the whole file or nothing: if any line is refused, it prints
@@ -149,7 +144,7 @@ lines and reports each refused one in `rejected`. In Python and MCP,
 `--dry-run` runs every check and writes nothing:
 
 ```bash
-autodft submit --config config/reaction.toml --file batch.csv --project library --dry-run
+autodft submit --config config/local.toml --file batch.csv --project library --dry-run
 ```
 
 `dry_run=True` does the same in Python and MCP.
@@ -160,7 +155,7 @@ Add states or categories to molecules that already exist, without
 recomputing anything:
 
 ```bash
-autodft submit --config config/reaction.toml --extend --project admin/phenols --uvvis --request-t1
+autodft submit --config config/local.toml --extend --project admin/phenols --uvvis --request-t1
 ```
 
 Extend runs at the project's own headers, Advanced settings and ORCA version.
@@ -193,29 +188,8 @@ at a higher priority raises it; a lower one never demotes it.
 
 ## Rerun and cancel
 
-Rerun a failed task, or every failed task of a project:
-
-```bash
-autodft rerun --config config/reaction.toml --task 17
-autodft rerun --config config/reaction.toml --project admin/phenols
-```
-
-`--force` resets a task in any status and deletes everything built on it.
-See [Failure handling](../operations.md#failure-handling).
-
-Delete a molecule or a whole project. Without `--confirm` it only shows what
-would go:
-
-```bash
-autodft cancel --config config/reaction.toml --molecule 7                # preview, prints the confirmation
-autodft cancel --config config/reaction.toml --molecule 7 --confirm 'OCC'
-autodft cancel --config config/reaction.toml --project admin/phenols --confirm 'admin/phenols' --delete-exports
-```
-
-The confirmation is the molecule's stored SMILES, as the preview prints it,
-or the qualified project name.
-Deleting removes database rows, cancels SLURM jobs and deletes files, and
-cannot be undone.
+To rerun failed tasks or delete a molecule or project, see
+[Rerun and cancel](../operations.md#rerun-and-cancel).
 
 ## CLI flags and REST fields
 
@@ -228,13 +202,14 @@ cannot be undone.
 | `--uvvis`, `--ir`, `--nmr`, `--esd` | `request_spec_uvvis`, `request_spec_ir`, `request_spec_nmr`, `request_esd` |
 | `--esd-ht` | `request_esd_ht` |
 | `--densities`, `--nbo`, `--reactivity` | `request_densities`, `request_singlepoint_nbo`, `request_sp_reactivity` |
+| `--nmr-nuclei H,C,F` | `nmr_nuclei: ["H", "C", "F"]` (a list) |
 | `--no-eldens`, `--no-spindens` | `density_eldens: false`, `density_spindens: false` |
 | `--eldens-file`, `--spindens-file` | `density_eldens_file`, `density_spindens_file` |
 | `--esd-temperature`, `--esd-tn-window` | `esd_temperature_k`, `esd_tn_window_ev` |
 | `--header-confsearch`, `--header-opt`, `--header-sp` | `header_confsearch`, `header_optimization`, `header_singlepoint` (text) or `header_*_id` |
-| Advanced flags | `advanced: {"optimization": {"grid": "DEFGRID2", …}, …}` |
+| `--opt-grid DEFGRID2` and the other Advanced flags | `advanced: {"optimization": {"grid": "DEFGRID2", …}, "singlepoint": {…}, "confsearch": {…}}` |
 
-Other options keep their name with `_` for `-` (`--uvvis-nroots` →
+Other options keep their name, with `_` for `-` (`--uvvis-nroots` →
 `uvvis_nroots`). REST also takes `request_optimization` and
 `request_singlepoint` (both default true). An unknown field is refused with
 422. The full schema is at `/docs` on the dashboard.

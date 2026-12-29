@@ -39,12 +39,12 @@ on every atom, H included) overrides the automatic mapping.
 `GET /api/projects/{name}/ts/species` or the dashboard picker.
 
 ```bash
-autodft submit --config config/reaction.toml --project admin/p --reactants 12,15 --products 31
-autodft submit --config config/reaction.toml --project admin/p --reactions reactions.csv
-autodft search reactions --project admin/p
-autodft status --reaction 7
-autodft rerun --config config/reaction.toml --reaction 7      # restart at the failed stage
-autodft cancel --config config/reaction.toml --reaction 7     # preview; add --confirm '<reaction SMILES>'
+autodft submit --config config/local.toml --project admin/p --reactants 12,15 --products 31
+autodft submit --config config/local.toml --project admin/p --reactions reactions.csv
+autodft search reactions --config config/local.toml --project admin/p
+autodft status --config config/local.toml --reaction 7
+autodft rerun --config config/local.toml --reaction 7      # restart at the failed stage
+autodft cancel --config config/local.toml --reaction 7     # preview; add --confirm '<reaction SMILES>'
 ```
 
 `--mult` sets the TS multiplicity and `--mapped-smiles` the mapping. The CSV
@@ -115,13 +115,13 @@ downloads (TS `.xyz`, OptTS `.out`, NEB path and interpolation, IRC
 trajectory). From the CLI:
 
 ```bash
-autodft results --project admin/p --view file --reaction 7 --file irc
+autodft results --config config/local.toml --project admin/p --view file --reaction 7 --file irc
 ```
 
 **Export Project** adds `<project>_transition_states.json`,
 `<project>_transition_states.xlsx` and `transition_states/<id>/<stage>_<task>/`
-with each task's input, output and geometry files. **Export and Delete**
-freezes the results first.
+with each task's input, output and geometry files (see
+[Results and exports](results.md#export-project-export-and-delete-delete-project)).
 
 ## Cost
 

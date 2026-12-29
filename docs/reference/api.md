@@ -103,11 +103,14 @@ curl -s -X POST http://localhost:8085/api/submit-batch \
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/projects/{name}/export` | start an export (`?format=csv\|json\|files\|xlsx\|photophysics\|reactivity&all_conformers=&keep_gbw=`); 202 |
+| POST | `/api/projects/{name}/export` | start an export (`?format=&all_conformers=&keep_gbw=`); 202 |
 | POST | `/api/projects/{name}/archive` | Export and Delete; body `{"confirm": "<owner/project>", "all_conformers", "keep_gbw"}`; 202 |
 | GET | `/api/projects/{name}/jobs` | the project's background jobs, newest first |
 | GET | `/api/jobs/{id}` | one background job |
 | GET | `/api/jobs/{id}/download` | the file a finished export wrote |
+
+`format` is `csv`, `json`, `files`, `xlsx`, `photophysics` or `reactivity`
+(see [Exports](../guide/results.md#exports)).
 
 ### Transition states
 
@@ -207,7 +210,7 @@ from autodft.api.identity import local_admin
 from autodft.config import load_settings, set_active_settings
 from autodft.db import init_db
 
-settings = load_settings("config/reaction.toml")
+settings = load_settings("config/local.toml")
 set_active_settings(settings)
 init_db(settings)
 

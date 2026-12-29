@@ -6,16 +6,18 @@ autodft [-v | --verbose] COMMAND [OPTIONS]
 
 `-v` logs at debug level. `autodft COMMAND --help` prints the options of a
 command. The top level has seven verbs; `admin` holds the controller and the
-operator's commands. There are no aliases.
+operator's commands. There are no aliases. `python -m autodft` runs the same
+CLI.
 
 Common rules:
 
 - `--config` is required by every command that writes or serves the
   database (`submit`, `export`, `rerun`, `cancel`, every `admin` command).
   `status`, `search` and `results` default to `config/reaction.toml` of the
-  checkout they run from.
-- Every command but `admin run` exits 1 when `<data_path>/controller.lock`
-  names another host.
+  checkout they run from, so pass `--config` to them too when you use your
+  own file.
+- Every command, `admin run` included, exits 1 when
+  `<data_path>/controller.lock` names another host.
 - `--project` takes the qualified `owner/project`. A bare name that matches no
   project exits 1. Only `submit` puts a bare name into `--user`'s namespace.
 - `--json` prints exactly what the underlying `autodft.service` call returns.
@@ -60,10 +62,10 @@ The overview, or one project, molecule, reaction or export.
 
 | Option | Meaning |
 | --- | --- |
-| *(none)* | totals |
+| *(none)* | totals of every account (the CLI reads as admin) |
 | `--project` | a project's progress |
 | `--view` | with `--project`: `summary` (default), `molecules` (per-conformer status) or `extend` (what Extend may add) |
-| `--molecule <id>` | a molecule with its states, tasks and jobs |
+| `--molecule <id>` | a molecule with its states and tasks; with `--json` also each task's jobs |
 | `--reaction <id>` | a TS reaction (of `--project` if given) |
 | `--operation <id>` | a background export or archive |
 | `--json`, `--config` | |

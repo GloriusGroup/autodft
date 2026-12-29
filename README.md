@@ -9,15 +9,16 @@ database. Read the results in a web dashboard, over REST or MCP, or with the
 
 ## Quickstart
 
-Set `[storage] data_path` (a filesystem the compute nodes share) and
-`[orca.versions]` in `config/reaction.toml`, then:
+Copy `config/reaction.toml` to `config/local.toml` and set `[storage]
+data_path` (a filesystem the compute nodes share) and `[orca.versions]`; see
+[Getting started](docs/getting-started.md#configure) for the rest. Then:
 
 ```bash
 pip install -e ".[webapp]"
-autodft admin init-db --config config/reaction.toml      # logs the admin API key once
-python -m autodft admin run --config config/reaction.toml
-autodft submit --config config/reaction.toml --smiles CCO --project alcohols
-autodft status --project admin/alcohols
+autodft admin init-db --config config/local.toml      # logs the admin API key once
+autodft admin run --config config/local.toml
+autodft submit --config config/local.toml --smiles CCO --project alcohols
+autodft status --config config/local.toml --project admin/alcohols
 ```
 
 ## Documentation
