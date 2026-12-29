@@ -70,7 +70,7 @@ is FastAPI's 422. Over REST, MCP and the CLI a refusal's `detail` is cut after
 | POST | `/api/validate-smiles` | check one SMILES (`{"smiles"}`) |
 | POST | `/api/validate-smiles-batch` | check up to 100 (`{"smiles_list"}`) |
 | GET | `/api/advanced-defaults` | the Advanced defaults and choices, the ORCA versions |
-| POST | `/api/submit` | queue one molecule; 400 with the reason if refused |
+| POST | `/api/submit` | queue one molecule; 400 with the reason if refused. Returns the queue entry's `queue_id`: the molecule exists once the controller expands the entry |
 | POST | `/api/submit-batch` | queue up to 10 000 (`smiles_list`); refused lines come back in `rejected` |
 | GET | `/api/projects/{name}/extend-info` | what the project's molecules already have |
 | POST | `/api/projects/{name}/extend` | add states and categories to the project's molecules |

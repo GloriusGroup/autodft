@@ -1,7 +1,9 @@
 # MCP
 
 The seven verbs of the [Python API](python.md) are also
-[MCP](https://modelcontextprotocol.io) tools, served at `/mcp` on the
+[MCP](https://modelcontextprotocol.io) tools, `autodft_submit`,
+`autodft_status`, `autodft_search`, `autodft_results`, `autodft_export`,
+`autodft_rerun` and `autodft_cancel`, served at `/mcp` on the
 dashboard's host and port (streamable HTTP, stateless, JSON responses). There
 is no stdio server.
 
@@ -54,13 +56,13 @@ A client configured in JSON (for Claude Code, a project's `.mcp.json`):
 
 | Tool | Kind | Notes |
 | --- | --- | --- |
-| `submit(spec, dry_run, atomic, detail)` | write | `spec` is the submission (molecules, `extend` or `reactions`) |
-| `status(project, molecule_id, reaction_id, operation_id, view, detail)` | read | poll an export with `operation_id` |
-| `search(kind, project, status, type, task_id, limit, offset)` | read | `limit` 1–500, default 50; reactions need no project |
-| `results(project, view, molecule_id, task_id, file, reaction_id, operation_id, detail)` | read | `view="file"` names a file and its download route |
-| `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; `files` downloads as one zip |
-| `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
-| `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports, unfinished)` | destructive | a preview unless `dry_run=false` with the confirmation; `unfinished=true` takes a project's molecules with work still open, confirmed with `unfinished in <owner/project>` |
+| `autodft_submit(spec, dry_run, atomic, detail)` | write | `spec` is the submission (molecules, `extend` or `reactions`) |
+| `autodft_status(project, molecule_id, reaction_id, operation_id, view, detail)` | read | poll an export with `operation_id` |
+| `autodft_search(kind, project, status, type, task_id, limit, offset)` | read | `limit` 1–500, default 50; reactions need no project |
+| `autodft_results(project, view, molecule_id, task_id, file, reaction_id, operation_id, detail)` | read | `view="file"` names a file and its download route |
+| `autodft_export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; `files` downloads as one zip |
+| `autodft_rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
+| `autodft_cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports, unfinished)` | destructive | a preview unless `dry_run=false` with the confirmation; `unfinished=true` takes a project's molecules with work still open, confirmed with `unfinished in <owner/project>` |
 
 `spec` takes the fields of the REST submit body (see
 [Submitting](../guide/submitting.md#cli-flags-and-rest-fields)).
@@ -70,15 +72,20 @@ A client configured in JSON (for Claude Code, a project's `.mcp.json`):
 An agent sees only what the server sends, so the playbook is in the
 `initialize` instructions:
 
-- **Library:** `submit` with `dry_run=True` and read `rejected`; `submit`;
-  poll `status(project)` until its status is `complete` (or
-  `complete_with_failures`); then `results`.
+- **Library:** `autodft_submit` with `dry_run=True` and read `rejected`;
+  `autodft_submit`; poll `autodft_status(project)` until its status is
+  `complete` (or `complete_with_failures`), which lists the molecule ids;
+  then `autodft_results`. `autodft_submit` returns queue entries
+  (`queue_id`), not molecules: the controller makes the molecule when it
+  expands the entry (an Extend's entries name their `molecule_id`).
 - **Transition states:** every species must be a finished molecule of the
   project, so submit and wait first; submit `spec.reactions` with the state
-  ids from `status(molecule_id)`; poll `status(reaction_id)`, which holds the
+  ids from `autodft_status(molecule_id)`; poll `autodft_status(reaction_id)`, which holds the
   barriers.
-- `cancel` and `export(archive=True)` need `confirm`, the exact value a
+- `autodft_cancel` and `autodft_export(archive=True)` need `confirm`, the exact value a
   refusal names.
+- The agent cannot download files or see the user's API key: it gives the
+  user the download route.
 - Answer the user in plain language, without tool-call syntax.
 
 Each tool description starts with when to use it and the usual next step.
@@ -86,35 +93,47 @@ Each tool description starts with when to use it and the usual next step.
 ## Output policy
 
 Tool results carry values (energies, barriers, rates, shifts, statuses, ids),
-never file content. `results(view="file")` returns the file's `filename`,
+never file content. `autodft_results(view="file")` returns the file's `filename`,
 `bytes` and `download` (`method`, the REST `path`, and the `url` on this
-server); fetch it there with your API key. A failed task's `out` is named too.
-`export` writes files on the server; once `status(operation_id)` is
+server); the user fetches it with their API key, sent as
+`Authorization: Bearer <key>` or `X-AutoDFT-API-Key: <key>`. A failed task's
+`out` and a conformer search's `out` and ensemble `xyz` are named too.
+`autodft_export` writes files on the server; once `autodft_status(operation_id)` is
 `successful`, it carries `download`: the file, or for `files` the tree as one
-zip (`bytes` is null). A path on the server is labelled `server_path`; the
+zip (`bytes` is null, `result.downloadable` true). A path on the server is labelled `server_path`; the
 client cannot read it.
 
 A failed job carries `orca_error`, ORCA's own error lines (for example
 `INPUT ERROR / UNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE / …`),
-in `status(molecule_id)` and `search(kind="jobs")`. `results(view="energies")`
+in `autodft_status(molecule_id)` and `autodft_search(kind="jobs")`. `autodft_results(view="energies")`
 names each singlepoint's molecule, SMILES, state and type, and an Extend lists
 per molecule what it `adds` and how many tasks it keeps (`kept_tasks`); it
-never reruns them.
+never reruns them. A failed task whose `orca_error` is an input error carries
+`next`: resubmit with a different header, since a rerun repeats the same input
+and task reruns are admin-only.
+
+Energies, photophysics and reactions name their `method`, the singlepoint
+level and solvation (for example `wB97X-D3/def2-TZVP, CPCM(MeCN)`). A reaction
+names its current `stage` and `stage_started_at`. The overview
+(`autodft_status` with no target) has `server_time`, `open_tasks` per project
+and `typical_runtime_minutes` per task type (the median of your latest
+successful jobs). A confirmed `autodft_cancel(unfinished=true)` lists per
+molecule what was deleted and the SLURM jobs cancelled, with totals.
 
 ## Detail
 
-`submit`, `status` and `results` take `detail`: `concise` (the default) or
+`autodft_submit`, `autodft_status` and `autodft_results` take `detail`: `concise` (the default) or
 `detailed` (the payload the REST API returns). Concise changes only the large
 views; the rest are the same either way.
 
 | Call | Concise keeps |
 | --- | --- |
-| `submit` | the SMILES checks with a warning |
-| `status(project, view="molecules")` | per state: task status counts, failed task ids, conformers that lost bonds |
-| `status(molecule_id)` | the molecule's states with counts; each task's id, state, type, status and a failed one's `fail_reason` and `orca_error` |
-| `status(reaction_id)` | the reaction without its conformers' xyz and mode vectors |
-| `results(view="conformers")` | energies, exclusion and the compact observables; `omitted` names the rest |
-| `results(view="state_analysis")` | per molecule the lowest-energy triplet, ox and red values and the picked conformers |
+| `autodft_submit` | the SMILES checks with a warning |
+| `autodft_status(project, view="molecules")` | per state: task status counts, failed task ids, conformers that lost bonds |
+| `autodft_status(molecule_id)` | the molecule's states with counts; each task's id, state, type, status and a failed one's `fail_reason` and `orca_error` |
+| `autodft_status(reaction_id)` | the reaction without its conformers' xyz and mode vectors |
+| `autodft_results(view="conformers")` | energies, exclusion and the compact observables; `omitted` names the rest |
+| `autodft_results(view="state_analysis")` | per molecule the lowest-energy triplet, ox and red values and the picked conformers |
 
 ## Resources
 
@@ -132,9 +151,9 @@ points at `docs/<page>.md` means the resource `autodft://docs/<page>`.
   playbook.
 - **`tools/list`** gives each tool's description, an input schema in which
   every argument and every `spec` field (`$defs`) has a description, an
-  output schema, and hints: `status`, `search` and `results` are
-  `readOnlyHint` (and idempotent); `submit` writes but is not destructive;
-  `export`, `rerun` and `cancel` are `destructiveHint`. No tool is
+  output schema, and hints: `autodft_status`, `autodft_search` and `autodft_results` are
+  `readOnlyHint` (and idempotent); `autodft_submit` writes but is not destructive;
+  `autodft_export`, `autodft_rerun` and `autodft_cancel` are `destructiveHint`. No tool is
   open-world.
 - **`resources/list`** and **`resources/read`** serve the docs pages.
 - **`tools/call`** returns `structuredContent`, with the same JSON as text
@@ -143,7 +162,7 @@ points at `docs/<page>.md` means the resource `autodft://docs/<page>`.
 A refusal is an error result (`isError`) whose structured content is
 `{"detail", "code", "status", ...}`, with the [REST error codes](rest.md#errors).
 Refusals met in normal use say what to do next: an unknown id points at
-`search`, a missing confirmation names the exact value, and an invalid SMILES,
+`autodft_search`, a missing confirmation names the exact value, and an invalid SMILES,
 a species not ready for a reaction or a refused Extend points at its docs page.
 An argument a tool does not take is refused with `invalid_request`, naming it.
 Other invalid arguments are the SDK's plain-text error results, and any other
