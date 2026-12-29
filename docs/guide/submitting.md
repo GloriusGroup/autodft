@@ -141,7 +141,7 @@ autodft submit --config config/local.toml --file batch.csv --project library --u
 The CLI queues the whole file or nothing: if any line is refused, it prints
 why and queues none. Over REST, `POST /api/submit-batch` takes the same body
 with `smiles_list` (up to 10 000) instead of `smiles`. It queues the valid
-lines and reports each refused one in `rejected`. In Python and MCP,
+lines and reports each refused one in `rejected` (`smiles`, `detail`, `code`). In Python and MCP,
 `atomic=True` gives the all-or-nothing behaviour.
 
 ## Dry run

@@ -105,6 +105,7 @@ class TestBatch:
         assert [q["smiles"] for q in body["queued"]] == ["c1ccccc1"]
         assert body["rejected"][0]["smiles"] == "CCO"
         assert "already exists" in body["rejected"][0]["detail"]
+        assert body["rejected"][0]["code"] == "conflict"  # as the service, MCP and CLI rows carry it
 
     def test_a_queued_molecule_conflicts_like_a_stored_one(self, api):
         client, key = api

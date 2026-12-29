@@ -241,7 +241,8 @@ def test_extend_rejects_an_overlong_smiles_without_parsing_it(api, monkeypatch):
     r = client.post("/api/projects/p/extend", headers=key, json={
         "smiles_list": ["C" * 600, "CC=O"], "request_t1": True, "request_ox": True})
     assert r.status_code == 200, r.text
-    assert r.json()["rejected"] == [{"smiles": "C" * 120, "detail": "SMILES too long (>512)."}]
+    assert r.json()["rejected"] == [
+        {"smiles": "C" * 120, "detail": "SMILES too long (>512).", "code": "invalid_smiles"}]
     assert parsed == ["CC=O"]
 
 

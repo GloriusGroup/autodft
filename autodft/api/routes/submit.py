@@ -64,7 +64,7 @@ def _queued(out: dict) -> list[dict]:
 
 
 def _rejected(out: dict) -> list[dict]:
-    return [{"smiles": r["smiles"], "detail": r["detail"]} for r in out["rejected"]]
+    return [{"smiles": r["smiles"], "detail": r["detail"], "code": r["code"]} for r in out["rejected"]]
 
 
 @router.post("/api/submit")
