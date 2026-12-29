@@ -23,10 +23,10 @@ DERIVED = ("tau_s1_ns", "phi_fluorescence", "phi_isc", "phi_ic",
 # Sheets in workbook order: (title, header); rows come from _rows().
 SHEETS = (
     ("UV-Vis", ("mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-                "unweighted", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm")),
+                "unweighted", "duplicates", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm")),
     ("UV-Vis sticks", ("mol_id", "state_id", "conformer", "weight", "root", "energy_eV", "wavelength_nm", "fosc")),
     ("IR", ("mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-            "unweighted", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol")),
+            "unweighted", "duplicates", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol")),
     # Harmonic frequencies as ORCA prints them; no scale factor applied.
     ("IR sticks", ("mol_id", "state_id", "conformer", "weight", "frequency_cm_unscaled", "intensity_km_mol")),
     ("NMR", ("mol_id", "smiles", "state_id", "nucleus", "shift_ppm", "shielding_ppm", "count",
@@ -93,7 +93,7 @@ def _rows(m: dict):
 
 def _ensemble_cells(m: dict, e: dict) -> tuple:
     return (m["id"], m["smiles"], m["state_id"], e["count"], e["pending"], e["failed"],
-            e["unavailable"], e["unweighted"], e["weighting"])
+            e["unavailable"], e["unweighted"], e.get("duplicates"), e["weighting"])
 
 
 def _uvvis_rows(m: dict):

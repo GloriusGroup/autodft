@@ -95,7 +95,9 @@ or `reactivity`. It is refused for `admin/default`, for an archived project,
 and while an NMR reference it needs is pending. An archive cut short can be
 re-run safely. Type the project name to confirm. The project's photophysics
 payloads and transition-state results are frozen first, so those pages keep
-working after the raw files are gone.
+working after the raw files are gone. A photophysics payload frozen before
+duplicate conformers were weighed once is reweighed on read from the stored
+job results; where those cannot reproduce it, the frozen payload is shown.
 
 **Delete Project** is the same as `autodft cancel --project`. See
 [Rerun and cancel](../operations.md#rerun-and-cancel).

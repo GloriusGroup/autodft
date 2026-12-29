@@ -268,14 +268,14 @@ def test_build_xlsx_has_a_sheet_per_category_plus_sticks_and_esd_jobs():
 
     assert _header(wb["UV-Vis"]) == [
         "mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-        "unweighted", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm",
+        "unweighted", "duplicates", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm",
     ]
     assert _header(wb["UV-Vis sticks"]) == [
         "mol_id", "state_id", "conformer", "weight", "root", "energy_eV", "wavelength_nm", "fosc",
     ]
     assert _header(wb["IR"]) == [
         "mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable", "unweighted",
-        "weighting", "peak_cm_unscaled", "peak_intensity_km_mol",
+        "duplicates", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol",
     ]
     assert _header(wb["IR sticks"]) == [
         "mol_id", "state_id", "conformer", "weight", "frequency_cm_unscaled", "intensity_km_mol",

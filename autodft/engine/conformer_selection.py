@@ -21,6 +21,8 @@ MAX_CONFORMERS_DEFAULT = 1
 DEDUP_RMSD = "conformer_dedup_rmsd"
 # Å heavy-atom RMSD below which two conformers are one.
 DUPLICATE_RMSD = 0.1
+# kcal/mol: optimised conformers this close in energy (and within DUPLICATE_RMSD) are one.
+DUPLICATE_KCAL = 0.1
 
 
 def diverse(xyzs: list[str], energies: list[float], n: int, window: float,
@@ -56,6 +58,10 @@ def diverse(xyzs: list[str], energies: list[float], n: int, window: float,
         best = max((c for c in range(len(candidates)) if c not in picked), key=lambda c: (nearest[c], -c))
         if floor is not None and nearest[best] < floor:
             break
+        if floor is not None:
+            # Of two copies, the lower stands in.
+            best = next((c for c in range(best) if c not in picked and nearest[c] >= floor
+                         and rdMolAlign.GetBestRMS(probe, ref, c, best) < floor), best)
         picked.append(best)
         for c in range(len(candidates)):
             if c not in picked:
@@ -88,6 +94,55 @@ def distinct(xyzs: list[str], energies: list[float], n: int, floor: float) -> Op
         if all(rdMolAlign.GetBestRMS(probe, ref, p, c) >= floor for p in picked):
             picked.append(c)
     return [order[c] for c in picked]
+
+
+def copies(xyzs: list[Optional[str]], energies: list[float],
+           floor: float = DUPLICATE_RMSD, kcal: float = DUPLICATE_KCAL) -> dict[int, int]:
+    """``{index: the lower kept index it repeats}``: within *kcal* kcal/mol and *floor* Å heavy-atom RMSD.
+
+    A geometry that is missing or unreadable repeats none; only geometries of one atom list are compared.
+    """
+    order = sorted(range(len(xyzs)), key=lambda i: energies[i])
+    if not any(energies[b] - energies[a] < kcal for a, b in zip(order, order[1:])):
+        return {}
+    groups: dict[tuple, list[int]] = {}
+    for i in order:
+        elements = _elements(xyzs[i])
+        if elements is not None:
+            groups.setdefault(elements, []).append(i)
+
+    from rdkit import Chem
+    from rdkit.Chem import rdMolAlign
+
+    out = {}
+    for same in groups.values():
+        mol = _heavy_atom_conformers([xyzs[i] for i in same]) if len(same) > 1 else None
+        if mol is None:
+            continue
+        ref, probe = Chem.Mol(mol), Chem.Mol(mol)
+        kept: list[int] = []
+        for c, i in enumerate(same):
+            twin = next((k for k in kept if abs(energies[i] - energies[same[k]]) < kcal
+                         and rdMolAlign.GetBestRMS(probe, ref, k, c) < floor), None)
+            if twin is None:
+                kept.append(c)
+            else:
+                out[i] = same[twin]
+    return out
+
+
+def _elements(xyz: Optional[str]) -> Optional[tuple]:
+    """*xyz*'s atomic numbers; None if it does not read."""
+    from rdkit import Chem, rdBase
+
+    if not xyz:
+        return None
+    quiet = rdBase.BlockLogs()  # noqa: F841 - logs stay blocked while it lives
+    try:
+        mol = Chem.MolFromXYZBlock(xyz)
+    except Exception:  # noqa: BLE001 - an unreadable geometry is no one's copy
+        return None
+    return tuple(a.GetAtomicNum() for a in mol.GetAtoms()) if mol is not None and mol.GetNumAtoms() else None
 
 
 def _heavy_atom_conformers(xyzs: list[str]):

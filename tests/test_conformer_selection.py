@@ -116,6 +116,24 @@ def test_sampling_stops_when_only_copies_are_left():
     assert conformer_selection.diverse(HEXANE, [0.0, 0.1, 0.5, 1.0], 2, 3.0, FLOOR) == [0, 3]
 
 
+# Gauche-gauche twice: the copy at 0.2 kcal/mol lies a little nearer the minimum than the one at 1.0.
+HEXANE_COPIES = _conformers("CCCCCC", (0, 1, 2, 3), [[180, 180, 180], [60, 180, 60], [60, 180, 180], [64, 180, 64]])
+
+
+def test_sampling_keeps_the_lower_of_two_copies():
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0) == [0, 3]
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0, FLOOR) == [0, 1]
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 3, 3.0, FLOOR) == [0, 1, 2]
+
+
+def test_copies_map_each_repeat_to_the_lower_one():
+    xyzs, kcal = ACRYLATE
+    assert conformer_selection.copies(xyzs, [0.0, 0.05, 0.62]) == {1: 0}
+    assert conformer_selection.copies(xyzs, kcal) == {}  # 0.85 kcal/mol apart
+    assert conformer_selection.copies([xyzs[1], None, xyzs[0]], [0.05, 0.0, 0.0]) == {0: 2}
+    assert conformer_selection.copies([xyzs[0], HEXANE[0], xyzs[1]], [0.0, 0.0, 0.0]) == {2: 0}
+
+
 def test_one_candidate_or_one_slot_needs_no_comparison():
     unreadable = ["not xyz", "nor this"]
     assert conformer_selection.distinct(unreadable[:1], [0.0], 3, FLOOR) == [0]
