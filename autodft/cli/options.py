@@ -24,12 +24,25 @@ def required_config_option():
     return typer.Option(..., "--config", help="Path to config TOML file (required)")
 
 
+def loaded_settings(config: Optional[str]):
+    """``load_cli_settings(config)``; a bad or missing config is printed and exits 1."""
+    from rich.markup import escape
+
+    from autodft.config import load_cli_settings
+
+    try:
+        return load_cli_settings(config)
+    except (ValueError, OSError) as exc:  # TOMLDecodeError is a ValueError
+        console.print(f"[red]{escape(str(exc))}[/red]", soft_wrap=True)
+        raise typer.Exit(code=1)
+
+
 def cli_settings(config: Optional[str]):
     """Settings of *config*, registered; exit 1 when controller.lock names another host (SQLite on NFS: one host only)."""
-    from autodft.config import load_cli_settings, set_active_settings
+    from autodft.config import set_active_settings
     from autodft.controller_lock import describe, other_host
 
-    settings = load_cli_settings(config)
+    settings = loaded_settings(config)
     holder = other_host(settings)
     if holder is not None:
         console.print(

@@ -8,7 +8,7 @@ import threading
 import typer
 from rich.console import Console
 
-from autodft.cli.options import required_config_option
+from autodft.cli.options import loaded_settings, required_config_option
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -34,9 +34,9 @@ def run(
 ) -> None:
     """Start the pipeline worker loop. Refused while <data_path>/controller.lock names a live controller."""
     from autodft import controller_lock
-    from autodft.config import load_settings, set_active_settings
+    from autodft.config import set_active_settings
 
-    settings = load_settings(config)
+    settings = loaded_settings(config)
     set_active_settings(settings)
     if settings.api.enabled and not _webapp_installed():
         console.print("[red]Not starting:[/red] the dashboard ([api] enabled) needs the webapp extra: "

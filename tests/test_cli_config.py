@@ -232,6 +232,31 @@ def test_every_command_refuses_before_the_database_when_the_controller_runs_on_a
     reset_engine()
 
 
+@pytest.mark.parametrize("command", sorted(ARGS), ids=" ".join)
+def test_a_config_error_is_printed_without_a_traceback(command, tmp_path, monkeypatch):
+    config = tmp_path / "bad.toml"
+    config.write_text(f'[storage]\ndata_path = "{tmp_path / "site"}"\n[slurm]\nbogus_key = 1\n')
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, [*command, *ARGS[command], "--config", str(config)])
+
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "slurm.bogus_key" in result.output and len(result.output.strip().splitlines()) <= 3
+
+
+@pytest.mark.parametrize("text", [None, "[storage\n"])
+def test_a_missing_or_unreadable_config_is_one_line(text, tmp_path):
+    config = tmp_path / "site.toml"
+    if text is not None:
+        config.write_text(text)
+
+    result = runner.invoke(app, ["status", "--config", str(config)])
+
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.exception
+    assert len(result.output.strip().splitlines()) == 1
+
+
 @pytest.mark.parametrize("command", [["search", "molecules"], ["rerun", "--all"]])
 def test_commands_proceed_when_the_controller_runs_on_this_host(site, command):
     config, ids, db_file = site
