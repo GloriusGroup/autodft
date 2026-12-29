@@ -1224,9 +1224,14 @@ def wipe_molecule(
 
     cancelled, scancel_warning = _cancel_scheduled_jobs(live, scheduler)
 
-    removed, freed = _remove_tree(comp_root / f"mol_{molecule_id}")
-    for host_id in hosts:
-        freed += _remove_tree(comp_root / f"mol_{host_id}")[1]
+    # Renamed out of the way first: SQLite may give the next molecule this id, and its folder name, back.
+    batch = _batch_name()
+    staged = _stage([comp_root / f"mol_{molecule_id}"], batch)
+    removal = _BackgroundRemoval(f"Molecule {molecule_id} wipe",
+                                 staged + _stage([comp_root / f"mol_{h}" for h in hosts], batch))
+    removal.run()
+    removed = bool(staged) and str(staged[0]) not in removal.orphaned
+    freed = removal.bytes_freed
     _reset_disk_usage()  # the cached total no longer describes the tree
     logger.warning(
         "WIPED molecule %d (%s) from project %r, %d job(s) cancelled",

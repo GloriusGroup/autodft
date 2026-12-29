@@ -246,6 +246,15 @@ class TestWipeMolecule:
         with pytest.raises(ValueError, match="does not exist"):
             admin_ops.wipe_molecule(session, 9999, project["comp_root"])
 
+    def test_the_folder_name_is_free_before_its_files_go(self, session, project, monkeypatch):
+        # SQLite gives the next molecule the wiped id back; it must not write into the tree being deleted.
+        target = project["victim"][0]
+        folder, seen, real = project["comp_root"] / f"mol_{target}", [], admin_ops._remove_tree
+        monkeypatch.setattr(admin_ops, "_remove_tree", lambda path: seen.append(folder.exists()) or real(path))
+        result = admin_ops.wipe_molecule(session, target, project["comp_root"])
+        assert seen == [False] and result["comp_data_removed"] and not folder.exists()
+        assert not (project["comp_root"] / admin_ops._TRASH_DIRNAME).exists()
+
 
 def _wipe(op, session, project, scheduler=None):
     roots = project["comp_root"], project["export_root"]
