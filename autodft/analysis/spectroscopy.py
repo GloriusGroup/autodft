@@ -32,10 +32,6 @@ from autodft.qm.orca.spectra_parser import IRMode
 logger = logging.getLogger(__name__)
 
 ROOM_TEMPERATURE = 298.15
-# 2: duplicate conformers weighed once. Older frozen payloads are reweighed on read where their records allow.
-FROZEN_VERSION = 2
-# The Boltzmann-averaged blocks of a molecule entry.
-AVERAGED = ("uvvis", "ir", "nmr", "nbo")
 
 
 def boltzmann_weights(
@@ -168,14 +164,17 @@ def ensemble(
     basis = weighting([c for c, _ in ready])
     have = [(c, data) for c, data in ready if basis == "equal" or _energy(c, basis) is not None]
     waiting = [c for c, _ in ready if basis != "equal" and _energy(c, basis) is None]
-    # An optimisation that re-found a lower conformer is weighed once, at the lower one's degeneracy.
+    # Optimisations that re-found one conformer weigh once: the lowest's data, the group's largest g.
     twins = conformer_selection.copies(
         [c.xyz for c, _ in have], [_energy(c, basis) * HARTREE_TO_KCAL for c, _ in have],
     ) if basis != "equal" else {}
     duplicates = [(have[i][0], have[j][0]) for i, j in sorted(twins.items())]
+    g = {id(c): c.degeneracy for c, _ in have}
+    for i, j in twins.items():
+        g[id(have[j][0])] = max(g[id(have[j][0])], have[i][0].degeneracy)
     have = [h for i, h in enumerate(have) if i not in twins]
     weights = boltzmann_weights(
-        [_energy(c, basis) for c, _ in have], degeneracies=[c.degeneracy for c, _ in have],
+        [_energy(c, basis) for c, _ in have], degeneracies=[g[id(c)] for c, _ in have],
     )
     weighted = [(c, data, w) for (c, data), w in zip(have, weights)]
     out = {
@@ -202,7 +201,7 @@ def ensemble(
         out["peak"] = peak(weighted)
     if detail:
         out["conformers"] = [
-            {"conformer_index": c.conformer_index, "opt_task_id": c.opt.id, "degeneracy": c.degeneracy,
+            {"conformer_index": c.conformer_index, "opt_task_id": c.opt.id, "degeneracy": g[id(c)],
              "weight": w, **({"connectivity_ok": False} if c.connectivity_ok is False else {}), **data}
             for c, data, w in weighted
         ]
@@ -344,10 +343,7 @@ def _analyze(project_name: str, molecule_id: Optional[int], detail: Optional[boo
                     directory_resolved = True
                 stored = _read_frozen(directory, mol)
             if stored is not None:
-                entries = stored["detail" if detail else "summary"]
-                if stored.get("version", 1) < FROZEN_VERSION:
-                    entries = _reweighed(entries, _molecule_entries(session, mol, detail, nmr_references_seen))
-                molecules.extend({**entry, "archived": True} for entry in entries)
+                molecules.extend({**entry, "archived": True} for entry in stored["detail" if detail else "summary"])
             else:
                 molecules.extend(_molecule_entries(session, mol, detail, nmr_references_seen))
     return {"project": project_name, "temperature_k": ROOM_TEMPERATURE, "molecules": molecules}
@@ -390,26 +386,6 @@ def _read_frozen(directory: Optional[Path], mol: Molecule) -> Optional[dict]:
     return stored
 
 
-def _reweighed(frozen: list[dict], fresh: list[dict]) -> list[dict]:
-    """*frozen* with *fresh*'s averages where they differ only by dropped duplicates; else *frozen* (records gone)."""
-    if [_totals(e) for e in fresh] != [_totals(e) for e in frozen] or not any(
-            e.get("duplicates") for entry in fresh for _, e in _ensembles(entry)):
-        return frozen
-    return [{**old, **{k: new[k] for k in AVERAGED if k in new}} for old, new in zip(frozen, fresh)]
-
-
-def _ensembles(entry: dict) -> list[tuple[str, dict]]:
-    """*entry*'s averaged blocks, NBO's one per state."""
-    return [(k, entry[k]) for k in ("uvvis", "ir", "nmr") if k in entry] + [
-        ("nbo", s) for s in entry.get("nbo", {}).get("states", [])]
-
-
-def _totals(entry: dict) -> tuple:
-    """*entry*'s state and each averaged block's weighted conformers, duplicates included."""
-    return entry.get("state_id"), [(k, e.get("state_id"), e["count"] + e.get("duplicates", 0))
-                                   for k, e in _ensembles(entry)]
-
-
 def freeze(project_name: str, settings) -> int:
     """Store the payload of every flagged molecule not archived yet; returns how many."""
     directory = frozen_dir(project_name, settings)
@@ -431,7 +407,7 @@ def freeze(project_name: str, settings) -> int:
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / f"mol_{mol.id}.json"
             tmp = directory / f"mol_{mol.id}.json.tmp"
-            tmp.write_text(json.dumps({"version": FROZEN_VERSION, "summary": summary, "detail": detail}))
+            tmp.write_text(json.dumps({"summary": summary, "detail": detail}))
             os.replace(tmp, path)
             written += 1
     return written

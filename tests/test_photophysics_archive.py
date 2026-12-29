@@ -242,7 +242,7 @@ class TestArchiveWaitsForNmrReferences:
 
 
 # ----------------------------------------------------------------------
-# Frozen before duplicates were weighed once
+# Archived molecules keep their frozen averages
 # ----------------------------------------------------------------------
 
 
@@ -271,9 +271,7 @@ def copies(project, settings, monkeypatch):
         m.setattr(spectroscopy.conformer_selection, "copies", lambda *a, **k: {})
         _archive(settings, monkeypatch)
     path = spectroscopy.frozen_dir("nho/p", settings) / f"mol_{project['molecule']}.json"
-    stored = json.loads(path.read_text())
-    del stored["version"]
-    path.write_text(json.dumps(_legacy(stored)))
+    path.write_text(json.dumps(_legacy(json.loads(path.read_text()))))
     return path
 
 
@@ -284,38 +282,22 @@ def _legacy(payload):
     return [_legacy(v) for v in payload] if isinstance(payload, list) else payload
 
 
-def _uvvis(project, **kwargs):
-    return spectroscopy.analyze_spectra("nho/p", use_cache=False, **kwargs)["molecules"][0]["uvvis"]
+def test_an_old_frozen_payload_is_served_unchanged(project, copies):
+    stored = json.loads(copies.read_text())
+    summary = spectroscopy.analyze_spectra("nho/p", use_cache=False)["molecules"][0]
+    detail = spectroscopy.analyze_spectra("nho/p", molecule_id=project["molecule"])["molecules"][0]
+    assert stored["summary"][0]["uvvis"]["count"] == 2
+    assert _without_archived({"molecules": [summary]}) == _without_archived({"molecules": stored["summary"]})
+    assert _without_archived({"molecules": [detail]}) == _without_archived({"molecules": stored["detail"]})
 
 
-def test_an_old_frozen_payload_is_reweighed_from_its_records(project, copies):
-    frozen = json.loads(copies.read_text())["summary"][0]["uvvis"]
-    assert (frozen["count"], frozen.get("duplicates")) == (2, None)
-    assert (_uvvis(project)["count"], _uvvis(project)["duplicates"]) == (1, 1)
-    detail = _uvvis(project, molecule_id=project["molecule"])
-    assert [c["weight"] for c in detail["conformers"]] == [pytest.approx(1.0)]
-    assert detail["duplicate_conformers"][0]["of"] == 1
-
-
-def test_an_old_frozen_payload_whose_records_are_gone_is_kept(project, copies):
-    shutil.rmtree(project["tmp_path"] / "jobs")
-    assert json.loads(copies.read_text())["summary"][0]["uvvis"] == _uvvis(project)
-
-
-def test_a_new_freeze_is_served_as_frozen(project, settings, copies):
-    path = copies
-    path.unlink()
+def test_a_new_freeze_drops_duplicates(project, settings, copies):
+    copies.unlink()
     with get_session() as session:
         mol = session.get(Molecule, project["molecule"])
         mol.archived = False
         session.add(mol)
         session.commit()
     assert spectroscopy.freeze("nho/p", settings) == 1
-    assert json.loads(path.read_text())["version"] == spectroscopy.FROZEN_VERSION
-    with get_session() as session:
-        mol = session.get(Molecule, project["molecule"])
-        mol.archived = True
-        session.add(mol)
-        session.commit()
-    shutil.rmtree(project["tmp_path"] / "jobs")
-    assert (_uvvis(project)["count"], _uvvis(project)["duplicates"]) == (1, 1)
+    uvvis = json.loads(copies.read_text())["summary"][0]["uvvis"]
+    assert (uvvis["count"], uvvis["duplicates"]) == (1, 1)

@@ -27,10 +27,22 @@ def test_a_methyl_rotamer_copy_is_weighed_once():
     # s-cis, s-cis again (its rotated methyl relaxed back), s-trans.
     pool = [_conformer(1, 0.0, xyzs[0], g=2), _conformer(2, 0.05, xyzs[1], g=3), _conformer(3, 0.62, xyzs[2])]
     out = ensemble([(c, "ok", {}) for c in pool], detail=True)
-    two = boltzmann_weights([E0, E0 + 0.62 / HARTREE_TO_KCAL], degeneracies=[2, 1])
+    # The group carries its largest g (3); conformer 1's energy and data stand for it.
+    two = boltzmann_weights([E0, E0 + 0.62 / HARTREE_TO_KCAL], degeneracies=[3, 1])
     assert _weights(out) == {1: pytest.approx(two[0]), 3: pytest.approx(two[1])}
+    assert [c["degeneracy"] for c in out["conformers"]] == [3, 1]
     assert out["count"] == 2 and out["duplicates"] == 1
     assert out["duplicate_conformers"] == [{"conformer_index": 2, "opt_task_id": 2, "of": 1}]
+
+
+def test_a_merged_group_weighs_with_its_largest_degeneracy():
+    xyzs, _ = ACRYLATE
+    # GOAT's g=754 conformer ended a hair above a g=1 copy of it.
+    pool = [_conformer(1, 0.024, xyzs[0], g=754), _conformer(2, 0.0, xyzs[1], g=1), _conformer(3, 0.62, xyzs[2])]
+    out = ensemble([(c, "ok", {}) for c in pool], detail=True)
+    two = boltzmann_weights([E0, E0 + 0.62 / HARTREE_TO_KCAL], degeneracies=[754, 1])
+    assert _weights(out) == {2: pytest.approx(two[0]), 3: pytest.approx(two[1])}
+    assert out["duplicate_conformers"] == [{"conformer_index": 1, "opt_task_id": 1, "of": 2}]
 
 
 def test_the_lower_copy_stands_whatever_the_order():
