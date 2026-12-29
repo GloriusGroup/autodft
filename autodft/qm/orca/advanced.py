@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Optional
 
@@ -79,9 +80,10 @@ def _check(stage: str, key: str, value) -> Optional[str]:
     return None
 
 
-def resolve(requested: Optional[dict], settings: Settings) -> tuple[Optional[dict], Optional[str]]:
-    """*requested* filled from the config defaults, or ``(None, error)``."""
-    full = defaults(settings)
+def resolve(requested: Optional[dict], settings: Settings,
+            base: Optional[dict] = None) -> tuple[Optional[dict], Optional[str]]:
+    """*requested* filled from *base* (the config defaults), or ``(None, error)``."""
+    full = json.loads(json.dumps(base)) if base else defaults(settings)
     if requested is None:
         return full, None
     if not isinstance(requested, dict):
@@ -234,14 +236,14 @@ def _composite_error(requested, headers: tuple) -> Optional[str]:
     return None
 
 
-def for_submission(requested, headers: tuple, settings: Settings,
-                   stored: bool = False) -> tuple[Optional[dict], Optional[str]]:
+def for_submission(requested, headers: tuple, settings: Settings, stored: bool = False,
+                   base: Optional[dict] = None) -> tuple[Optional[dict], Optional[str]]:
     """*requested* resolved for a submission with *headers*, or ``(None, error)``.
 
     A 3c header's stage gets RI and auxiliary basis omit unless *requested* sets them, which is refused
     unless *stored*: settings an entrypoint was accepted with are kept.
     """
-    full, error = resolve(requested, settings)
+    full, error = resolve(requested, settings, base)
     error = error or header_error(headers) or (None if stored else _composite_error(requested, headers))
     if error:
         return None, error

@@ -100,6 +100,10 @@ function methodsPipelineCard(p) {
                    return '<code>' + escHtml(t.trim().split('\n')[0]) + '</code>';
                }).join(', ') + '</div>';
     }).join('');
+    if ((p.advanced_mixed || []).length) {
+        headersMixed += '<div class="sa-card-note" style="color: var(--yellow);">Mixed Advanced settings in this ' +
+                        'project: ' + escHtml(p.advanced_mixed.join(', ')) + '</div>';
+    }
     var installs = Object.keys(p.orca.versions).sort().map(function (v) {
         return escHtml(v) + (v === p.orca.default_version ? ' (default)' : '') + ' <code>' +
                escHtml(p.orca.versions[v]) + '</code>';

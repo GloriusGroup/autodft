@@ -29,8 +29,7 @@ from autodft.api.identity import (
 )
 from autodft.api.submission import (
     SubmissionRefused, category_flags, check_header_access, check_molecule, check_nbo, check_options,
-    new_entrypoint, queue_entries, reject_reason, rejection_code, resolved_headers, submission_advanced,
-    submission_orca_version, target_project,
+    HEADER_SLOTS, new_entrypoint, queue_entries, reject_reason, rejection_code, submission_settings, target_project,
 )
 from autodft.config import get_active_settings
 from autodft.controller_lock import lock_path
@@ -1037,6 +1036,22 @@ def _shown(smiles: str) -> str:
     return smiles[:120] if len(smiles) > MAX_SMILES_LEN else smiles
 
 
+def submit_defaults(caller: Identity, project: str) -> dict:
+    """What a Submit naming no header, Advanced setting or ORCA version runs at in *project* (bare: the caller's)."""
+    spec = Submission(project=project)
+    with get_session() as session:
+        name = target_project(caller.username, spec)
+        headers, advanced, version, inherited = submission_settings(session, spec, name)
+        shown = {}
+        for slot, text in zip(HEADER_SLOTS, headers):
+            row = session.exec(select(ComputationHeader).where(
+                ComputationHeader.header_text == text, ComputationHeader.deleted == False)  # noqa: E712
+                .order_by(col(ComputationHeader.kind) != slot, col(ComputationHeader.id))).first() if text else None
+            shown[slot] = {"id": row.id if row else None, "text": text} if text else None
+        return {"project": name, "headers": shown, "advanced": advanced, "orca_version": version,
+                "inherited": inherited}
+
+
 def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
     single = not spec.smiles_list
     if single and not spec.smiles:
@@ -1047,11 +1062,9 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
             raise Refused(f"No user named {caller.username!r}.", 404)
         check_header_access(session, caller.is_admin, spec)
         out["project"] = project = target_project(caller.username, spec)
-        headers = resolved_headers(session, spec, project)
         if not single:
             check_nbo(spec)  # refuses the whole batch
-        advanced = submission_advanced(session, spec, project, headers)
-        orca_version = submission_orca_version(spec)
+        headers, advanced, orca_version, _ = submission_settings(session, spec, project)
         if single:
             # A lone SMILES is refused for itself before the NBO check, which then names it
             # (check_molecule below validates it again).

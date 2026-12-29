@@ -80,7 +80,8 @@ def test_resubmit_of_a_legacy_molecule_on_another_orca_version_refused(api):
     client, key, settings = api
     _bare_legacy_project(settings)
     _stored("!B3LYP def2-QZVP\n")
-    r = _submit(client, key, smiles="CCO", **{**BARE, "header_singlepoint": "!B3LYP def2-QZVP\n"})
+    # Named: a plain submit would take the project's own 6.1.
+    r = _submit(client, key, smiles="CCO", orca_version="7.0", **{**BARE, "header_singlepoint": "!B3LYP def2-QZVP\n"})
     assert r.status_code == 400 and "on ORCA 6.1, 7.0 requested" in r.json()["detail"]
 
 

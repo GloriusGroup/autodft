@@ -22,7 +22,9 @@ from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
-from autodft.qm.orca.advanced import COMPOSITE_KEYS, STAGE_KEYS, STAGES, composite_method, with_geom_floor
+from autodft.qm.orca.advanced import (
+    COMPOSITE_KEYS, STAGE_KEYS, STAGES, composite_method, stored_method_settings, with_geom_floor,
+)
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
 from autodft.qm.orca.retry import NebLadder, OptTsLadder, TightenTsOpt, build_strategies
@@ -216,18 +218,31 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     return out
 
 
+def _live_s0(session: Session, project: str) -> list[MoleculeState]:
+    return session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
+        .where(Molecule.project_name == project, species(), MoleculeState.description == "S0",
+               Molecule.archived == False)  # noqa: E712
+    ).all()
+
+
 def _headers_mixed(session: Session, project: str) -> dict[str, list[str]]:
-    """Per stage, the header texts of *project*'s S0 states when there is more than one."""
+    """Per stage, the header texts of *project*'s live S0 states when there is more than one."""
     out = {}
+    states = _live_s0(session, project)
     for stage in STAGES:
-        column = getattr(MoleculeState, f"{stage}_header_id")
-        texts = sorted(set(session.exec(
-            select(ComputationHeader.header_text).join(MoleculeState, column == ComputationHeader.id)
-            .join(Molecule, Molecule.id == MoleculeState.molecule_id)
-            .where(Molecule.project_name == project, species(), MoleculeState.description == "S0")).all()))
+        ids = {getattr(st, f"{stage}_header_id") for st in states} - {None}
+        texts = sorted({session.get(ComputationHeader, i).header_text for i in ids})
         if len(texts) > 1:
             out[stage] = texts
     return out
+
+
+def _advanced_mixed(session: Session, project: str) -> list[str]:
+    """The stages whose Advanced method settings differ between *project*'s live S0 states."""
+    settings = [stored_method_settings(state_metadata(st)) for st in _live_s0(session, project)]
+    return [stage for stage in STAGES
+            if len({json.dumps(s[stage] if s else None, sort_keys=True) for s in settings}) > 1]
 
 
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:
@@ -252,6 +267,7 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
         "orca_versions": releases,
         "orca_mixed": known if len(known) > 1 else [],
         "headers_mixed": _headers_mixed(session, project),
+        "advanced_mixed": _advanced_mixed(session, project),
     }
 
 

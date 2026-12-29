@@ -87,12 +87,15 @@ Rows 5 and 6 share their text; a header is matched by text and kind. A
 project keeps the IDs its states already hold, so one that ran before kinds
 were matched may show the default singlepoint as ID 5.
 
-A slot you leave empty takes the project's own header when its molecules all
-run at one (live) header there; the submit form preselects them when you type
-an existing project. Only a new project, or one whose molecules run at several
-headers, gets the defaults: r2SCAN-3c for the optimisation. Methods flags such
-a project ("Mixed optimization headers"). Extend always runs the project's
-headers. UV/Vis, NMR and the other singlepoint categories stay on the
+Default: the project's own method family, else r2SCAN-3c. What a submission
+leaves unnamed (a header slot, an Advanced setting, the ORCA version) is taken
+from the project when all its molecules (archived ones aside) share it: the
+header per slot (a live, method-only header), that stage's Advanced settings
+with it, and the ORCA version. A new project, or one that differs there, gets
+the defaults, and Methods flags it (mixed headers, mixed Advanced settings,
+mixed ORCA releases). The submit form shows what applies
+(`GET /api/submit-defaults?project=...`) and sends only what you change.
+Extend always runs the project's own. UV/Vis, NMR and the other singlepoint categories stay on the
 singlepoint header. ESD optimises S1 at the optimisation header, and ORCA 7
 has no TDDFT gradients for r2SCAN-3c: ESD on the default header needs
 `--orca-version 6.1` or a hybrid optimisation header (ωB97X-D3/def2-SVP).

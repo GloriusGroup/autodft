@@ -30,7 +30,7 @@ def _default(name: str):
     return SubmitRequest.model_fields[name].get_default(call_default_factory=True)
 
 
-_CONFIG_DEFAULT = r"(default: config \[advanced])"
+_CONFIG_DEFAULT = r"(default: the project's own, else config \[advanced])"
 
 
 def _shared_options(
@@ -64,13 +64,15 @@ def _shared_options(
                                              "with --extend, the project's unless given",
     ),
     header_confsearch: Optional[Path] = typer.Option(
-        None, "--header-confsearch", help="ORCA header file for conformer search (default: GOAT g-xTB)",
+        None, "--header-confsearch", help="ORCA header file for conformer search (default: the project's own, else GOAT g-xTB)",
     ),
     header_opt: Optional[Path] = typer.Option(
-        None, "--header-opt", help="ORCA header file for optimization, method only (default: r2SCAN-3c)",
+        None, "--header-opt", help="ORCA header file for optimization, method only "
+                                    "(default: the project's own method family, else r2SCAN-3c)",
     ),
     header_sp: Optional[Path] = typer.Option(
-        None, "--header-sp", help="ORCA header file for singlepoint, method only (default: wB97X-D3 / def2-TZVP)",
+        None, "--header-sp", help="ORCA header file for singlepoint, method only "
+                                   "(default: the project's own, else wB97X-D3 / def2-TZVP)",
     ),
     max_conformers_s0: int = typer.Option(_default("max_conformers_S0"), "--max-conformers-s0", help="Max conformers kept for S0"),
     max_conformers_t1: int = typer.Option(_default("max_conformers_T1"), "--max-conformers-t1", help="Max conformers kept for T1"),
@@ -139,7 +141,7 @@ def _shared_options(
     opt_maxcore: Optional[int] = typer.Option(None, "--opt-maxcore", help=f"Optimisation MB per core (250-16000) {_CONFIG_DEFAULT}"),
     sp_maxcore: Optional[int] = typer.Option(None, "--sp-maxcore", help=f"Singlepoint MB per core (250-16000) {_CONFIG_DEFAULT}"),
     orca_version: Optional[str] = typer.Option(
-        None, "--orca-version", help=r"ORCA version, a key of \[orca.versions] (default: \[orca] default_version)",
+        None, "--orca-version", help=r"ORCA version, a key of \[orca.versions] (default: the project's own, else \[orca] default_version)",
     ),
 ) -> None:
     """The molecule options of submit; a template for :func:`_with_shared_options`, never called."""

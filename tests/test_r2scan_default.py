@@ -418,3 +418,104 @@ def test_a_legacy_projects_full_headers_are_no_fallback(api):
     assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).status_code == 200
     _process(settings)
     assert _s0("CC=O")[1] == R2SCAN3C_HEADER
+
+
+# -- a plain Submit inherits the project's method family --------------------------------
+
+TIGHT_GAS = {**SETTINGS, "optimization": {**SETTINGS["optimization"], "geom_convergence": "Tight",
+                                          "solvation": "omit"}}
+
+
+def _family_project(advanced=TIGHT_GAS, version="6.1", extra=()):
+    """A seed: nho/p's CCO S0 at wB97X-D3/def2-SVP with *advanced* on ORCA *version*; *extra* more (smiles, adv, ver)."""
+    def seed(session):
+        headers = [ComputationHeader(header_text=t, kind=k) for t, k in (
+            (HEADERS["confsearch"], "confsearch"), (WB97XD3_SVP_HEADER, "optimization"),
+            (DEFAULT_HEADER_SINGLEPOINT, "singlepoint"))]
+        session.add_all(headers)
+        session.commit()
+        for smiles, adv, ver, archived in (("CCO", advanced, version, False), *extra):
+            mol = Molecule(smiles=smiles, project_name="nho/p", archived=archived)
+            session.add(mol)
+            session.commit()
+            session.add(MoleculeState(
+                molecule_id=mol.id, description="S0", multiplicity=1, charge=0,
+                metadata_json=json.dumps({"advanced": adv, "orca_version": ver}),
+                confsearch_header_id=headers[0].id, optimization_header_id=headers[1].id,
+                singlepoint_header_id=headers[2].id))
+    return seed
+
+
+def _family(tmp_path, monkeypatch, seed, user="nho"):
+    monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
+    return api_client(tmp_path, user=user, project="p", seed=seed)
+
+
+def test_a_plain_submit_inherits_the_projects_advanced_and_orca_version(tmp_path, monkeypatch):
+    with _family(tmp_path, monkeypatch, _family_project()) as (client, key, settings):
+        assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).status_code == 200
+        _process(settings)
+        _, text, meta = _s0("CC=O")
+        assert text == WB97XD3_SVP_HEADER and meta["orca_version"] == "6.1"
+        assert advanced.method_settings(meta["advanced"]) == advanced.method_settings(TIGHT_GAS)
+
+
+def test_what_the_request_names_wins(tmp_path, monkeypatch):
+    with _family(tmp_path, monkeypatch, _family_project()) as (client, key, settings):
+        r = client.post("/api/submit", headers=key, json={
+            "smiles": "CC=O", "project": "p", "orca_version": "7.0",
+            "advanced": {"optimization": {"geom_convergence": "Normal"}}})
+        assert r.status_code == 200, r.text
+        _process(settings)
+        meta = _s0("CC=O")[2]
+        assert meta["orca_version"] == "7.0"
+        # The named key wins; the rest of the stage is still the project's.
+        assert meta["advanced"]["optimization"] == {**TIGHT_GAS["optimization"], "geom_convergence": "Normal"}
+
+
+def test_a_mixed_project_gets_the_defaults_and_flags(tmp_path, monkeypatch):
+    seed = _family_project(extra=(("CC#N", SETTINGS, "7.0", False),))
+    with _family(tmp_path, monkeypatch, seed) as (client, key, settings):
+        assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).status_code == 200
+        _process(settings)
+        meta = _s0("CC=O")[2]
+        assert meta["orca_version"] == settings.orca.default_version
+        assert meta["advanced"]["optimization"] == SETTINGS["optimization"]
+        assert _s0("CC=O")[1] == WB97XD3_SVP_HEADER  # one header text: still the project's
+        pipeline = client.get("/api/projects/p/methods", headers=key).json()["pipeline"]
+        assert pipeline["advanced_mixed"] == ["optimization"]
+        assert pipeline["headers_mixed"] == {}
+
+
+def test_archived_molecules_are_not_counted(tmp_path, monkeypatch):
+    seed = _family_project(extra=(("CC#N", SETTINGS, "7.0", True),))
+    with _family(tmp_path, monkeypatch, seed) as (client, key, settings):
+        defaults = client.get("/api/submit-defaults", headers=key, params={"project": "p"}).json()
+        assert defaults["orca_version"] == "6.1"
+        pipeline = client.get("/api/projects/p/methods", headers=key).json()["pipeline"]
+        assert pipeline["advanced_mixed"] == [] and pipeline["headers_mixed"] == {}
+
+
+@pytest.mark.parametrize("project", ["p", "new"])
+def test_submit_defaults_are_what_a_plain_submit_stores(tmp_path, monkeypatch, project):
+    with _family(tmp_path, monkeypatch, _family_project()) as (client, key, settings):
+        shown = client.get("/api/submit-defaults", headers=key, params={"project": project}).json()
+        assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": project}).status_code == 200
+        _process(settings)
+        ids, (_, text, meta) = _ids("CC=O"), _s0("CC=O")
+        assert shown["project"] == f"nho/{project}"
+        assert [shown["headers"][s]["text"] for s in ("confsearch", "optimization", "singlepoint")][1] == text
+        with get_session() as session:
+            assert [session.get(ComputationHeader, i).header_text for i in ids] == [
+                shown["headers"][s]["text"] for s in ("confsearch", "optimization", "singlepoint")]
+        assert (shown["advanced"], shown["orca_version"]) == (meta["advanced"], meta["orca_version"])
+        assert shown["inherited"] == ({"headers": ["confsearch", "optimization", "singlepoint"],
+                                       "advanced": ["confsearch", "optimization", "singlepoint"],
+                                       "orca_version": True} if project == "p"
+                                      else {"headers": [], "advanced": [], "orca_version": False})
+
+
+def test_an_admins_bare_name_is_the_admins_own_project(tmp_path, monkeypatch):
+    with _family(tmp_path, monkeypatch, _family_project(), user=None) as (client, key, settings):
+        shown = client.get("/api/submit-defaults", headers=key, params={"project": "p"}).json()
+        assert shown["project"] == "admin/p" and shown["headers"]["optimization"]["text"] == R2SCAN3C_HEADER

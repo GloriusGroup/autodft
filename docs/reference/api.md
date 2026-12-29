@@ -69,6 +69,7 @@ is FastAPI's 422.
 | POST | `/api/validate-smiles` | check one SMILES (`{"smiles"}`) |
 | POST | `/api/validate-smiles-batch` | check up to 100 (`{"smiles_list"}`) |
 | GET | `/api/advanced-defaults` | the Advanced defaults and choices, the ORCA versions |
+| GET | `/api/submit-defaults?project=` | the headers, Advanced settings and ORCA version a Submit naming none of them gets in the project, and which came from the project |
 | POST | `/api/submit` | queue one molecule; 400 with the reason if refused |
 | POST | `/api/submit-batch` | queue up to 10 000 (`smiles_list`); refused lines come back in `rejected` |
 | GET | `/api/projects/{name}/extend-info` | what the project's molecules already have |
