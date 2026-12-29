@@ -291,10 +291,10 @@ def _cut_short(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("arrives", [True, False])
-def test_a_cut_short_output_waits_through_ticks(run, tmp_path, monkeypatch, arrives):
+def test_a_cut_short_output_waits_through_ticks(run, tmp_path, arrives):
     """Within the grace the job stays unjudged and nothing is resubmitted; past it, it fails and retries."""
     worker, cluster, _ = run
-    monkeypatch.setattr(state_machine, "OUTPUT_GRACE_SECONDS", 120)
+    state_machine.OUTPUT_GRACE_SECONDS = 120  # fake_cluster restores it on exit
     cluster.play("singlepoint", _cut_short(tmp_path))
     _submit(**LEAN)
     for _ in range(8):
