@@ -57,13 +57,13 @@ function renderSaMetaLine(payload) {
 function renderSaColumn(title, items) {
     var rows = items.map(function (it) {
         return '<div class="sa-metric">' +
-               '<div class="sa-metric-label">' + escHtml(it.label) + '</div>' +
+               '<div class="sa-metric-label">' + symHtml(it.label) + '</div>' +
                '<div class="sa-metric-value">' + it.valueHtml + '</div>' +
                (it.note ? '<div class="sa-metric-sub">' + escHtml(it.note) + '</div>' : '') +
                '</div>';
     }).join('');
     return '<div class="sa-col">' +
-           '<div class="sa-col-title">' + escHtml(title) + '</div>' +
+           '<div class="sa-col-title">' + symHtml(title) + '</div>' +
            rows +
            '</div>';
 }
@@ -377,8 +377,9 @@ function ppNmr(nmr) {
                        escHtml(s.atoms.map(function (a) { return a + 1; }).join(', ')) + '</td></tr>';
             }).join('');
             parts.push('<div class="pp-plot"><div class="pp-plot-title">' + head + ' · ' + escHtml(ppCounts(nmr)) +
-                       '</div><table class="pp-nmr"><thead><tr><th>σ (ppm)</th><th>Δσ (ppm)</th><th>C<sub>Q</sub> (MHz)</th>' +
-                       '<th>η</th><th>Atoms</th></tr></thead><tbody>' + asRows + '</tbody></table></div>');
+                       '</div><table class="pp-nmr"><thead><tr><th><span class="sym">σ (ppm)</span></th><th><span class="sym">Δσ (ppm)</span></th>' +
+                       '<th><span class="sym">C<sub>Q</sub> (MHz)</span></th>' +
+                       '<th><span class="sym">η</span></th><th>Atoms</th></tr></thead><tbody>' + asRows + '</tbody></table></div>');
             return;
         }
         if (ref.status === 'ok') {
@@ -396,7 +397,7 @@ function ppNmr(nmr) {
         }).join('');
         parts.push('<div class="pp-plot"><div class="pp-plot-title">' + head + ' · ' +
                    escHtml(ppCounts(nmr)) + (nmr.equivalence === 'none' ? ' · no symmetry averaging' : '') +
-                   '</div><table class="pp-nmr"><thead><tr><th>δ (ppm)</th><th>n</th><th>Atoms</th></tr></thead><tbody>' +
+                   '</div><table class="pp-nmr"><thead><tr><th><span class="sym">δ (ppm)</span></th><th><span class="sym">n</span></th><th>Atoms</th></tr></thead><tbody>' +
                    rows + '</tbody></table></div>');
     });
     return parts.join('');

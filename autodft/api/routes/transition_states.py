@@ -60,7 +60,7 @@ def _hill(formula: Counter) -> str:
 def _species(entry: dict) -> dict:
     return {"state_id": entry["state_id"], "molecule_id": entry["molecule_id"], "smiles": entry["smiles"],
             "description": entry["description"], "charge": entry["charge"], "multiplicity": entry["multiplicity"],
-            "formula": _hill(entry["formula"])}
+            "formula": _hill(entry["formula"]), "e_sp_eh": entry["e_sp"], "g_eh": entry["g"]}
 
 
 def _family(entry: dict) -> str:
@@ -102,7 +102,8 @@ def _state_ids(text: str) -> list[int]:
 
 @router.get("/api/projects/{name}/ts/candidates")
 def api_ts_candidates(name: ProjectName, reactants: str = Query(...)):
-    """Product singles and pairs for the reactant states, with the TS multiplicities each allows (design 3.4)."""
+    """Product singles and pairs for the reactant states, with the TS multiplicities each allows (design 3.4)
+    and the existing reactions to them."""
     try:
         ids = _state_ids(reactants)
     except ValueError:
@@ -111,6 +112,7 @@ def api_ts_candidates(name: ProjectName, reactants: str = Query(...)):
         raise Refused("pick one or two reactants")
     with get_session() as session:
         found, skipped = species.species_report(session, name)
+        existing = engine.existing_reactions(session, name, ids)
     entries = {e["state_id"]: e for e in found}
     for state_id in ids:
         if state_id not in entries:
@@ -125,8 +127,12 @@ def api_ts_candidates(name: ProjectName, reactants: str = Query(...)):
     singles, pairs = [], []
     for candidate in species.candidates(found, picked):
         prod_ms = [p["multiplicity"] for p in candidate.products]
+        # Unmapped reactions create would refuse as the same one (409).
+        taken = existing.get(tuple(sorted(p["state_id"] for p in candidate.products)), {})
         item = {"products": [_species(p) for p in candidate.products], "allowed": candidate.allowed,
                 "default": candidate.allowed[0],
+                "existing": [{"multiplicity": m, "reaction_id": i} for m, i in sorted(taken.items())
+                             if m in candidate.allowed],
                 "open_shell_singlet": 1 in candidate.allowed and (species.open_shell_singlet_warning(react_ms, 1)
                                                                   or species.open_shell_singlet_warning(prod_ms, 1))}
         (singles if len(candidate.products) == 1 else pairs).append(item)

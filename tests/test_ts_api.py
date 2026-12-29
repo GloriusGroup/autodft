@@ -202,6 +202,38 @@ def test_candidates_list_singles_and_pairs_of_the_same_family_and_version(env):
     assert [[p["state_id"] for p in c["products"]] for c in hcn["singles"]] == [[ids["hnc"]]]
 
 
+def test_species_and_candidates_carry_the_energies(env):
+    client, keys, _, ids = env
+    [fam] = [f for f in client.get(URL + "/species", headers=keys["nho"]).json()["families"]
+             if f["orca_version"] == "7.0"]
+    assert {(s["e_sp_eh"], s["g_eh"]) for s in fam["species"]} == {(-1.0, -0.9)}
+    body = client.get(f"{URL}/candidates?reactants={ids['hcn']}", headers=keys["nho"]).json()
+    assert (body["singles"][0]["products"][0]["e_sp_eh"], body["reactants"][0]["g_eh"]) == (-1.0, -0.9)
+
+
+def test_candidates_name_the_existing_reactions_create_would_refuse(env):
+    client, keys, settings, ids = env
+    with get_session() as session:
+        other = _species(session, "hnc", "[C-]#[NH+]")
+        session.commit()
+
+    def existing(r="hcn"):
+        body = client.get(f"{URL}/candidates?reactants={ids[r]}", headers=keys["nho"]).json()
+        return {c["products"][0]["state_id"]: c["existing"] for c in body["singles"]}
+
+    assert existing() == {ids["hnc"]: [], other: []}
+    [row] = _create(client, keys, ids).json()["created"]
+    with get_session() as session:  # a mapped reaction is another one: create accepts it again unmapped
+        ts.create_reaction(session, settings, PROJECT, [ids["hcn"]], [other], mapped_smiles="[C:1]#[N:2]")
+        session.commit()
+    assert existing() == {ids["hnc"]: [{"multiplicity": 1, "reaction_id": row["id"]}], other: []}
+    # Same direction only: hnc -> hcn is free.
+    assert existing("hnc")[ids["hcn"]] == []
+    assert _create(client, keys, ids).status_code == 409
+    assert client.post(URL, json={"reactants": [ids["hcn"]], "products": [other]},
+                       headers=keys["nho"]).status_code == 200
+
+
 @pytest.mark.parametrize("query, detail", [
     ("x", "state ids"), ("1,2,3", "one or two"), ("999", "not a species"),
 ])
