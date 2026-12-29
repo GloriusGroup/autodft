@@ -368,6 +368,8 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     }
     if (extendMode) {
         delete commonBody.imag_freq_tolerance;  // S0's applies; the field only shows it
+        // Locked to the first S0's; left out, each molecule keeps its own.
+        delete commonBody.request_singlepoint_vertical_excitations;
         await submitExtend(commonBody, btn, feedback);
         return;
     }
