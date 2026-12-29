@@ -1,0 +1,39 @@
+site_name: autodft
+site_description: Automated DFT pipeline on ORCA and SLURM
+repo_url: https://github.com/niklashoelter/autodft
+docs_dir: docs
+edit_uri: ""
+
+validation:
+  anchors: warn
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guide:
+      - Submitting: guide/submitting.md
+      - Photophysics: guide/photophysics.md
+      - Transition states: guide/transition-states.md
+      - Results and exports: guide/results.md
+  - Operations: operations.md
+  - Reference:
+      - CLI: reference/cli.md
+      - REST and MCP API: reference/api.md
+      - Configuration: reference/configuration.md
+  - Development: development.md
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format

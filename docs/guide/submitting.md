@@ -1,0 +1,240 @@
+# Submitting
+
+You can submit from the dashboard (**Job Submission**), the CLI
+(`autodft submit`), the REST API (`POST /api/submit`, `/api/submit-batch`), MCP
+(the `submit` tool) or Python (`autodft.service.submit`). All of them run the
+same checks and queue the same work. This page uses the CLI; every flag maps
+to a REST field of the same meaning (table at the end).
+
+## Projects
+
+A project groups molecules. You send a **bare** name; it is stored in your
+namespace as `owner/project`, so two users can each have a `screening`.
+
+```bash
+autodft submit --config config/reaction.toml --smiles CCO --project screening              # admin/screening
+autodft submit --config config/reaction.toml --smiles CCO --project screening --user alice # alice/screening
+```
+
+The CLI has no API key, so `--user` (default `admin`) names the account; it
+must exist. Over
+REST and MCP the key's owner is the account. Names are 1–64 letters, digits,
+`.`, `_` or `-`. `reference_systems` is reserved for the NMR references.
+
+Every other command takes the **qualified** name, e.g.
+`--project alice/screening`. In a URL it is written `alice:screening`.
+
+## SMILES rules
+
+- At most 512 characters. Charge comes from the formal charges.
+- **Radicals: one dot per bracketed atom.** Write a radical centre the way
+  ChemDraw does, as a bracketed atom (`C[CH2]`, `[O]`, `C[C](C)C`). Each such
+  atom counts as one unpaired electron, whatever valences it leaves open; the
+  open valences are filled with hydrogen. Multiplicity is the number of
+  radical centres plus one.
+- A **diradical** (two centres) runs as a triplet only. T1, ox and red are
+  refused for it. Three or more centres give a warning: pin the hydrogens
+  (`[CH2]`) on atoms that are not meant to be radicals.
+- **Single atoms and atomic ions** (`[F-]`, `[Na+]`, `[Cl]`, `[Ar]`) are
+  accepted with a warning. They skip the conformer search, their
+  "optimisation" runs as a frequency job, and ESD and IR are refused. A bare
+  nucleus (`[H+]`), an open-shell d- or f-block atom or ion (`[Fe+2]`) and an
+  atom whose SMILES spin contradicts Hund's rule are refused.
+- Check a SMILES without submitting: `POST /api/validate-smiles`, or the live
+  check in the dashboard form.
+
+## States
+
+Every molecule gets S0, the state the SMILES describes. Add more with flags:
+
+| Flag | State | Notes |
+| --- | --- | --- |
+| `--request-t1` | T1 | from a closed-shell singlet only |
+| `--request-ox` | ox, charge +1 | |
+| `--request-red` | red, charge −1 | |
+
+Each state runs conformer search → optimisation + frequencies → energy
+singlepoint. Options that shape this:
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `--max-conformers-s0` / `-t1` / `-ox` / `-red` | 1 | conformers optimised per state |
+| `--conformer-diversity-window` | off | keep the lowest plus the N−1 most diverse conformers within this many kcal/mol, instead of the N lowest |
+| `--skip-confsearch` | off | optimise the RDKit geometry directly |
+| `--seed-from-s0` | off | T1/ox/red skip their own conformer search and start from the lowest S0 conformer |
+| `--verticals-lowest-s0` | off | S0's vertical singlepoints run on its lowest conformer only |
+| `--no-vert-ex` | on | turn off the vertical ox / red / spin-flip singlepoints on each optimised state |
+| `--imag-freq-tolerance` | 0 | an optimisation with an imaginary mode below this (cm⁻¹, −300 to 0) fails and is retried; exports leave such conformers out |
+
+S1 exists only as part of ESD.
+
+## Methods: headers and Advanced settings
+
+A **header** is the method part of an ORCA input. `init-db` seeds six:
+
+| ID | Kind | Method |
+| --- | --- | --- |
+| 1 | confsearch | GOAT GFN2-xTB |
+| 2 | confsearch | GOAT g-xTB (default) |
+| 3 | singlepoint | ωB97X-D3 / def2-QZVPD |
+| 4 | optimization | ωB97X-D3 / def2-SVP (default) |
+| 5 | optimization | ωB97X-D3 / def2-TZVP |
+| 6 | singlepoint | ωB97X-D3 / def2-TZVP (default) |
+
+Pick a stored header by ID (REST `header_*_id`) or pass a header file
+(`--header-confsearch`, `--header-opt`, `--header-sp`). Only admin may send
+header text that is not already stored. Only admin creates or edits headers,
+in the dashboard's **Headers** page.
+
+Headers hold the method only. Grid, SCF and geometry convergence, RI and
+auxiliary basis, solvation, cores and memory are **Advanced settings**, with
+defaults from `[advanced.*]` in the config (DEFGRID3, TightSCF, RIJCOSX def2/J,
+CPCM(MeCN)). A header that sets any of them (`DEFGRID3`, `TightSCF`, `CPCM(...)`,
+`Opt`, `Freq`, `%pal`, `%maxcore`, …) is refused, except in a project whose
+molecules already ran on such full headers before Advanced settings existed.
+Override per submission:
+
+```bash
+autodft submit --config config/reaction.toml --smiles CCO --project test \
+    --sp-grid DEFGRID2 --sp-solvation SMD --sp-solvent water --opt-nprocs 16
+```
+
+The flags are `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`,
+`--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`,
+`--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs` and
+`--{cs,opt,sp}-maxcore`. Each choice also accepts `omit` (ORCA's default).
+
+**ORCA version.** `--orca-version 6.1` or `7.0` (REST `orca_version`); the
+default is `[orca] default_version`. All states of a molecule run on one
+version.
+
+## Categories
+
+Categories add work on top of the states. Details and methods are in
+[Photophysics](photophysics.md).
+
+| Flag | Category | Runs |
+| --- | --- | --- |
+| `--uvvis` | UV/Vis | TDDFT singlepoint on every S0 conformer |
+| `--ir` | IR | read from the S0 optimisation's frequencies, no extra job |
+| `--nmr` | NMR | shielding singlepoint on every S0 conformer, shifts vs computed references |
+| `--esd` | ESD | S1 and T1 from the lowest S0 conformer, SOC, ORCA ESD rates |
+| `--densities` | Densities | electron/spin density cubes from every state's energy singlepoint |
+| `--nbo` | NBO | NBO 7 in every state's energy singlepoint (needs `[orca] nbo_exe`) |
+| `--reactivity` | Reactivity | Hirshfeld, polarizability, quadrupole, NBO with Wiberg indices and a kept `.gbw` in every relaxed and vertical singlepoint (needs `nbo_exe`) |
+
+Category options: `--uvvis-nroots`, `--uvvis-tda`; `--nmr-nuclei`,
+`--nmr-reference`, `--nmr-method`, `--nmr-dh-nprocs`, `--nmr-dh-maxcore`;
+`--esd-ic`, `--esd-ht`, `--esd-ht-scope`, `--esd-ht-method`,
+`--esd-temperature`, `--esd-tn-window`; `--no-eldens`, `--no-spindens`,
+`--density-grid`, `--eldens-file`, `--spindens-file`; `--nbo-keywords`.
+
+## Batches
+
+Submit a CSV file: the `smiles` column if the file has a header row, else the
+first column.
+
+```bash
+autodft submit --config config/reaction.toml --file batch.csv --project library --uvvis
+```
+
+The CLI queues the whole file or nothing: if any line is refused, it prints
+why and queues none. Over REST, `POST /api/submit-batch` takes the same body
+with `smiles_list` (up to 10 000) instead of `smiles`. It queues the valid
+lines and reports each refused one in `rejected`. In Python and MCP,
+`atomic=True` gives the all-or-nothing behaviour.
+
+## Dry run
+
+`--dry-run` runs every check and writes nothing:
+
+```bash
+autodft submit --config config/reaction.toml --file batch.csv --project library --dry-run
+```
+
+`dry_run=True` does the same in Python and MCP.
+
+## Extend a project
+
+Add states or categories to molecules that already exist, without
+recomputing anything:
+
+```bash
+autodft submit --config config/reaction.toml --extend --project admin/phenols --uvvis --request-t1
+```
+
+Extend runs at the project's own headers, Advanced settings and ORCA version.
+It applies to all molecules of the project, or only those named with
+`--smiles`/`--file`. Each molecule gains only what it lacks. Densities, NBO and
+Reactivity run inside the energy singlepoints and can only be chosen at the
+first submission. In the dashboard, use **Add calculations…** on the project
+page; over REST, `POST /api/projects/{name}/extend`.
+
+Resubmitting an existing molecule to the same project is refused when it
+would change what it already has: a new category, other category options,
+other Advanced method settings at the same headers, or another ORCA version.
+Use Extend instead. At other headers it gets new states of its own.
+
+## Priority and backpressure
+
+Submitting never waits for the cluster: every request is queued at once.
+The controller throttles downstream:
+
+- It keeps submitting a job to SLURM while fewer than
+  `priority × queue_slots_per_priority` autodft jobs are waiting in the queue,
+  using the priority of the job's submission (default 10 slots per unit, so
+  priority 10 allows 100 waiting jobs). Running jobs do not count. Higher
+  priority is served first.
+- It pauses expanding queued molecules into jobs while
+  `max_unsubmitted_jobs` jobs exist that SLURM has not received yet.
+
+Only admin sets `--priority` (1 to 1000, default 10). Resubmitting a molecule
+at a higher priority raises it; a lower one never demotes it.
+
+## Rerun and cancel
+
+Rerun a failed task, or every failed task of a project:
+
+```bash
+autodft rerun --config config/reaction.toml --task 17
+autodft rerun --config config/reaction.toml --project admin/phenols
+```
+
+`--force` resets a task in any status and deletes everything built on it.
+See [Failure handling](../operations.md#failure-handling).
+
+Delete a molecule or a whole project. Without `--confirm` it only shows what
+would go:
+
+```bash
+autodft cancel --config config/reaction.toml --molecule 7                # preview, prints the confirmation
+autodft cancel --config config/reaction.toml --molecule 7 --confirm 'OCC'
+autodft cancel --config config/reaction.toml --project admin/phenols --confirm 'admin/phenols' --delete-exports
+```
+
+The confirmation is the molecule's stored SMILES, as the preview prints it,
+or the qualified project name.
+Deleting removes database rows, cancels SLURM jobs and deletes files, and
+cannot be undone.
+
+## CLI flags and REST fields
+
+| CLI | REST field |
+| --- | --- |
+| `--smiles` / `--file` | `smiles` / `smiles_list` |
+| `--request-t1`, `--request-ox`, `--request-red` | `request_t1`, `request_ox`, `request_red` |
+| `--max-conformers-s0` … | `max_conformers_S0`, `_T1`, `_ox`, `_red` |
+| `--no-vert-ex` | `request_singlepoint_vertical_excitations: false` |
+| `--uvvis`, `--ir`, `--nmr`, `--esd` | `request_spec_uvvis`, `request_spec_ir`, `request_spec_nmr`, `request_esd` |
+| `--esd-ht` | `request_esd_ht` |
+| `--densities`, `--nbo`, `--reactivity` | `request_densities`, `request_singlepoint_nbo`, `request_sp_reactivity` |
+| `--no-eldens`, `--no-spindens` | `density_eldens: false`, `density_spindens: false` |
+| `--eldens-file`, `--spindens-file` | `density_eldens_file`, `density_spindens_file` |
+| `--esd-temperature`, `--esd-tn-window` | `esd_temperature_k`, `esd_tn_window_ev` |
+| `--header-confsearch`, `--header-opt`, `--header-sp` | `header_confsearch`, `header_optimization`, `header_singlepoint` (text) or `header_*_id` |
+| Advanced flags | `advanced: {"optimization": {"grid": "DEFGRID2", …}, …}` |
+
+Other options keep their name with `_` for `-` (`--uvvis-nroots` →
+`uvvis_nroots`). REST also takes `request_optimization` and
+`request_singlepoint` (both default true). An unknown field is refused with
+422. The full schema is at `/docs` on the dashboard.

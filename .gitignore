@@ -38,3 +38,6 @@ export_data/
 # OS
 .DS_Store
 Thumbs.db
+
+# MkDocs build output
+site/
