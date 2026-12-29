@@ -212,15 +212,19 @@ def results(
     view: str = typer.Option(..., "--view", help=f"One of: {', '.join(ResultView.__args__)}"),
     molecule: Optional[int] = typer.Option(None, "--molecule", help="conformers, photophysics: of this molecule"),
     task: Optional[int] = typer.Option(None, "--task", help="conformers, file: of this task"),
-    file: Optional[str] = typer.Option(None, "--file", help="With --view file: out, xyz, eldens or spindens"),
+    file: Optional[str] = typer.Option(None, "--file", help="With --view file: out, xyz, eldens or spindens "
+                                       "(of --task); out, mep, irc or interp (of --reaction)"),
+    reaction: Optional[int] = typer.Option(None, "--reaction",
+                                           help="file: of this reaction (of its host --task if given)"),
+    operation: Optional[int] = typer.Option(None, "--operation", help="file: the file of this finished export"),
     config: Optional[str] = config_option(),
     as_json: JsonFlag = False,
 ) -> None:
-    """A project's results, or a task's file (service.results)."""
+    """A project's results, or a task's, reaction's or export's file (service.results)."""
     cli_database(config)
     require_known_project(project)
     found = call(service.results, local_admin(), project, view, molecule_id=molecule, task_id=task, file=file,
-                 as_json=as_json)
+                 reaction_id=reaction, operation_id=operation, as_json=as_json)
     if as_json:
         return
     if view == "file":

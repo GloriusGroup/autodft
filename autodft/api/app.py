@@ -28,6 +28,9 @@ _SESSION_CHECK_FAILED_HTML = (
 _PUBLIC_PATHS = frozenset({"/login", "/logout"})
 _PUBLIC_PREFIX = "/static/"
 
+# Answered as API calls: JSON refusals, never a redirect to /login.
+_API_PREFIX = "/api/"
+
 # Methods that change nothing; any other cookie-authenticated request must carry this header.
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "X-Requested-With"
@@ -50,15 +53,27 @@ def create_app(settings: Settings) -> FastAPI:
     # instead of silently logging everyone out on the next restart.
     settings.session_secret()
 
+    # With [api] mcp off, /mcp is a path like any other.
+    mcp_routes, lifespan, mcp_path = [], None, None
+    if settings.api.mcp:
+        from autodft.api import mcp_server  # the mcp extra
+
+        mcp_routes, lifespan = mcp_server.endpoint(settings.api.host)
+        mcp_path = mcp_server.PATH
+
+    def is_api(path: str) -> bool:
+        return path.startswith(_API_PREFIX) or path == mcp_path
+
     app = FastAPI(
         title="AutoDFT Dashboard",
         version=__version__,
         description="Monitoring dashboard and REST API for the AutoDFT pipeline.",
+        lifespan=lifespan,
     )
 
     # ------------------------------------------------------------------
-    # Auth middleware. Gates both the HTML dashboard and the /api/*
-    # endpoints. Public routes (/login, /logout) are exempt. Unauthenticated
+    # Auth middleware. Gates the HTML dashboard, the /api/* endpoints and,
+    # with [api] mcp, /mcp (an API key only). Public routes (/login, /logout) are exempt. Unauthenticated
     # API requests get HTTP 401 JSON; unauthenticated browser requests
     # get a 303 redirect to /login with the original path preserved.
     # ------------------------------------------------------------------
@@ -71,6 +86,11 @@ def create_app(settings: Settings) -> FastAPI:
 
         from autodft.api.identity import ADMIN_ONLY, has_key, resolve_identity
         from autodft.db import get_session
+
+        # A browser page of another origin, as the MCP transport asks servers to refuse.
+        origin = request.headers.get("origin")
+        if path == mcp_path and origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+            return _refusal(Refused("Cross-origin requests to /mcp are refused.", 403))
 
         settings = get_active_settings()
 
@@ -85,10 +105,13 @@ def create_app(settings: Settings) -> FastAPI:
         except Exception:  # noqa: BLE001 - never let auth 500 the whole app
             # 401 is for bad credentials only: a lookup error must not sign the user out.
             logger.exception("Could not resolve the caller's identity")
-            if path.startswith("/api/"):
+            if is_api(path):
                 return _refusal(Refused("Could not check your session; try again shortly.", 503))
             return HTMLResponse(status_code=503, content=_SESSION_CHECK_FAILED_HTML)
 
+        # An MCP client sends its key on every request; a browser's cookie is no credential here.
+        if path == mcp_path and not has_key(request):
+            identity = None
         if identity is not None:
             # A page on another port of this host is same-site, so SameSite=Lax lets it post with the
             # cookie; a custom header it cannot send without a CORS preflight.
@@ -108,7 +131,10 @@ def create_app(settings: Settings) -> FastAPI:
                 return _refusal(Refused(ADMIN_ONLY, 403))
             return await call_next(request)
 
-        if path.startswith("/api/"):
+        if path == mcp_path:
+            return _refusal(Refused("Authentication required. Send your API key via the X-AutoDFT-API-Key "
+                                    "header or Authorization: Bearer.", 401))
+        if is_api(path):
             return _refusal(Refused("Authentication required. Send your API key via the X-AutoDFT-API-Key "
                                     "header, or sign in at /login first.", 401))
         return RedirectResponse(url=f"/login?next={quote(path)}", status_code=303)
@@ -148,4 +174,5 @@ def create_app(settings: Settings) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     app.include_router(public_router)
     app.include_router(router)
+    app.router.routes.extend(mcp_routes)
     return app

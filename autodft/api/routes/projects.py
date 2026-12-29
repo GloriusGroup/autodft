@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -12,13 +10,10 @@ from pydantic import BaseModel, ConfigDict
 
 from autodft import service
 from autodft.analysis import densities
-from autodft.config import get_active_settings
 from autodft.api import project_jobs
 from autodft.api.identity import Identity
 from autodft.api.routes.common import ProjectName, current_identity
 from autodft.refusals import Refused
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -64,7 +59,7 @@ def api_project_density_cube(
     """
     if kind not in densities.KINDS:
         raise Refused(f"kind must be one of {', '.join(densities.KINDS)}.")
-    return _while_reading(name, lambda: _file(identity, name, task_id, kind))
+    return _while_reading(name, lambda: _file(identity, name, task_id=task_id, file=kind))
 
 
 @router.get("/api/projects/{name}/tasks/{task_id}/files/{kind}")
@@ -74,12 +69,12 @@ def api_project_task_file(
     """The .out of a successful optimisation or singlepoint, or the optimised .xyz, from its latest successful job."""
     if kind not in ("out", "xyz"):
         raise Refused("kind must be one of out, xyz.")
-    return _while_reading(name, lambda: _file(identity, name, task_id, kind))
+    return _while_reading(name, lambda: _file(identity, name, task_id=task_id, file=kind))
 
 
-def _file(identity: Identity, name: str, task_id: int, kind: str) -> Response:
+def _file(identity: Identity, name: str, **target) -> Response:
     try:
-        found = service.results(identity, name, "file", task_id=task_id, file=kind)
+        found = service.results(identity, name, "file", **target)
     except densities.CubeBusy:
         raise
     except densities.CubeError as exc:
@@ -259,15 +254,5 @@ def api_job_download(job_id: int, identity: Identity = Depends(current_identity)
     tree on the server and answer 400 here.
     """
     job = service.status(identity, operation_id=job_id)
-    result = job["result"] or {}
-    if job["status"] != "successful":
-        raise Refused(f"Job {job_id} is {job['status']}, not successful.", 409)
-    if not result.get("downloadable") or not result.get("path"):
-        raise Refused("This job did not produce a single downloadable file.")
-    path = Path(result["path"])
-    if not path.resolve().is_relative_to(get_active_settings().export_data_path.resolve()):
-        logger.error("Job %d names a file outside the export root: %s", job_id, path)
-        raise Refused("The produced file is not in the export folder.", 404)
-    if not path.is_file():
-        raise Refused("The produced file is no longer on disk.", 404)
-    return FileResponse(path, filename=path.name)
+    found = service.results(identity, job["qualified_name"], "file", operation_id=job_id)
+    return FileResponse(found["path"], filename=found["filename"])

@@ -42,6 +42,10 @@ def run(
         console.print("[red]Not starting:[/red] the dashboard ([api] enabled) needs the webapp extra: "
                       "install autodft[webapp], or set [api] enabled = false.")
         raise typer.Exit(code=1)
+    if settings.api.enabled and settings.api.mcp and not _mcp_installed():
+        console.print("[red]Not starting:[/red] [api] mcp needs the mcp extra: install autodft[mcp], "
+                      "or set [api] mcp = false.")
+        raise typer.Exit(code=1)
     try:
         lock = controller_lock.acquire(settings)
     except controller_lock.LockHeld as exc:
@@ -61,6 +65,16 @@ def _webapp_installed() -> bool:
         multipart = find_spec("python_multipart") is not None or find_spec("multipart") is not None
         return multipart and all(find_spec(name) is not None for name in ("fastapi", "uvicorn"))
     except ImportError:
+        return False
+
+
+def _mcp_installed() -> bool:
+    """Whether the mcp extra's SDK (2.x, with MCPServer) imports."""
+    from importlib.util import find_spec
+
+    try:
+        return find_spec("mcp.server.mcpserver") is not None
+    except ImportError:  # ModuleNotFoundError too: find_spec imports the parent packages
         return False
 
 

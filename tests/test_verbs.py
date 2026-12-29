@@ -280,6 +280,28 @@ def test_results_file_prints_the_path(config):
     assert "output.out" in result.output and "bytes" in result.output
 
 
+def test_results_file_takes_an_export(config):
+    import time
+
+    started = service.export(ADMIN, "admin/p", "csv")
+    while service.status(ADMIN, operation_id=started["id"])["status"] == "running":
+        time.sleep(0.1)
+    args = ["results", "--project", "admin/p", "--view", "file", "--operation", str(started["id"]),
+            "--config", str(config)]
+    result = runner.invoke(app, [*args, "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == service.results(ADMIN, "admin/p", "file", operation_id=started["id"])
+
+
+def test_results_file_takes_a_reaction(config):
+    args = ["results", "--project", "admin/p", "--view", "file", "--reaction", "99", "--file", "mep",
+            "--config", str(config)]
+    result = runner.invoke(app, [*args, "--json"])
+    with pytest.raises(Refused) as refused:
+        service.results(ADMIN, "admin/p", "file", reaction_id=99, file="mep")
+    assert result.exit_code == 1 and json.loads(result.stdout) == {**refused.value.body(), "status": 404}
+
+
 @pytest.mark.parametrize("args, message", [
     (["rerun", "--project", "admin/p", "--force"], "--force is for --task"),
     (["export", "--project", "admin/p", "--keep-gbw"], "--keep-gbw is for --format files"),

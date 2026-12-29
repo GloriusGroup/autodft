@@ -32,6 +32,11 @@ webapp = [
     # Required by FastAPI's Form() — used by the /login handler.
     "python-multipart>=0.0.9",
 ]
+# The MCP endpoint at /mcp ([api] mcp = true), on the dashboard's server.
+mcp = [
+    "autodft[webapp]",
+    "mcp==2.3.0",
+]
 # Fallback 3-D embedding for SMILES RDKit cannot embed (e.g. SF5); needs libXrender on the host.
 openbabel = ["openbabel-wheel>=3.1.1"]
 dev = [

@@ -63,6 +63,7 @@ versions (the controller's frozen list is below). Fastest path is `uv`:
 # from the project root
 uv venv .venv
 uv pip install -e ".[dev]"   # dev extras bring webapp, pytest + httpx
+# ".[dev,mcp]" also runs tests/test_mcp.py, which skips without the mcp extra
 source .venv/bin/activate
 ```
 
@@ -84,7 +85,8 @@ The `webapp` extra (FastAPI, Starlette, uvicorn, python-multipart) serves
 the dashboard and REST API. The library (`autodft.service`, the engine, the
 parsers, the analyses) and every CLI command import without it; `autodft admin run`
 refuses to start without it while `[api] enabled = true`, so a controller
-without the dashboard sets `enabled = false`.
+without the dashboard sets `enabled = false`. The `mcp` extra (the official
+MCP SDK) adds the [MCP endpoint](#mcp) to that server.
 
 **Required on the controller** (declared in `pyproject.toml`):
 
@@ -159,6 +161,7 @@ with their defaults, and `config/reaction.toml` is the production config
 | `[pipeline.retry] max_mem_per_job_mb` | 0 | ceiling on an escalated job's `--mem`; 0 = 400 GB |
 | `[slurm] partition`, `nice` | `CPU`, 1000 | `sbatch --partition` and `--nice` |
 | `[api] enabled`, `host`, `port` | true, `0.0.0.0`, 8080 | the dashboard / REST server |
+| `[api] mcp` | false | the [MCP](#mcp) endpoint at `/mcp`; needs the `mcp` extra |
 | `[security] session_secret` | unset | signs the session cookie; unset generates `<data_path>/.session_secret` |
 | `[security] session_lifetime_seconds` | 604800 | session cookie lifetime (7 days) |
 | `[orca.versions]` | `"6.1"`, `"7.0"` = `orca` | ORCA binary per version on the compute nodes (no `module load` happens); see [ORCA versions](#orca-versions) |
@@ -761,7 +764,7 @@ The top level is the seven verbs of `autodft.service` (see [Python](#python));
 | `submit` | above; `--reactions`, `--reactants`, `--products`, `--mult`, `--mapped-smiles` for TS, `--dry-run` |
 | `status` | none (overview), `--project` (progress), `--molecule <id>`, `--reaction <id>`, `--operation <id>`, `--view summary\|molecules\|extend` |
 | `search <kind>` | kind `projects`, `molecules`, `tasks`, `jobs`, `queue`, `failed_submissions`, `operations`, `reactions` or `headers`; `--project`, `--status`, `--type`, `--task` (jobs), `--limit` (20), `--offset` |
-| `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` |
+| `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` (of `--task`) or `out\|mep\|irc\|interp` (of `--reaction`), `--operation` (an export's file) |
 | `export` | `--project`, `--format csv\|json\|files\|xlsx\|photophysics\|reactivity`, `--output`/`-o` (csv, json: the file; files: the root), `--all-conformers`, `--keep-gbw` (files) |
 | `rerun` | `--task <id>` [`--force`], `--project`, `--reaction <id>` or `--all`; `--dry-run` |
 | `cancel` | `--molecule <id>`, `--project` or `--reaction <id>`; `--confirm`, `--delete-exports` |
@@ -1008,7 +1011,7 @@ service.cancel(local_admin(), molecule_id=7)                              # a pr
 | `submit(caller, spec, dry_run=False, atomic=False)` | molecules (`smiles`/`smiles_list`), an Extend (`extend`) or TS reactions (`reactions`); `atomic` refuses the whole batch when any line is refused |
 | `status(caller, project=, molecule_id=, reaction_id=, operation_id=, view=)` | overview, project detail (`view` `molecules`, `extend`), molecule, reaction, background export |
 | `search(caller, kind, ...)` | projects, molecules, tasks, jobs, queue, failed_submissions, operations, reactions, headers |
-| `results(caller, project, view, ...)` | conformers, energies, densities, state_analysis, photophysics, methods, file |
+| `results(caller, project, view, ...)` | conformers, energies, densities, state_analysis, photophysics, methods, file (of a task, a reaction's `reaction_id` or an export's `operation_id`) |
 | `export(caller, project, format, archive=, confirm=, wait=, output=)` | a background export or Export and Delete; `wait` runs it here, and it and `output` are admin's |
 | `rerun(caller, task_id=, project=, reaction_id=, force=, dry_run=)` | reset a task, requeue failed tasks, retry a reaction |
 | `cancel(caller, molecule_id=, project=, reaction_id=, confirm=, dry_run=True)` | wipe a molecule or project, delete a reaction |
@@ -1016,6 +1019,49 @@ service.cancel(local_admin(), molecule_id=7)                              # a pr
 Each returns JSON-serialisable data and raises `autodft.refusals.Refused`
 (`detail`, `code`, `status`) for a request it declines. `results(view="file")` may
 also raise `densities.CubeError` (a 500 over REST) when `orca_plot` cannot build a cube.
+
+### MCP
+
+The seven verbs are also [MCP](https://modelcontextprotocol.io) tools, served by the
+dashboard's server at `/mcp` (streamable HTTP, stateless, JSON responses). To enable it,
+install the extra and switch it on, then restart the controller:
+
+```bash
+pip install -e ".[mcp]"        # the official MCP SDK (mcp==2.3.0) and the webapp
+```
+
+```toml
+[api]
+mcp = true
+```
+
+Every request carries an API key (`X-AutoDFT-API-Key` or `Authorization: Bearer`);
+the session cookie is not accepted there, and a request with a foreign `Origin` header
+is refused (403). A missing key is a plain 401 without `WWW-Authenticate`: there is no
+OAuth, so configure the client with the key header rather than letting it discover a login. The key's user is the caller of every tool
+and is never a tool argument, so a user sees only their own projects and admin-only
+arguments stay admin's. For example, with Claude Code:
+
+```bash
+claude mcp add --transport http autodft http://<controller>:<port>/mcp \
+    --header "Authorization: Bearer <your API key>"
+```
+
+| Tool | Hint | Notes |
+| --- | --- | --- |
+| `submit(spec, dry_run, atomic)` | write | `spec` is the `Submission` (molecules, Extend or reactions) |
+| `status(project, molecule_id, reaction_id, operation_id, view)` | read-only | poll an export or archive with `operation_id` |
+| `search(kind, project, status, type, task_id, limit, offset)` | read-only | `status` and `type` are enums; `limit` 1-500 |
+| `results(project, view, ..., offset, max_bytes)` | read-only | `view="file"` returns the content (256 KiB per call by default, up to 1 MiB, an xlsx base64), not a server path; a text page ends on a whole character, so `offset + length` is the next |
+| `export(project, format, all_conformers, keep_gbw, archive, confirm)` | destructive | always in the background; fetch the file with `results(view="file", operation_id=)` |
+| `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | tasks are admin's |
+| `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
+
+A refusal is an error result whose structured content is `{"detail", "code", "status"}`;
+any other failure has code `internal`; invalid arguments (a bad enum, `max_bytes` over
+the cap) are the SDK's plain-text error results. There is no stdio server: one would be a second
+process on the database, outside the controller's locks, so local clients connect to
+`/mcp` as well.
 
 ---
 
