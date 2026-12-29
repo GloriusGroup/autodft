@@ -61,9 +61,26 @@ def test_atoms_that_cannot_run_are_refused(smiles, error):
 
 
 def test_a_radical_drawn_on_a_polyvalent_atom_keeps_its_hydrogens():
-    # ChemDraw convention: [O] is one radical centre, the free valence an H.
-    result = ep.validate_smiles("[O]")
-    assert result["valid"] and not result["single_atom"] and result["atoms"] == 2
+    # ChemDraw convention: C[O] is one radical centre, the free valence an H.
+    result = ep.validate_smiles("C[O]")
+    assert result["valid"] and result["multiplicity"] == 2 and result["atoms"] == 5
+
+
+@pytest.mark.parametrize("smiles,multiplicity", [
+    ("[O]", 3), ("[OH0]", 3), ("[O+0]", 3), ("[S]", 3), ("[N]", 4), ("[C]", 3), ("[Si]", 3), ("[B]", 2),
+])
+def test_a_bare_atom_stays_an_atom_in_its_hunds_rule_spin(smiles, multiplicity):
+    # RDKit reads [C] with four unpaired electrons and [B] with three; Hund's rule gives the ground state.
+    result = ep.validate_smiles(smiles)
+    assert result["valid"] and result["single_atom"] and result["atoms"] == 1, result
+    assert result["multiplicity"] == multiplicity
+    assert ep.get_charge_and_multiplicity(smiles) == (0, multiplicity)
+    assert ep._generate_initial_xyz(smiles).startswith("1\n")
+
+
+def test_a_hydroxyl_radical_is_written_with_its_hydrogen():
+    result = ep.validate_smiles("[OH]")
+    assert result["valid"] and not result["single_atom"] and result["multiplicity"] == 2
 
 
 def test_a_molecule_is_no_single_atom():

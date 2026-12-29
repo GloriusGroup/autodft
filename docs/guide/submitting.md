@@ -28,15 +28,17 @@ Every other command takes the **qualified** name, e.g.
 
 - At most 512 characters. Charge comes from the formal charges.
 - **Radicals: one dot per bracketed atom.** Write a radical centre the way
-  ChemDraw does, as a bracketed atom (`C[CH2]`, `[O]`, `C[C](C)C`). Each such
+  ChemDraw does, as a bracketed atom (`C[CH2]`, `C[O]`, `C[C](C)C`). Each such
   atom counts as one unpaired electron, whatever valences it leaves open; the
   open valences are filled with hydrogen. Multiplicity is the number of
   radical centres plus one.
 - A **diradical** (two centres) runs as a triplet only. T1, ox and red are
   refused for it. Three or more centres give a warning: pin the hydrogens
   (`[CH2]`) on atoms that are not meant to be radicals.
-- **Single atoms and atomic ions** (`[F-]`, `[Na+]`, `[Cl]`, `[Ar]`) are
-  accepted with a warning. They skip the conformer search, their
+- **Single atoms and atomic ions** (`[F-]`, `[Na+]`, `[Cl]`, `[Ar]`, `[O]`) are
+  accepted with a warning. A lone atom written without hydrogens stays an
+  atom in its Hund's-rule ground state: `[O]` is triplet O, `[N]` quartet N,
+  `[C]` triplet C (the hydroxyl radical is `[OH]`). They skip the conformer search, their
   "optimisation" runs as a frequency job, and ESD and IR are refused. A bare
   nucleus (`[H+]`), an open-shell d- or f-block atom or ion (`[Fe+2]`) and an
   atom whose SMILES spin contradicts Hund's rule are refused.
