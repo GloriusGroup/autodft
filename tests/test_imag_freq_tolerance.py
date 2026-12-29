@@ -61,8 +61,8 @@ def test_a_tolerance_is_still_an_optimisation(tmp_path):
     assert OrcaParser().check_output(tmp_path, "optimization", -10.0).checks["Optimization Convergence"] is False
 
 
-@pytest.mark.parametrize("attempt, perturbs", [(2, False), (3, True), (4, True), (5, True)])
-def test_retry_perturbs_from_attempt_3_on(tmp_path, attempt, perturbs):
+@pytest.mark.parametrize("attempt, perturbs", [(2, True), (3, True), (4, True), (5, True)])
+def test_retry_perturbs_on_every_retry(tmp_path, attempt, perturbs):
     job = _output(tmp_path, -12.0)
     reason = str([k for k, ok in OrcaParser().check_output(job, "optimization", -10.0).checks.items() if not ok])
     failure = FailureInfo(fail_reason=reason, previous_job_path=str(job), attempt=attempt)
@@ -412,14 +412,8 @@ def _second_attempt(session, sample_task, tmp_path, ran: str):
     return (retry / "input.inp").read_text(), actions
 
 
-def test_an_already_tight_retry_displaces_at_once(session, sample_task, tmp_path):
-    text, actions = _second_attempt(session, sample_task, tmp_path, TIGHT)
+@pytest.mark.parametrize("ran", [TIGHT, TIGHT.replace("%geom\n  Convergence Tight\nend\n", "")])
+def test_the_retry_after_an_imaginary_mode_displaces_whatever_ran(session, sample_task, tmp_path, ran):
+    text, actions = _second_attempt(session, sample_task, tmp_path, ran)
     assert "*xyz 0 1\nC  0.000000  0.000000  0.050000\n" in text
     assert [a["strategy"] for a in actions] == ["PerturbImaginaryMode"]
-
-
-def test_a_retry_that_tightens_keeps_the_geometry(session, sample_task, tmp_path):
-    loose = TIGHT.replace("%geom\n  Convergence Tight\nend\n", "")
-    text, actions = _second_attempt(session, sample_task, tmp_path, loose)
-    assert "*xyzfile 0 1 input.xyz" in text
-    assert actions == []

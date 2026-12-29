@@ -97,14 +97,8 @@ def _imag_retry(session, tmp_path, attempt):
     return (job_dir / "input.inp").read_text(), (job_dir / "input.xyz").read_text()
 
 
-def test_the_second_imaginary_attempt_restarts_from_the_seed(session, tmp_path):
-    inp, xyz = _imag_retry(session, tmp_path, 2)
-    assert "*xyzfile 0 1 input.xyz" in inp and "Convergence tight" in inp
-    assert xyz == "2\n\nC 0 0 0\nH 1 0 0\n"
-
-
-@pytest.mark.parametrize("attempt", [3, 4, 5])
-def test_later_imaginary_attempts_perturb_the_last_final_geometry(session, tmp_path, attempt):
+@pytest.mark.parametrize("attempt", [2, 3, 4, 5])
+def test_every_imaginary_retry_perturbs_the_last_final_geometry(session, tmp_path, attempt):
     inp, _ = _imag_retry(session, tmp_path, attempt)
     last = attempt - 1
     assert "*xyzfile" not in inp

@@ -41,6 +41,14 @@
           "changes": [
            "Convergence Normal → Convergence Tight"
           ]
+         },
+         {
+          "strategy": "PerturbImaginaryMode",
+          "changes": [
+           "- *xyzfile 0 1 input.xyz",
+           "+ *xyz 0 1",
+           "+ … 14 more lines"
+          ]
          }
         ]
        },

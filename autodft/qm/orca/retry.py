@@ -386,21 +386,16 @@ class TightenConvergence(RetryStrategy):
 class PerturbImaginaryMode(RetryStrategy):
     """Embed the failed geometry displaced along its most negative imaginary mode."""
 
-    FROM_ATTEMPT = 3
-
-    def __init__(self, displacement: float = DEFAULT_DISPLACEMENT, from_attempt: int = FROM_ATTEMPT):
+    def __init__(self, displacement: float = DEFAULT_DISPLACEMENT):
         self.displacement = displacement
-        self.from_attempt = from_attempt
 
     def applies(self, failure: FailureInfo, task_type: str) -> bool:
-        """From *from_attempt* on after imaginary modes; never a transition-state job."""
-        return (failure.attempt >= self.from_attempt and "Imaginary Frequencies" in failure.checks
-                and not task_type.startswith("ts_"))
+        """Every retry after imaginary modes (with the tightening), so one within max_attempts; never a TS job."""
+        return "Imaginary Frequencies" in failure.checks and not task_type.startswith("ts_")
 
     def describe(self) -> str:
-        return (f"imaginary frequencies from attempt {self.FROM_ATTEMPT} on, or at once when the retry would rerun "
-                f"the failed input unchanged: the last attempt's final geometry displaced {self.displacement} A "
-                f"along its lowest mode")
+        return (f"imaginary frequencies: on the next attempt, with the tightening, the failed attempt's final "
+                f"geometry displaced {self.displacement} A along its lowest mode")
 
     def modify(
         self,

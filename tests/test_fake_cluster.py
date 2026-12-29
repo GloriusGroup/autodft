@@ -152,23 +152,68 @@ def _imaginary_mode(run) -> dict:
     return _task("S0", "optimization")
 
 
-def test_an_imaginary_mode_tightens_then_perturbs(run):
+GEOM_TIGHT = re.compile(r"%geom\s+Convergence\s+tight\s+end", re.IGNORECASE)
+
+
+def test_an_imaginary_mode_tightens_and_perturbs_on_every_retry(run):
     task = _imaginary_mode(run)
     assert task["status"] == TaskStatus.failed
     first, second, third = task["jobs"]
     assert {job.fail_reason for job in task["jobs"]} == {"['Imaginary Frequencies']"}
-    geom = re.compile(r"%geom\s+Convergence\s+tight\s+end", re.IGNORECASE)
-    assert not geom.search(_input(first)) and geom.search(_input(second)) and geom.search(_input(third))
-    assert "*xyzfile 0 1 input.xyz" in _input(second)
-    # The third attempt embeds the second's geometry displaced along the mode.
-    assert "*xyzfile" not in _input(third) and "*xyz 0 1\n" in _input(third)
+    assert not GEOM_TIGHT.search(_input(first)) and GEOM_TIGHT.search(_input(second)) and GEOM_TIGHT.search(_input(third))
+    # Each retry embeds the failed attempt's geometry displaced along its mode.
+    assert "*xyzfile 0 1 input.xyz" in _input(first)
+    assert all("*xyzfile" not in _input(j) and "*xyz 0 1\n" in _input(j) for j in (second, third))
     assert [t["type"] for t in _tasks()] == ["optimization"]
 
 
 def test_tightening_and_the_perturbation_are_recorded(run):
     first, second, third = _imaginary_mode(run)["jobs"]
-    assert [a["strategy"] for a in json.loads(second.retry_actions)] == ["TightenConvergence"]
-    assert [a["strategy"] for a in json.loads(third.retry_actions)] == ["TightenConvergence", "PerturbImaginaryMode"]
+    for job in (second, third):
+        assert [a["strategy"] for a in json.loads(job.retry_actions)] == ["TightenConvergence", "PerturbImaginaryMode"]
+
+
+def _opt_case(tmp_path: Path, name: str, imaginary: bool, converged: bool) -> Path:
+    """The opt_freq fixture with its one soft mode imaginary or not, and converged or not."""
+    case = tmp_path / name
+    shutil.copytree(ORCA7 / "opt_freq", case)
+    text = (case / "output.out").read_text()
+    if not imaginary:
+        text = text.replace("6:     -31.60 cm**-1  ***imaginary mode***", "6:      31.60 cm**-1")
+    if not converged:
+        text = text.replace("*** OPTIMIZATION RUN DONE ***", "")
+    (case / "output.out").write_text(text)
+    return case
+
+
+def test_task_176_imaginary_then_unconverged_still_gets_the_displacement(run, tmp_path):
+    """Attempt 1 imaginary, 2 not converged: the displacement came only from attempt 3 on, the last one."""
+    worker, cluster, _ = run
+    cluster.play("optimization", _opt_case(tmp_path, "imag", True, True), _opt_case(tmp_path, "slow", False, False),
+                 _opt_case(tmp_path, "done", False, True))
+    _submit(**{**LEAN, "imag_freq_tolerance": 0.0})
+    run_until_idle(worker)
+    task = _task("S0", "optimization")
+    first, second, third = task["jobs"]
+    assert [j.fail_reason for j in task["jobs"]] == [
+        "['Imaginary Frequencies']", "['Optimization Convergence']", None]
+    assert task["status"] == TaskStatus.successful
+    # Attempt 2: tightened and displaced; attempt 3: MaxIter on top, from attempt 2's last (displaced) geometry.
+    assert GEOM_TIGHT.search(_input(second)) and "*xyz 0 1\n" in _input(second)
+    assert [a["strategy"] for a in json.loads(second.retry_actions)] == ["TightenConvergence", "PerturbImaginaryMode"]
+    assert [a["strategy"] for a in json.loads(third.retry_actions)] == ["TightenConvergence", "IncreaseMaxIter"]
+    assert "*xyzfile 0 1 input.xyz" in _input(third) and re.search(r"MaxIter\s+1000", _input(third))
+
+
+def test_an_imaginary_mode_on_attempt_1_is_displaced_on_attempt_2(run, tmp_path):
+    worker, cluster, _ = run
+    cluster.play("optimization", _opt_case(tmp_path, "imag", True, True), _opt_case(tmp_path, "done", False, True))
+    _submit(**{**LEAN, "imag_freq_tolerance": 0.0})
+    run_until_idle(worker)
+    task = _task("S0", "optimization")
+    first, second = task["jobs"]
+    assert task["status"] == TaskStatus.successful and second.success
+    assert GEOM_TIGHT.search(_input(second)) and "*xyz 0 1\n" in _input(second)
 
 
 def _job_files(root: Path) -> dict[str, str]:
