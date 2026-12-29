@@ -320,7 +320,10 @@ def test_a_batch_naming_one_reaction_twice_creates_none(env):
     client, keys, _, ids = env
     good = {"reactants": [ids["hcn"]], "products": [ids["hnc"]]}
     response = client.post(URL, json={"reactions": [good, {**good, "multiplicity": 1}]}, headers=keys["nho"])
-    assert response.status_code == 409 and response.json()["detail"].startswith("reaction 2: ")
+    detail = response.json()["detail"]
+    assert response.status_code == 409 and detail.startswith("reaction 2: ")
+    # The first was never created: the refusal names the species, not an id.
+    assert "listed earlier in this batch" in detail and f"[{ids['hcn']}]" in detail and "reaction 1" not in detail
     assert _count(TsReaction) == 0
 
 

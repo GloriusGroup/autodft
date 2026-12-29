@@ -18,7 +18,7 @@ import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, NamedTuple, Optional, Sequence
+from typing import Callable, Collection, NamedTuple, Optional, Sequence
 
 import numpy as np
 from sqlalchemy.exc import SQLAlchemyError
@@ -306,13 +306,18 @@ def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[
 
 def create_reaction(session: Session, settings: Settings, project: str, reactant_state_ids: Sequence[int],
                     product_state_ids: Sequence[int], multiplicity: Optional[int] = None,
-                    mapped_smiles: Optional[str] = None, report: Optional[tuple] = None) -> TsReaction:
-    """A new reaction at stage ``mapping`` with its host molecule and state; :class:`ReactionRefused` otherwise."""
+                    mapped_smiles: Optional[str] = None, report: Optional[tuple] = None,
+                    batch: Collection[int] = ()) -> TsReaction:
+    """A new reaction at stage ``mapping`` with its host molecule and state; :class:`ReactionRefused` otherwise.
+    *batch* holds the ids flushed earlier in the same all-or-nothing batch."""
     c = check_reaction(session, project, reactant_state_ids, product_state_ids, multiplicity, report)
     same = _same_reaction(session, project, reactant_state_ids, product_state_ids, c.multiplicity, mapped_smiles)
     if same is not None:
-        raise ReactionRefused(f"reaction {same} is this reaction already (the same reactants, products, "
-                              f"multiplicity {c.multiplicity} and mapping); retry or delete it instead", 409)
+        what = (f"reactants {sorted(reactant_state_ids)}, products {sorted(product_state_ids)}, "
+                f"multiplicity {c.multiplicity}{' and this mapping' if mapped_smiles else ''}")
+        if same in batch:
+            raise ReactionRefused(f"the same reaction ({what}) is listed earlier in this batch", 409)
+        raise ReactionRefused(f"reaction {same} is this reaction already ({what}); retry or delete it instead", 409)
     first = session.get(MoleculeState, c.reactants[0]["state_id"])
     host = Molecule(smiles=">>".join(".".join(e["smiles"] for e in side) for side in (c.reactants, c.products)),
                     project_name=project, priority=max(m.priority for m in c.molecules), kind="ts")

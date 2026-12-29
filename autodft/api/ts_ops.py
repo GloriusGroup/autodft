@@ -49,7 +49,8 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
         for n, spec in enumerate(specs, 1):
             try:
                 reaction = create_reaction(session, settings, project, spec["reactants"], spec["products"],
-                                           spec.get("multiplicity"), spec.get("mapped_smiles"), report=report)
+                                           spec.get("multiplicity"), spec.get("mapped_smiles"), report=report,
+                                           batch={r.id for r, _ in created})
             except ReactionRefused as exc:
                 session.rollback()
                 if len(specs) > 1:
