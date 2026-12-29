@@ -255,6 +255,27 @@ class TestWipeMolecule:
         assert seen == [False] and result["comp_data_removed"] and not folder.exists()
         assert not (project["comp_root"] / admin_ops._TRASH_DIRNAME).exists()
 
+    def test_the_folder_name_is_free_before_the_jobs_are_cancelled(self, session, project, monkeypatch):
+        # scancel can take seconds after the rows are committed; the id may be handed out meanwhile.
+        target = project["victim"][0]
+        folder, seen, real = project["comp_root"] / f"mol_{target}", [], admin_ops._cancel_scheduled_jobs
+        monkeypatch.setattr(admin_ops, "_cancel_scheduled_jobs",
+                            lambda *a, **k: seen.append(folder.exists()) or real(*a, **k))
+        admin_ops.wipe_molecule(session, target, project["comp_root"], scheduler=_StubScheduler())
+        assert seen == [False]
+
+    def test_a_failed_commit_puts_the_folder_back(self, session, project, monkeypatch):
+        target = project["victim"][0]
+        folder = project["comp_root"] / f"mol_{target}"
+
+        def fail():
+            raise RuntimeError("commit failed")
+
+        monkeypatch.setattr(session, "commit", fail)
+        with pytest.raises(RuntimeError):
+            admin_ops.wipe_molecule(session, target, project["comp_root"])
+        assert folder.is_dir()
+
 
 def _wipe(op, session, project, scheduler=None):
     roots = project["comp_root"], project["export_root"]
@@ -334,10 +355,14 @@ class TestWriteLock:
         seen = []
         test = self
 
+        name = f"mol_{project['victim'][0]}"
+
         class _Probe(_StubScheduler):
             def cancel_many(self, job_ids, timeout=None):
-                seen.append((test._write(tmp_path), timeout,
-                             (project["comp_root"] / f"mol_{project['victim'][0]}").exists()))
+                # Still on disk, in place or staged (renamed, so running jobs keep their files).
+                present = (project["comp_root"] / name).exists() or any(
+                    (project["comp_root"] / admin_ops._TRASH_DIRNAME).glob(f"*/{name}"))
+                seen.append((test._write(tmp_path), timeout, present))
                 return super().cancel_many(job_ids, timeout)
 
         _wipe(op, session, project, _Probe())

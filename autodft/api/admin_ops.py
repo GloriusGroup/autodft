@@ -396,6 +396,13 @@ def _stage(paths: list[Path], batch: str) -> list[Path]:
     return staged
 
 
+def _unstage(paths: list[Path]) -> None:
+    """Rename staged *paths* back to where :func:`_stage` took them from."""
+    for path in paths:
+        if path.parent.parent.name == _TRASH_DIRNAME:
+            path.rename(path.parent.parent.parent / path.name)
+
+
 def _stage_whole(root: Path, batch: str) -> list[Path]:
     """Stage a whole data directory with one rename, then recreate it empty.
 
@@ -1220,15 +1227,20 @@ def wipe_molecule(
     live = _live_slurm_ids(session, job_ids)
 
     counts = _delete_molecule_rows(session, [molecule_id, *hosts])
-    session.commit()
+    # Renamed under the write lock: once committed, SQLite may give the next molecule this id, and its folder
+    # name, back. Running jobs keep writing into the renamed tree until they are cancelled.
+    batch = _batch_name()
+    staged = _stage([comp_root / f"mol_{molecule_id}"], batch)
+    targets = staged + _stage([comp_root / f"mol_{h}" for h in hosts], batch)
+    try:
+        session.commit()
+    except Exception:
+        _unstage(targets)
+        raise
 
     cancelled, scancel_warning = _cancel_scheduled_jobs(live, scheduler)
 
-    # Renamed out of the way first: SQLite may give the next molecule this id, and its folder name, back.
-    batch = _batch_name()
-    staged = _stage([comp_root / f"mol_{molecule_id}"], batch)
-    removal = _BackgroundRemoval(f"Molecule {molecule_id} wipe",
-                                 staged + _stage([comp_root / f"mol_{h}" for h in hosts], batch))
+    removal = _BackgroundRemoval(f"Molecule {molecule_id} wipe", targets)
     removal.run()
     removed = bool(staged) and str(staged[0]) not in removal.orphaned
     freed = removal.bytes_freed
