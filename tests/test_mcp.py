@@ -148,6 +148,27 @@ def test_the_seven_verbs_are_the_tools_with_their_hints_and_no_caller():
     assert max_bytes["maximum"] == MAX_BYTES
 
 
+def _properties(schema, where):
+    """``(path, property)`` of every property of *schema* and its ``$defs``."""
+    for name, prop in schema.get("properties", {}).items():
+        yield f"{where}.{name}", prop
+    for name, sub in schema.get("$defs", {}).items():
+        yield from _properties(sub, f"{where}.$defs.{name}")
+
+
+def test_every_tool_argument_and_spec_field_is_described_and_descriptions_are_dedented():
+    async def main():
+        async with Client(build_server()) as client:
+            return (await client.list_tools()).tools
+    tools = anyio.run(main)
+    undescribed = [path for tool in tools for path, prop in _properties(tool.input_schema, tool.name)
+                   if not (prop.get("description") or "").strip()]
+    assert undescribed == []
+    for tool in tools:
+        assert tool.description.startswith("Use to "), tool.name
+        assert not [line for line in tool.description.splitlines() if line[:1].isspace()], tool.name
+
+
 # -- each tool round-trips ---------------------------------------------------------
 
 

@@ -9,6 +9,7 @@ The verbs are synchronous; the SDK runs a sync tool on a worker thread, off the 
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -173,51 +174,107 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
             raise Refused("Authentication required: send your API key.", 401)
         return identity
 
-    @server.tool(annotations=_WRITE)
-    def submit(ctx: Context, spec: Submission, dry_run: bool = False,
-               atomic: bool = False) -> Annotated[CallToolResult, Submitted]:
-        """Queue molecules (spec.smiles or spec.smiles_list) into spec.project, an Extend of the project's
-        molecules (spec.extend: all, or spec.smiles_list) or TS reactions (spec.reactions, all or none).
+    def tool(annotations: ToolAnnotations):
+        """``server.tool`` with the docstring dedented as the description."""
+        return lambda fn: server.tool(annotations=annotations, description=inspect.cleandoc(fn.__doc__))(fn)
+
+    @tool(_WRITE)
+    def submit(ctx: Context,
+               spec: Annotated[Submission, Field(description="What to queue: molecules (smiles or smiles_list), "
+                                                             "an Extend (extend) or TS reactions (reactions)")],
+               dry_run: Annotated[bool, Field(description="Run every check and plan, writing nothing")] = False,
+               atomic: Annotated[bool, Field(description="Refuse the whole batch when any line is refused, "
+                                                         "instead of queuing the rest")] = False,
+               ) -> Annotated[CallToolResult, Submitted]:
+        """Use to queue new molecules, add states or categories to a project's molecules, or create TS reactions.
+
+        Molecules: spec.smiles or spec.smiles_list into spec.project. Extend: spec.extend, for all of the
+        project's molecules or spec.smiles_list. TS reactions: spec.reactions, all or none.
         dry_run checks and plans, writing nothing; atomic refuses the whole batch when any line is refused.
-        A priority other than 10 is admin's."""
+        A priority other than 10 is admin's.
+        """
         return _call(lambda: service.submit(who(ctx), spec, dry_run=dry_run, atomic=atomic))
 
-    @server.tool(annotations=_READ)
-    def status(ctx: Context, project: Optional[str] = None, molecule_id: Optional[int] = None,
-               reaction_id: Optional[int] = None, operation_id: Optional[int] = None,
-               view: Literal["summary", "molecules", "extend"] = "summary") -> Annotated[CallToolResult, Payload]:
-        """No target: your overview with the cluster (breaker, hold, queue). project: its detail, per-conformer
+    @tool(_READ)
+    def status(ctx: Context,
+               project: Annotated[Optional[str], Field(description="A project (owner/project, or bare for "
+                                                                   "yours); omit every target for your overview")]
+               = None,
+               molecule_id: Annotated[Optional[int], Field(description="A molecule: {molecule, tasks}")] = None,
+               reaction_id: Annotated[Optional[int], Field(description="A TS reaction with its results (of "
+                                                                       "project if given)")] = None,
+               operation_id: Annotated[Optional[int], Field(description="A background export or archive "
+                                                                        "Operation")] = None,
+               view: Annotated[Literal["summary", "molecules", "extend"],
+                               Field(description="With project: summary (its detail), molecules (per-conformer "
+                                                 "task status) or extend (what Extend may add)")] = "summary",
+               ) -> Annotated[CallToolResult, Payload]:
+        """Use to check progress: your overview, a project, a molecule, a TS reaction or a background operation.
+
+        No target: your overview with the cluster (breaker, hold, queue). project: its detail, per-conformer
         task status (view="molecules") or what Extend may add (view="extend"). molecule_id: {molecule, tasks}.
         reaction_id (of project if given): the reaction with its results. operation_id: a background export or
-        archive (poll it until status is successful or failed)."""
+        archive (poll it until status is successful or failed).
+        """
         return _call(lambda: service.status(who(ctx), project=project, molecule_id=molecule_id,
                                             reaction_id=reaction_id, operation_id=operation_id, view=view))
 
-    @server.tool(annotations=_READ)
-    def search(ctx: Context, kind: service.SearchKind, project: Optional[str] = None,
-               status: Optional[SearchStatus] = None, type: Optional[SearchType] = None,
-               task_id: Optional[int] = None, limit: Annotated[int, Field(ge=1, le=500)] = 50,
-               offset: Annotated[int, Field(ge=0)] = 0) -> Annotated[CallToolResult, Found]:
-        """{items, total}: newest first but projects (by name), the queue (by priority) and reactions (by id);
-        total counts every match. tasks take project, status (a task status) and type (a task type); jobs take
-        project, status (a SLURM state, or running/pending) and task_id; molecules, queue and failed_submissions
-        take project; operations and reactions need project; headers take type (their kind) and status="all"."""
+    @tool(_READ)
+    def search(ctx: Context,
+               kind: Annotated[service.SearchKind, Field(description="What to list")],
+               project: Annotated[Optional[str], Field(description="Only this project's items; operations and "
+                                                                   "reactions need it")] = None,
+               status: Annotated[Optional[SearchStatus],
+                                 Field(description="tasks: a task status; jobs: a SLURM state, or running/pending; "
+                                                   "headers: all (admin: the deleted too)")] = None,
+               type: Annotated[Optional[SearchType], Field(description="tasks: a task type; headers: their kind "
+                                                                       "(confsearch, optimization, singlepoint)")]
+               = None,
+               task_id: Annotated[Optional[int], Field(description="jobs: only this task's jobs")] = None,
+               limit: Annotated[int, Field(ge=1, le=500, description="Most items returned")] = 50,
+               offset: Annotated[int, Field(ge=0, description="Items skipped, for paging")] = 0,
+               ) -> Annotated[CallToolResult, Found]:
+        """Use to list projects, molecules, tasks, jobs, the queue, operations, reactions or headers, and their ids.
+
+        Returns {items, total}: newest first but projects (by name), the queue (by priority) and reactions (by
+        id); total counts every match. tasks take project, status (a task status) and type (a task type); jobs
+        take project, status (a SLURM state, or running/pending) and task_id; molecules, queue and
+        failed_submissions take project; operations and reactions need project; headers take type (their kind)
+        and status="all".
+        """
         return _call(lambda: service.search(who(ctx), kind, project=project, status=status, type=type,
                                             task_id=task_id, limit=limit, offset=offset))
 
-    @server.tool(annotations=_READ)
-    def results(ctx: Context, project: str, view: service.ResultView, molecule_id: Optional[int] = None,
-                task_id: Optional[int] = None, file: Optional[service.FileKind] = None,
-                reaction_id: Optional[int] = None, operation_id: Optional[int] = None,
-                offset: Optional[Annotated[int, Field(ge=0)]] = None,
-                max_bytes: Optional[Annotated[int, Field(ge=1, le=MAX_BYTES)]] = None,
+    @tool(_READ)
+    def results(ctx: Context,
+                project: Annotated[str, Field(description="The project (owner/project, or bare for yours)")],
+                view: Annotated[service.ResultView, Field(description="Which results; file returns one file's "
+                                                                      "content")],
+                molecule_id: Annotated[Optional[int], Field(description="conformers, photophysics: only this "
+                                                                        "molecule")] = None,
+                task_id: Annotated[Optional[int], Field(description="conformers: only this task; file: the task "
+                                                                    "whose file, or a reaction's host task")] = None,
+                file: Annotated[Optional[service.FileKind],
+                                Field(description="view=file: a task's out, xyz, eldens or spindens; a reaction's "
+                                                  "out, mep, irc or interp")] = None,
+                reaction_id: Annotated[Optional[int], Field(description="view=file: the TS reaction whose file "
+                                                                        "is read")] = None,
+                operation_id: Annotated[Optional[int], Field(description="view=file: a successful export whose "
+                                                                         "file is read")] = None,
+                offset: Annotated[Optional[Annotated[int, Field(ge=0)]],
+                                  Field(description="view=file: byte offset to read from; null: 0")] = None,
+                max_bytes: Annotated[Optional[Annotated[int, Field(ge=1, le=MAX_BYTES)]],
+                                     Field(description="view=file: most bytes returned; null: 256 KiB")] = None,
                 ) -> Annotated[CallToolResult, Results]:
-        """conformers: the Result of every successful task (of molecule_id/task_id if given); energies,
+        """Use to read a project's results: energies, observables, the dashboard's analyses or a file's content.
+
+        conformers: the Result of every successful task (of molecule_id/task_id if given); energies,
         densities, state_analysis, photophysics (of molecule_id if given), methods: the dashboard's payloads.
         file: max_bytes of a file from offset: task task_id's out, xyz, eldens or spindens (a density cube is
         built first if needed); reaction reaction_id's out, mep, irc or interp (of host task task_id if given);
         or the file of the successful export operation_id (an xlsx comes base64). offset and max_bytes (default
-        256 KiB) are for view="file"; a text page ends on a whole character, so offset + length is the next."""
+        256 KiB) are for view="file"; a text page ends on a whole character, so offset + length is the next.
+        """
         def run() -> dict:
             identity = who(ctx)
             if view != "file" and (offset is not None or max_bytes is not None):
@@ -238,36 +295,77 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
             return _content(found, *page) if view == "file" else found
         return _call(run)
 
-    @server.tool(annotations=_DESTRUCTIVE)
-    def export(ctx: Context, project: str,
-               format: Literal["csv", "json", "files", "xlsx", "photophysics", "reactivity"] = "csv",
-               all_conformers: bool = False, keep_gbw: bool = False, archive: bool = False,
-               confirm: Optional[str] = None) -> Annotated[CallToolResult, Operation]:
-        """Start a background Operation writing format into the project's export folder; poll status(operation_id)
-        and fetch a csv, json, xlsx, photophysics or reactivity file with results(view="file", operation_id).
-        archive is Export and Delete instead (confirm = the qualified project name): it deletes the project's
-        comp_data once its jobs finish. Only archive is destructive."""
+    @tool(_DESTRUCTIVE)
+    def export(ctx: Context,
+               project: Annotated[str, Field(description="The project (owner/project, or bare for yours)")],
+               format: Annotated[Literal["csv", "json", "files", "xlsx", "photophysics", "reactivity"],
+                                 Field(description="csv/json: reported conformer per state; xlsx: state analysis; "
+                                                   "files: the full export tree")] = "csv",
+               all_conformers: Annotated[bool, Field(description="Every valid conformer, not only the reported "
+                                                                 "one")] = False,
+               keep_gbw: Annotated[bool, Field(description="files: also copy singlepoint .gbw files")] = False,
+               archive: Annotated[bool, Field(description="Export and Delete: delete the project's comp_data "
+                                                          "once its jobs finish (needs confirm)")] = False,
+               confirm: Annotated[Optional[str], Field(description="With archive: the qualified project name "
+                                                                   "(owner/project)")] = None,
+               ) -> Annotated[CallToolResult, Operation]:
+        """Use to write a project's results to files (csv, json, xlsx, the export tree), or to archive a project.
+
+        Starts a background Operation writing format into the project's export folder; poll
+        status(operation_id) and fetch a csv, json, xlsx, photophysics or reactivity file with
+        results(view="file", operation_id). archive is Export and Delete instead (confirm = the qualified
+        project name): it deletes the project's comp_data once its jobs finish. Only archive is destructive.
+        """
         return _call(lambda: service.export(who(ctx), project, format, all_conformers=all_conformers,
                                             keep_gbw=keep_gbw, archive=archive, confirm=confirm))
 
-    @server.tool(annotations=_DESTRUCTIVE)
-    def rerun(ctx: Context, task_id: Optional[int] = None, project: Optional[str] = None,
-              reaction_id: Optional[int] = None, all_projects: bool = False, force: bool = False,
-              dry_run: bool = False) -> Annotated[CallToolResult, Rerun]:
-        """task_id: a failed task back to created (force: any task, deleting its jobs and what was built on
+    @tool(_DESTRUCTIVE)
+    def rerun(ctx: Context,
+              task_id: Annotated[Optional[int], Field(description="A failed task back to created (admin)")] = None,
+              project: Annotated[Optional[str], Field(description="Every failed task of this project (admin); "
+                                                                  "with reaction_id, the reaction's project")]
+              = None,
+              reaction_id: Annotated[Optional[int], Field(description="A failed TS reaction, restarted at its "
+                                                                      "failed stage")] = None,
+              all_projects: Annotated[bool, Field(description="Every failed task of every project (admin)")]
+              = False,
+              force: Annotated[bool, Field(description="With task_id: any task, deleting its jobs and what was "
+                                                       "built on them")] = False,
+              dry_run: Annotated[bool, Field(description="Report what would be reset, writing nothing")] = False,
+              ) -> Annotated[CallToolResult, Rerun]:
+        """Use to retry failed work: a task, a project's or every failed task, or a failed TS reaction.
+
+        task_id: a failed task back to created (force: any task, deleting its jobs and what was built on
         them). reaction_id: a failed reaction restarted at its failed stage (of project if given). project, or
         all_projects: every failed task of it, or of all, but those in SLURM, blocked or of a reaction. Tasks
-        are admin's; dry_run writes nothing."""
+        are admin's; dry_run writes nothing.
+        """
         return _call(lambda: service.rerun(who(ctx), task_id=task_id, project=project, reaction_id=reaction_id,
                                            all_projects=all_projects, force=force, dry_run=dry_run))
 
-    @server.tool(annotations=_DESTRUCTIVE)
-    def cancel(ctx: Context, molecule_id: Optional[int] = None, project: Optional[str] = None,
-               reaction_id: Optional[int] = None, confirm: Optional[str] = None, dry_run: bool = True,
-               delete_exports: bool = False) -> Annotated[CallToolResult, Payload]:
-        """Delete a molecule (confirm = its SMILES), a project (its qualified name; delete_exports also its
+    @tool(_DESTRUCTIVE)
+    def cancel(ctx: Context,
+               molecule_id: Annotated[Optional[int], Field(description="Delete this molecule (confirm = its "
+                                                                       "SMILES)")] = None,
+               project: Annotated[Optional[str], Field(description="Delete this project (confirm = its qualified "
+                                                                   "name); with reaction_id, the reaction's")]
+               = None,
+               reaction_id: Annotated[Optional[int], Field(description="Delete this TS reaction and its host "
+                                                                       "molecule (confirm = its reaction SMILES)")]
+               = None,
+               confirm: Annotated[Optional[str], Field(description="The exact confirmation; needed when dry_run "
+                                                                   "is false")] = None,
+               dry_run: Annotated[bool, Field(description="Return what would go and change nothing; false "
+                                                          "deletes")] = True,
+               delete_exports: Annotated[bool, Field(description="With project: also delete its export folder")]
+               = False,
+               ) -> Annotated[CallToolResult, Payload]:
+        """Use to delete a molecule, a project or a TS reaction for good; preview first (the default).
+
+        Deletes a molecule (confirm = its SMILES), a project (its qualified name; delete_exports also its
         export folder) or a reaction with its host molecule (its reaction SMILES; of project if given): rows,
-        SLURM jobs and files. dry_run, the default, returns what would go and changes nothing. Irreversible."""
+        SLURM jobs and files. dry_run, the default, returns what would go and changes nothing. Irreversible.
+        """
         return _call(lambda: service.cancel(who(ctx), molecule_id=molecule_id, project=project,
                                             reaction_id=reaction_id, confirm=confirm, dry_run=dry_run,
                                             delete_exports=delete_exports))
