@@ -171,7 +171,7 @@ def ensemble(
     # stands for the group, with the group's largest g.
     g = {id(c): c.degeneracy for c, _ in have}
     dropped: dict[int, int] = {}
-    for group in _merged(tuple((c.xyz, _grouping(c)) for c, _ in have)):
+    for group in _groups(tuple((c.xyz, _grouping(c)) for c, _ in have)):
         stand = min(group, key=lambda k: (_energy(have[k][0], basis) if basis != "equal" else _grouping(have[k][0]), k))
         dropped.update((k, stand) for k in group if k != stand)
         g[id(have[stand][0])] = max(have[k][0].degeneracy for k in group)
@@ -218,11 +218,25 @@ def _grouping(conformer) -> Optional[float]:
     return None if e is None else e * HARTREE_TO_KCAL
 
 
+class _Overrun(Exception):
+    pass
+
+
+def _groups(key: tuple) -> tuple:
+    """:func:`_merged`, or none when the comparison ran over its budget (then asked again next time)."""
+    try:
+        return _merged(key)
+    except _Overrun:
+        return ()
+
+
 @functools.lru_cache(maxsize=1024)
 def _merged(key: tuple) -> tuple:
     """Groups of positions in *key* ``((xyz, kcal), ...)`` that are one conformer; once per ensemble."""
     known = [k for k, (_, e) in enumerate(key) if e is not None]
     found = conformer_selection.groups([key[k][0] for k in known], [key[k][1] for k in known])
+    if found is None:
+        raise _Overrun  # not cached
     return tuple(tuple(known[m] for m in group) for group in found)
 
 

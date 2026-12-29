@@ -72,7 +72,7 @@ With or without the window, a conformer within 0.1 Å heavy-atom RMSD
 rotamer GOAT keeps apart, and is not optimised; a state may end with fewer
 than N conformers. This is not an option. Molecules queued before this rule
 keep every copy. A comparison that runs over 10 s (very symmetric molecules)
-keeps the copies, as before the rule.
+keeps the N lowest (within the window, if one is set).
 
 S1 exists only as part of ESD.
 

@@ -268,7 +268,7 @@ def copies(project, settings, monkeypatch):
         session.commit()
     project_jobs.fail_open_tasks("nho/p")
     with monkeypatch.context() as m:
-        m.setattr(spectroscopy, "_merged", lambda key: ())
+        m.setattr(spectroscopy, "_groups", lambda key: ())
         _archive(settings, monkeypatch)
     path = spectroscopy.frozen_dir("nho/p", settings) / f"mol_{project['molecule']}.json"
     path.write_text(json.dumps(_legacy(json.loads(path.read_text()))))

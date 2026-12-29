@@ -33,6 +33,8 @@ DUPLICATE_KCAL = 0.1
 BUDGET_S = 10.0
 # Core automorphisms tried one by one; above this, RDKit's best core alignment alone.
 MAX_CORE_MATCHES = 1000
+# Symmetry matches one RDKit alignment may try; fewer can only overestimate the RMSD.
+MAX_MATCHES = 10000
 
 
 def diverse(xyzs: list[str], energies: list[float], n: int, window: float,
@@ -50,7 +52,8 @@ def diverse(xyzs: list[str], energies: list[float], n: int, window: float,
         try:
             return _diverse_distinct(xyzs, energies, candidates, n, floor, time.monotonic() + budget)
         except _OverBudget:
-            logger.warning("Comparing %d conformers ran over %gs; keeping their copies", len(candidates), budget)
+            logger.warning("Comparing %d conformers ran over %gs; keeping the %d lowest", len(candidates), budget, n)
+            return candidates[:n]
     if len(candidates) <= n:
         return candidates
 
@@ -130,12 +133,12 @@ def _walk(metric: "_Metric", count: int, n: int, floor: float) -> list[int]:
 
 
 def groups(xyzs: list[Optional[str]], energies: list[float], floor: float = DUPLICATE_RMSD,
-           kcal: float = DUPLICATE_KCAL, budget: float = BUDGET_S) -> list[list[int]]:
+           kcal: float = DUPLICATE_KCAL, budget: float = BUDGET_S) -> Optional[list[list[int]]]:
     """Groups (two or more, each in energy order) of conformers that are one: single linkage on
     within *kcal* kcal/mol and *floor* Å heavy-atom RMSD of any member.
 
     A geometry that is missing or unreadable joins none; only geometries of one atom list are compared.
-    Over *budget* seconds, none.
+    None when the comparison runs over *budget* seconds.
     """
     order = sorted(range(len(xyzs)), key=lambda i: energies[i])
     if not any(energies[b] - energies[a] < kcal for a, b in zip(order, order[1:])):
@@ -162,7 +165,7 @@ def groups(xyzs: list[Optional[str]], energies: list[float], floor: float = DUPL
             out += [[same[m] for m in members] for members in clusters if len(members) > 1]
     except _OverBudget:
         logger.warning("Comparing %d conformers ran over %gs; weighing every one", len(xyzs), budget)
-        return []
+        return None
     return sorted(out, key=lambda members: order.index(members[0]))
 
 
@@ -218,10 +221,13 @@ class _Metric:
 
         self._check()
         if self.core is None:
-            return rdMolAlign.GetBestRMS(self.mol, self.mol, i, j)
+            found = rdMolAlign.GetBestRMS(self.mol, self.mol, i, j, maxMatches=MAX_MATCHES)
+            self._check()
+            return found
         if len(self.matches) > MAX_CORE_MATCHES:
-            _, _, pairs = rdMolAlign.GetBestAlignmentTransform(self.core, self.core, j, i)
-            maps = [dict(pairs)]
+            _, _, pairs = rdMolAlign.GetBestAlignmentTransform(self.core, self.core, j, i, maxMatches=MAX_MATCHES)
+            self._check()
+            maps = [dict(pairs), {k: k for k in range(len(self.core_idx))}]
         else:
             maps = [dict(enumerate(m)) for m in self.matches]
         return min(self._settled(i, j, {self.core_idx[p]: self.core_idx[r] for p, r in m.items()}) for m in maps)

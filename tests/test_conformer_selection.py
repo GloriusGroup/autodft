@@ -141,12 +141,13 @@ def test_a_chain_of_copies_is_one_group():
     assert conformer_selection.groups([xyzs[0], xyzs[0], xyzs[1]], [0.12, 0.0, 0.06]) == [[1, 2, 0]]
 
 
-def test_over_budget_falls_back_to_the_old_answer():
+def test_over_budget_gives_an_answer_needing_no_comparison():
     xyzs, _ = ACRYLATE
     assert conformer_selection.distinct(xyzs, [0.0, 0.05, 0.62], 3, FLOOR, budget=0.0) is None
-    assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.62], budget=0.0) == []
-    legacy = conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0)
-    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0, FLOOR, budget=0.0) == legacy
+    assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.62], budget=0.0) is None
+    # The window's N lowest, or all of a window holding no more than N.
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 1.0], 2, 3.0, FLOOR, budget=0.0) == [0, 1]
+    assert conformer_selection.diverse(HEXANE_COPIES, [0.0, 0.2, 0.5, 9.0], 3, 3.0, FLOOR, budget=0.0) == [0, 1, 2]
 
 
 def _rotated(smiles: str, centre_smarts: str, extra: list[tuple[int, float]]) -> list[str]:
@@ -194,6 +195,33 @@ def test_symmetric_terminal_groups_are_settled_in_bounded_time(smiles, centre):
     assert conformer_selection.distinct(xyzs, [0.0, 0.1, 0.2], 3, FLOOR) == [0]
     assert conformer_selection.groups(xyzs, [0.0, 0.05, 0.08]) == [[0, 1, 2]]
     assert time.monotonic() - started < 20.0
+
+
+def test_an_overrun_window_does_no_slow_comparison_instead():
+    import time
+
+    mol = Chem.MolFromSmiles(TBU_PHENYL)
+    centre, aryl = mol.GetSubstructMatch(Chem.MolFromSmarts("[CX4](c)(c)(c)c"))[:2]
+    bond = mol.GetBondBetweenAtoms(centre, aryl).GetIdx()
+    xyzs = _rotated(TBU_PHENYL, "c-[CX4](-[CH3])(-[CH3])-[CH3]", [(bond, 40.0), (bond, 80.0), (bond, -40.0)])
+    started = time.monotonic()
+    assert conformer_selection.diverse(xyzs, [0.0, 0.1, 0.2, 0.3, 0.4, 0.5], 3, 3.0, FLOOR, budget=0.0) == [0, 1, 2]
+    assert time.monotonic() - started < 5.0
+
+
+def test_single_alignments_are_match_limited(monkeypatch):
+    from rdkit.Chem import rdMolAlign
+
+    seen = []
+    real_rms, real_transform = rdMolAlign.GetBestRMS, rdMolAlign.GetBestAlignmentTransform
+    monkeypatch.setattr(rdMolAlign, "GetBestRMS", lambda *a, **k: seen.append(k) or real_rms(*a, **k))
+    monkeypatch.setattr(rdMolAlign, "GetBestAlignmentTransform",
+                        lambda *a, **k: seen.append(k) or real_transform(*a, **k))
+    monkeypatch.setattr(conformer_selection, "MAX_CORE_MATCHES", 0)
+    xyzs, _ = ACRYLATE
+    conformer_selection.distinct(xyzs, [0.0, 0.05, 0.62], 3, FLOOR)  # no terminal sets: plain GetBestRMS
+    conformer_selection.distinct(_rotated(PERFLUORO, "[CX4]-[CX4](F)(F)F", []), [0.0, 0.1, 0.2], 3, FLOOR)
+    assert seen and all(k.get("maxMatches") == conformer_selection.MAX_MATCHES for k in seen)
 
 
 def test_a_real_turn_of_a_symmetric_molecule_is_its_own_conformer():

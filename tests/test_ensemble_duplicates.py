@@ -118,6 +118,20 @@ def test_the_merge_is_worked_out_once_per_ensemble():
     assert spectroscopy._merged.cache_info().misses == 1
 
 
+def test_an_overrun_grouping_is_not_remembered(monkeypatch):
+    from autodft.analysis import spectroscopy
+    from autodft.engine import conformer_selection
+
+    xyzs, _ = ACRYLATE
+    pool = [_conformer(1, 0.0, xyzs[0]), _conformer(2, 0.05, xyzs[1])]
+    spectroscopy._merged.cache_clear()
+    real = conformer_selection.groups
+    monkeypatch.setattr(conformer_selection, "groups", lambda *a, **k: None)
+    assert ensemble([(c, "ok", {}) for c in pool], detail=True)["duplicates"] == 0
+    monkeypatch.setattr(conformer_selection, "groups", real)
+    assert ensemble([(c, "ok", {}) for c in pool], detail=True)["duplicates"] == 1
+
+
 def test_without_energies_nothing_is_dropped():
     xyzs, _ = ACRYLATE
     pool = [Conformer(i, ComputationTask(id=i, task_type=TaskType.optimization, state_id=1, header_id=1), xyz=x)
