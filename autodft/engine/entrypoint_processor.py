@@ -342,9 +342,11 @@ EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitation
 
 
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
-    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version and every-state categories
-    (densities, NBO, Reactivity) in place of the request's, and S0's stage flags where it names none."""
-    keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY)
+    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version, duplicate-conformer floor
+    and every-state categories (densities, NBO, Reactivity) in place of the request's, and S0's stage flags
+    where it names none."""
+    keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY,
+            conformer_selection.DEDUP_RMSD)
     s0_metadata = state_metadata(s0)
     stages = {k: categories.request_flag(s0_metadata, k) for k in EXTEND_STAGES if k not in metadata}
     return {**{k: v for k, v in metadata.items() if k not in keys},
@@ -1015,6 +1017,8 @@ def _new_state_metadata(description: str, metadata: dict, extra_metadata: Option
         state_meta.update(categories.snapshot(metadata))
     if conformer_selection.DIVERSITY_WINDOW in metadata:
         state_meta[conformer_selection.DIVERSITY_WINDOW] = float(metadata[conformer_selection.DIVERSITY_WINDOW])
+    if conformer_selection.DEDUP_RMSD in metadata:
+        state_meta[conformer_selection.DEDUP_RMSD] = float(metadata[conformer_selection.DEDUP_RMSD])
     # See results.imaginary_cutoff; an entrypoint queued before the tolerance keeps the old rule.
     if "imag_freq_tolerance" in metadata:
         state_meta["imag_freq_tolerance"] = float(metadata["imag_freq_tolerance"])
