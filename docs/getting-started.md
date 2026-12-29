@@ -149,7 +149,9 @@ curl -s -X POST http://localhost:8085/api/admin/users \
 
 The response's `api_key` is shown once; hand it to the user, who keeps it as
 `export AUTODFT_API_KEY=adft_...` (the name the examples and `examples/`
-scripts use). A user sees only their own projects; admin sees everything.
+scripts use; the scripts that open the database also need
+`AUTODFT_CONFIG=config/local.toml`, see [Python](reference/api.md#python)). A
+user sees only their own projects; admin sees everything.
 
 ## Your first submission
 

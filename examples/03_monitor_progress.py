@@ -4,6 +4,7 @@ Two equivalent ways to look at what the controller is doing:
 
 * ``snapshot_via_db`` — the library's ``autodft.service`` read verbs. Only on
   the controller host: like the CLI, it refuses when ``controller.lock`` names another.
+  ``AUTODFT_CONFIG`` names the config you pass the CLI as ``--config``; there is no default.
 * ``snapshot_via_api`` — pure HTTP. Use this from anywhere else.
 
 Configure ``BASE_URL`` / ``USER`` / ``PROJECT`` at the top, then import

@@ -50,6 +50,29 @@ def test_another_hosts_lock_refuses_the_database(db, config):
     assert database.open_database(config).data_path == db.data_path
 
 
+def test_the_database_needs_an_explicit_config(db, config, monkeypatch):
+    database = _load("_database")
+    monkeypatch.delenv("AUTODFT_CONFIG", raising=False)
+    with pytest.raises(SystemExit, match="AUTODFT_CONFIG"):
+        database.open_database()
+    monkeypatch.setenv("AUTODFT_CONFIG", str(config))
+    assert database.open_database().data_path == db.data_path
+
+
+def test_the_rest_exports_wait_for_each_other(monkeypatch):
+    module = _load("05_export_via_rest_api")
+    calls, polls = [], iter([{"id": 1, "status": "running"}, {"id": 1, "status": "succeeded"}])
+
+    def call(method, path, body=None, params=None):
+        calls.append((method, path))
+        return next(polls) if method == "GET" else {"project": "nho/p", "job": {"id": 1, "status": "running"}}
+
+    monkeypatch.setattr(module, "call", call)
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
+    assert module.wait_for(module.export_project("p", "nho"))["status"] == "succeeded"
+    assert calls == [("POST", "/api/projects/nho:p/export"), ("GET", "/api/jobs/1"), ("GET", "/api/jobs/1")]
+
+
 @pytest.fixture()
 def export(db, monkeypatch):
     module = _load("04_export_results")

@@ -10,12 +10,14 @@ is no request here and so no API key to identify the caller, which is why
 ``USER`` below says whose namespace the work lands in — exactly what
 ``autodft submit --user`` does.
 
-Run it as a script, on the controller host::
+Run it as a script, on the controller host, with ``AUTODFT_CONFIG`` naming
+the config you pass the CLI as ``--config`` (there is no default)::
 
-    python examples/01_submit_via_python.py
+    AUTODFT_CONFIG=config/local.toml python examples/01_submit_via_python.py
 
 or import the helpers into your own code, with ``examples/`` on ``sys.path``
-(the file name starts with a digit, so a plain ``import`` cannot name it)::
+(the file name starts with a digit, so a plain ``import`` cannot name it)
+and ``AUTODFT_CONFIG`` set the same way::
 
     import importlib
     example = importlib.import_module("01_submit_via_python")

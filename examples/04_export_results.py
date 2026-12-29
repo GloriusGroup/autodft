@@ -17,9 +17,11 @@ Three flows, each ``service.export(..., wait=True)``, and the progress from ``se
 Each returns the finished Operation: ``status`` "successful" or "failed" (with ``error``) and the
 ``result`` of the export. A refusal raises ``autodft.refusals.Refused``.
 
-Run it on the controller host: like the CLI, it refuses to open the database
-when ``controller.lock`` names another host. Set the configuration at the
-top, then import / call the helpers — or just execute the file to run the demo.
+Run it on the controller host with ``AUTODFT_CONFIG`` naming the config you
+pass the CLI as ``--config`` (there is no default): like the CLI, it refuses
+to open the database when ``controller.lock`` names another host. Set the
+configuration at the top, then import / call the helpers — or just execute
+the file to run the demo.
 
 Projects are owned. They are stored — and matched by the extractor —
 under the qualified name ``owner/project``, and their exports live in

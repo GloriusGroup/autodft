@@ -8,7 +8,8 @@ Endpoints exercised:
 
 * ``GET  /api/projects``                  — list with summary counts
 * ``GET  /api/projects/{name}``           — molecules + progress + status
-* ``POST /api/projects/{name}/export``    — CSV / JSON / the export tree (``files``)
+* ``POST /api/projects/{name}/export``    — CSV / JSON / the export tree (``files``), a background job
+* ``GET  /api/jobs/{id}``                 — that job, polled until it finishes
 * ``POST /api/projects/{name}/archive``   — DESTRUCTIVE: export tree, then comp_data wiped;
   the body's ``confirm`` must be the qualified ``owner/project`` name
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from urllib import error, parse, request
 
 
@@ -138,6 +140,23 @@ def export_project(
     )
 
 
+def job(job_id: int) -> dict:
+    """``GET /api/jobs/{id}`` — one background job."""
+    return call("GET", f"/api/jobs/{job_id}")
+
+
+def wait_for(started: dict, poll_seconds: float = 2.0) -> dict:
+    """Poll the job of *started* (an export's 202 body, ``{"project", "job"}``) until it is no longer ``running``.
+
+    A project runs one job at a time: another export started meanwhile is refused with 409 ``project_busy``.
+    """
+    current = started["job"]
+    while current["status"] == "running":
+        time.sleep(poll_seconds)
+        current = job(current["id"])
+    return current
+
+
 def archive_project(
     project: str = PROJECT,
     owner: str = OWNER,
@@ -193,10 +212,10 @@ if __name__ == "__main__":
     print(f"  submission_progress:  {detail['submission_progress']}")
     print(f"  success_rate:         {detail['success_rate']}")
 
-    # 3) Non-destructive exports.
-    print("\nexport CSV:  ", export_project(PROJECT, fmt="csv"))
-    print("export JSON: ", export_project(PROJECT, fmt="json"))
-    print("export files:", export_project(PROJECT, fmt="files"))
+    # 3) Non-destructive exports, one after the other: each waits for the one before.
+    for fmt in ("csv", "json", "files"):
+        done = wait_for(export_project(PROJECT, fmt=fmt))
+        print(f"export {fmt:<5}: {done['status']}  {done['result'] or done['error']}")
 
     # 4) Destructive archive, gated behind RUN_ARCHIVE.
     if RUN_ARCHIVE:

@@ -224,3 +224,15 @@ Each verb returns JSON-serialisable data and raises
 `autodft.refusals.Refused` (`detail`, `code`, `status`) when it declines. See
 `examples/01_submit_via_python.py`, which also refuses to run while the
 controller lock names another host.
+
+The examples that open the database (`01`, `03`, `04`) have no default
+config: set `AUTODFT_CONFIG` (read by the examples only) to the file you pass
+the CLI as `--config`, or pass `open_database(config_path)`:
+
+```bash
+AUTODFT_CONFIG=config/local.toml python examples/01_submit_via_python.py
+```
+
+The REST examples (`02`, `05`) take `BASE_URL` at the top and the key from
+`AUTODFT_API_KEY`; a user's key is enough, and `05` waits for each export
+job before starting the next.

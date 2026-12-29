@@ -162,27 +162,28 @@ if __name__ == "__main__":
 
     id_gxtb = first_custom_header("confsearch", "g-xTB")
     id_default_opt = first_custom_header("optimization", "def2-SVP")
-    id_default_sp = first_custom_header("singlepoint", "def2-TZVP KeepDens")
+    id_default_sp = first_custom_header("singlepoint", "def2-TZVP")
 
     # 3) Minimal submission — defaults everywhere.
     r = submit("CCO", project=DEFAULT_PROJECT)
     print(f"\nsubmitted #{r['id']}  {r['smiles']}  (minimal)")
 
     # 4) Full-coverage submission: T1/ox/red on, vert-ex off, per-state
-    #    conformer counts, header IDs, non-default priority.
+    #    conformer counts, header IDs; a priority only with an admin key
+    #    (a user's is refused with HTTP 400).
     r = submit(
         "c1ccc(O)cc1",
         project="phenols",
-        priority=20,
+        **({"priority": 20} if me["is_admin"] else {}),
         request_t1=True,
         request_ox=True,
         request_red=True,
         skip_confsearch=False,
         request_singlepoint_vertical_excitations=False,
-        max_conformers_S0=5,
-        max_conformers_T1=3,
-        max_conformers_ox=2,
-        max_conformers_red=2,
+        max_conformers_S0=2,
+        max_conformers_T1=1,
+        max_conformers_ox=1,
+        max_conformers_red=1,
         header_confsearch_id=id_gxtb,
         header_optimization_id=id_default_opt,
         header_singlepoint_id=id_default_sp,
