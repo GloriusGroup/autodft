@@ -47,6 +47,11 @@ _NATIVE_B88_RE = re.compile(
 _NO_TDDFT_GRADIENT_RE = re.compile(
     r"^\s*!(?:.*\s)?wB97X-(?:D4|D3BJ)(?![\w(])", re.IGNORECASE | re.MULTILINE,
 )
+# ORCA 7 has no TDDFT gradients for the r2SCAN family ("Third derivatives of the
+# current functional are not available"); ORCA 6.1 has them.
+_NO_TDDFT_GRADIENT_ORCA7_RE = re.compile(
+    r"^\s*!(?:[^#\n]*\s)?(r2SCAN(?:-3c|0|h|50)?)(?![\w(-])", re.IGNORECASE | re.MULTILINE,
+)
 # def2 puts an ECP on every element past Kr, and ORCA has no SOC integrals
 # for ECPs; a scalar-relativistic all-electron header is the way around it.
 ECP_MIN_Z = 37
@@ -201,12 +206,18 @@ def rejection(
     header_optimization: Optional[str],
     header_singlepoint: Optional[str],
     advanced: Optional[dict] = None,
+    orca_version: Optional[str] = None,
 ) -> Optional[str]:
     """Why the requested categories cannot run for this molecule, or None.
 
     *check* carries the reference's ``multiplicity`` and ``max_atomic_number``
     (and ``single_atom``). With *advanced* the optimisations always run Freq.
+    *orca_version* overrides the request's own (None: the legacy 6.1).
     """
+    if orca_version:
+        from autodft.qm.orca import versions
+
+        metadata = {**metadata, versions.METADATA_KEY: orca_version}
     if metadata.get(ESD_HT) and not metadata.get(ESD):
         return "request_esd_ht only applies together with request_esd."
 
@@ -311,6 +322,15 @@ def _esd_rejection(check: dict, metadata: dict, header_optimization: str, header
             "ESD's S1 optimisation needs TDDFT gradients, which ORCA 6.1 cannot "
             "compute with wB97X-D4 / wB97X-D3BJ; use an optimisation header with "
             "wB97X-D3 for ESD."
+        )
+    no_gradient = _NO_TDDFT_GRADIENT_ORCA7_RE.search(header_optimization)
+    from autodft.qm.orca import versions
+
+    major = int(versions.of(metadata).split(".")[0])
+    if no_gradient and major >= 7:
+        return (
+            f"ESD needs TD-DFT excited-state gradients, which ORCA {major} does not provide for "
+            f"{no_gradient.group(1)}; choose ORCA 6.1 or a hybrid optimisation header (e.g. wB97X-D3/def2-SVP)."
         )
     past_kr = (check.get("max_atomic_number") or 0) >= ECP_MIN_Z
     if past_kr and not _RELATIVISTIC_RE.search(header_singlepoint):

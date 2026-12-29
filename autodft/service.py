@@ -1055,7 +1055,7 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
         if single:
             # A lone SMILES is refused for itself before the NBO check, which then names it
             # (check_molecule below validates it again).
-            detail, check = reject_reason(spec, spec.smiles, headers, advanced)
+            detail, check = reject_reason(spec, spec.smiles, headers, advanced, orca_version)
             if detail is not None:
                 raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
             try:
@@ -1131,9 +1131,10 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
             detail, check = reject_reason(spec, smiles, headers, advanced)
             if detail is None and check["canonical"] in known:
                 # Categories are judged at the stages the molecule will have.
-                stages = {**_s0_stages(session, name, check["canonical"]), **explicit}
+                s0 = _s0_metadata(session, name, check["canonical"])
+                stages = {**{key: categories.request_flag(s0, key) for key in _EXTEND_STAGES}, **explicit}
                 detail = categories.rejection(check, category_flags(spec.model_copy(update=stages)),
-                                              headers[1], headers[2], advanced)
+                                              headers[1], headers[2], advanced, versions.of(s0))
             out["validation"][smiles], code = check, rejection_code(check)
             if detail is None and check["canonical"] not in known:
                 detail, code = f"{smiles} is not an unarchived molecule of {name}.", "not_found"
@@ -1161,13 +1162,18 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
         _queue_accepted(session, name, accepted, dry_run, atomic, out)
 
 
-def _s0_stages(session, project: str, canonical: str) -> dict:
-    """The stage flags of *canonical*'s first S0 state in *project*."""
-    metadata = state_metadata(session.exec(
+def _s0_metadata(session, project: str, canonical: str) -> dict:
+    """The metadata of *canonical*'s first S0 state in *project*."""
+    return state_metadata(session.exec(
         select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
             Molecule.project_name == project, species(), Molecule.smiles == canonical,
             MoleculeState.description == "S0").order_by(col(MoleculeState.id))
     ).first())
+
+
+def _s0_stages(session, project: str, canonical: str) -> dict:
+    """The stage flags of *canonical*'s first S0 state in *project*."""
+    metadata = _s0_metadata(session, project, canonical)
     return {key: categories.request_flag(metadata, key) for key in _EXTEND_STAGES}
 
 

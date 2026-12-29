@@ -253,3 +253,59 @@ def test_methods_page_names_the_3c_method_for_ri_and_aux_basis():
     assert table["optimization"]["ri"] == table["optimization"]["aux_basis"] == {"value": "r2SCAN-3c",
                                                                                  "source": "header"}
     assert table["singlepoint"]["ri"] == {"value": "RIJCOSX", "source": "setting"}
+
+
+ESD_7_REFUSAL = ("ESD needs TD-DFT excited-state gradients, which ORCA 7 does not provide for r2SCAN-3c; "
+                 "choose ORCA 6.1 or a hybrid optimisation header (e.g. wB97X-D3/def2-SVP).")
+
+
+@pytest.mark.parametrize("header, version, refused", [
+    ("!r2SCAN-3c\n", "7.0", True), ("!r2SCAN-3c\n", "6.1", False), ("!r2SCAN-3c\n", None, False),
+    ("!r2SCAN0 def2-SVP\n", "7.0", True), ("!SCAN def2-SVP\n", "7.0", False),
+    ("!wB97X-D3 def2-SVP\n", "7.0", False), ("!wB97X-D3 def2-SVP # r2SCAN-3c\n", "7.0", False),
+])
+def test_esd_on_r2scan_needs_orca_6(header, version, refused):
+    from autodft import categories
+
+    reason = categories.rejection({"multiplicity": 1}, {categories.ESD: True}, header, DEFAULT_HEADER_SINGLEPOINT,
+                                  advanced=SETTINGS, orca_version=version)
+    if refused:
+        assert reason == ESD_7_REFUSAL.replace("r2SCAN-3c", header[1:].split()[0])
+    else:
+        assert reason is None
+
+
+@pytest.mark.parametrize("version, status", [(None, 400), ("7.0", 400), ("6.1", 200)])
+def test_esd_submission_refused_on_orca_7_only(api, version, status):
+    client, key, _ = api
+    body = {"smiles": "C=O", "project": "p", "request_esd": True, **({"orca_version": version} if version else {})}
+    r = client.post("/api/submit", headers=key, json=body)
+    assert r.status_code == status, r.text
+    if status == 400:
+        assert r.json() == {"detail": ESD_7_REFUSAL, "code": "invalid_option", "validation": r.json()["validation"]}
+    batch = client.post("/api/submit-batch", headers=key, json={**body, "smiles_list": ["CC=O"], "project": "q"})
+    assert [x["detail"] for x in batch.json()["rejected"]] == ([ESD_7_REFUSAL] if status == 400 else [])
+
+
+def test_extend_adding_esd_follows_each_molecules_version(api):
+    client, key, settings = api
+    for smiles, version in (("C=O", "7.0"), ("CC=O", "6.1")):
+        assert client.post("/api/submit", headers=key, json={
+            "smiles": smiles, "project": "p", "orca_version": version}).status_code == 200
+    _process(settings)
+    r = client.post("/api/projects/p/extend", headers=key, json={"request_esd": True}).json()
+    assert r["rejected"] == [{"smiles": "C=O", "detail": ESD_7_REFUSAL, "code": "invalid_option"}]
+    assert [q["smiles"] for q in r["queued"]] == ["CC=O"]
+
+
+def test_expansion_refuses_esd_on_orca_7(api):
+    _, _, settings = api
+    with get_session() as session:
+        session.add(CalculationEntrypoint(
+            smiles="C=O", header_optimization=R2SCAN3C_HEADER, header_singlepoint=DEFAULT_HEADER_SINGLEPOINT,
+            request_metadata=json.dumps({"project_name": "nho/p", "request_esd": True, "orca_version": "7.0",
+                                         "advanced": {}})))
+        session.commit()
+    _process(settings)
+    with get_session() as session:
+        assert ESD_7_REFUSAL in session.exec(select(CalculationEntrypoint)).one().processing_error

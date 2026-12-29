@@ -88,7 +88,9 @@ project keeps the IDs its states already hold, so one that ran before kinds
 were matched may show the default singlepoint as ID 5. New submissions
 optimise at r2SCAN-3c; a project that ran on ωB97X-D3/def2-SVP keeps it for
 Extend. UV/Vis, NMR and the other singlepoint categories stay on the
-singlepoint header.
+singlepoint header. ESD optimises S1 at the optimisation header, and ORCA 7
+has no TDDFT gradients for r2SCAN-3c: ESD on the default header needs
+`--orca-version 6.1` or a hybrid optimisation header (ωB97X-D3/def2-SVP).
 
 Pick a stored header by ID (REST `header_*_id`) or pass a header file
 (`--header-confsearch`, `--header-opt`, `--header-sp`). Only admin may send

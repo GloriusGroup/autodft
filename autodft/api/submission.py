@@ -266,8 +266,8 @@ def target_project(username: str, body: SubmitRequest) -> str:
         raise SubmissionRefused(str(exc)) from None
 
 
-def reject_reason(body: SubmitRequest, smiles: str, headers,
-                  advanced: Optional[dict] = None) -> tuple[Optional[str], dict]:
+def reject_reason(body: SubmitRequest, smiles: str, headers, advanced: Optional[dict] = None,
+                  orca_version: Optional[str] = None) -> tuple[Optional[str], dict]:
     """Why *smiles* cannot be queued under *body*'s options (None if it can), with the SMILES check."""
     if len(smiles) > MAX_SMILES_LEN:
         return TOO_LONG, entrypoint_processor.invalid_smiles(TOO_LONG)
@@ -299,7 +299,7 @@ def reject_reason(body: SubmitRequest, smiles: str, headers,
             check,
         )
 
-    return categories.rejection(check, category_flags(body), headers[1], headers[2], advanced), check
+    return categories.rejection(check, category_flags(body), headers[1], headers[2], advanced, orca_version), check
 
 
 def rejection_code(check: dict) -> str:
@@ -320,7 +320,7 @@ def check_molecule(session, body: SubmitRequest, smiles: str, project: str, head
                    advanced: Optional[dict], orca_version: str, queue: Optional[dict] = None) -> dict:
     """The SMILES check of *smiles*, or SubmissionRefused when it cannot join *project* under *body* or the
     project's *queue* (``categories.queued_by_smiles``)."""
-    detail, check = reject_reason(body, smiles, headers, advanced)
+    detail, check = reject_reason(body, smiles, headers, advanced, orca_version)
     if detail is not None:
         raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
     detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version, queue)

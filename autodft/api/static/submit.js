@@ -54,6 +54,8 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
     // same rule as categories._NATIVE_B88_RE.
     var B88_RE = /^\s*!(?:.*\s)?(?:RI-)?(B3LYP|BLYP|BP86|BP|B3P86|B3PW91|BPW91|B1LYP|BHANDHLYP|B2PLYP|B2GP-PLYP|X3LYP)(?![\w(])/im;
     // Same rules as categories._DENSITY_CONFLICT / _NBO_CONFLICTS.
+    // Same rule as categories._NO_TDDFT_GRADIENT_ORCA7_RE: no TDDFT gradients on ORCA 7.
+    var R2SCAN_RE = /^\s*!(?:[^#\n]*\s)?(r2SCAN(?:-3c|0|h|50)?)(?![\w(-])/im;
     var PLOTS_RE = /%plots\b/i;
     var NBO_CONFLICT_RE = /^\s*!.*\bNBO\b|%nbo\b/im;
     // Same rules as categories._REACTIVITY_CONFLICTS.
@@ -102,6 +104,13 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
         if (B88_RE.test(optText)) {
             esdProblems.push('the optimisation header uses a native B88 functional — use its LibXC version, e.g. !LibXC(B3LYP)');
         }
+        var r2scan = R2SCAN_RE.exec(optText);
+        var orca = extendMode ? '' : document.getElementById('orcaVersion').value;
+        if (r2scan && parseInt(orca, 10) >= 7) {
+            esdProblems.push('ESD needs TD-DFT excited-state gradients, which ORCA ' + parseInt(orca, 10) +
+                             ' does not provide for ' + r2scan[1] + '; choose ORCA 6.1 or a hybrid optimisation ' +
+                             'header (e.g. wB97X-D3/def2-SVP)');
+        }
         if (SP_CONFLICT_RE.test(spText) || ESD_KEYWORD_RE.test(spText)) {
             esdProblems.push('the singlepoint header already has a TDDFT / NMR / ESD block, or a Freq / optimisation keyword');
         }
@@ -121,7 +130,7 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
 
     var watched = {};
     panels.forEach(function (el) { watched[el.dataset.requires] = true; });
-    Object.keys(watched).concat(['headerOptimization', 'headerSinglepoint', 'esdIc']).forEach(function (id) {
+    Object.keys(watched).concat(['headerOptimization', 'headerSinglepoint', 'esdIc', 'orcaVersion']).forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.addEventListener('change', refresh);
     });
