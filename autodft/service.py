@@ -1063,10 +1063,11 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
                 exc.extra["validation"] = check
                 raise
         accepted = []
+        queue = categories.queued_by_smiles(session, project)
         for smiles in spec.smiles_list or [spec.smiles]:
             try:
                 out["validation"][smiles] = check_molecule(session, spec, smiles, project, headers, advanced,
-                                                           orca_version)
+                                                           orca_version, queue)
             except SubmissionRefused as exc:
                 if single:
                     raise

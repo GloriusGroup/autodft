@@ -227,7 +227,8 @@ class TestExistingConflict:
 
     def test_a_queued_submission_without_the_category_is_refused(self, session):
         entry = self._queued(session, {})
-        reason = categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}, queued=True)
+        reason = categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS},
+                                              queued=_waiting(session))
         assert f"entrypoint {entry.id}" in reason and "UV/Vis" in reason
         assert categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}) is None
 
@@ -235,14 +236,14 @@ class TestExistingConflict:
         self._queued(session, {categories.UVVIS: True, "uvvis_nroots": 20})
         reason = categories.existing_conflict(
             session, "nho/p", "c1ccccc1", {categories.UVVIS},
-            categories.options({categories.UVVIS: True, "uvvis_nroots": 30}), queued=True,
+            categories.options({categories.UVVIS: True, "uvvis_nroots": 30}), queued=_waiting(session),
         )
         assert reason is not None and "uvvis_nroots=20" in reason
 
     def test_a_queued_submission_on_another_orca_version_is_refused(self, session):
         self._queued(session, {"orca_version": "6.1"})
         reason = categories.existing_conflict(session, "nho/p", "c1ccccc1", set(), orca_version="7.0",
-                                              queued=True)
+                                              queued=_waiting(session))
         assert reason is not None and "6.1" in reason
 
     def test_processed_and_other_projects_submissions_are_ignored(self, session):
@@ -251,7 +252,12 @@ class TestExistingConflict:
         self._queued(session, {}, time_started=datetime.now(timezone.utc))
         self._queued(session, {"project_name": "nho/other"})
         self._queued(session, {"extend": True})
-        assert categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}, queued=True) is None
+        assert categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS},
+                                            queued=_waiting(session)) is None
+
+
+def _waiting(session):
+    return categories.queued_by_smiles(session, "nho/p")
 
 
 class TestOptions:

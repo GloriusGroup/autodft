@@ -532,13 +532,13 @@ def present(session: Session, project_name: str, canonical_smiles: str) -> set[s
 def existing_conflict(
     session: Session, project_name: str, canonical_smiles: str, wanted: set[str],
     requested_options: Optional[dict] = None, advanced: Optional[dict] = None,
-    headers: tuple = (None, None, None), orca_version: Optional[str] = None, queued: bool = False,
+    headers: tuple = (None, None, None), orca_version: Optional[str] = None, queued: Optional[dict] = None,
 ) -> Optional[str]:
     """Refuse categories for a molecule that already exists without them, or
     with different options for them, other Advanced method settings
     (*advanced* None is a legacy submission) at the same *headers* (texts),
     or another ORCA version (*orca_version* None is the legacy one) at any headers.
-    *queued* also checks submissions of it still in the queue when it does not exist yet.
+    *queued* (``queued_by_smiles``) also checks submissions of it still in the queue when it does not exist yet.
 
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
@@ -567,7 +567,7 @@ def existing_conflict(
             ).all()]
         return _conflict(f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id})",
                          rows, wanted, requested_options, advanced, orca_version)
-    for entry, metadata in (_queued(session, project_name, canonical_smiles) if queued else ()):
+    for entry, metadata in (queued or {}).get(canonical_smiles, ()):
         same_headers = texts == (
             entry.header_confsearch or None, entry.header_optimization or None, entry.header_singlepoint or None)
         reason = _conflict(f"{canonical_smiles} is already queued in {project_name} (entrypoint {entry.id})",
@@ -577,8 +577,9 @@ def existing_conflict(
     return None
 
 
-def _queued(session: Session, project_name: str, canonical_smiles: str) -> list:
-    """``(entrypoint, metadata)`` of the unprocessed new submissions of *canonical_smiles* to *project_name*."""
+def queued_by_smiles(session: Session, project_name: str) -> dict[str, list]:
+    """``{canonical SMILES: [(entrypoint, metadata)]}`` of *project_name*'s unprocessed new submissions;
+    built once per request, as each row is canonicalized."""
     import json
 
     from sqlmodel import col
@@ -586,7 +587,7 @@ def _queued(session: Session, project_name: str, canonical_smiles: str) -> list:
     from autodft.engine.entrypoint_processor import canonicalize_smiles
     from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 
-    found = []
+    found: dict[str, list] = {}
     for entry in session.exec(
         select(CalculationEntrypoint).where(
             entry_project_column() == project_name,
@@ -594,8 +595,8 @@ def _queued(session: Session, project_name: str, canonical_smiles: str) -> list:
         ).order_by(col(CalculationEntrypoint.id))
     ).all():
         metadata = json.loads(entry.request_metadata or "{}")
-        if not metadata.get("extend") and canonicalize_smiles(entry.smiles) == canonical_smiles:
-            found.append((entry, metadata))
+        if not metadata.get("extend"):
+            found.setdefault(canonicalize_smiles(entry.smiles), []).append((entry, metadata))
     return found
 
 

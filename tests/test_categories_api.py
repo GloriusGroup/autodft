@@ -122,6 +122,21 @@ class TestBatch:
                              json={"smiles": "OCCC", "project": "p", "request_spec_uvvis": True})
         assert single.status_code == 400 and single.json()["code"] == "conflict"
 
+    def test_the_queue_is_canonicalized_once_per_request(self, api, monkeypatch):
+        from autodft.engine import entrypoint_processor
+
+        client, key = api
+        queued = ["CCCO", "CCCN", "CCCC", "CCCCl", "CCCF"]
+        r = client.post("/api/submit-batch", headers=key, json={"smiles_list": queued, "project": "p"})
+        assert len(r.json()["queued"]) == 5
+        real, calls = entrypoint_processor.canonicalize_smiles, []
+        monkeypatch.setattr(entrypoint_processor, "canonicalize_smiles", lambda s: calls.append(s) or real(s))
+        batch = ["c1ccccc1", "c1ccncc1", "c1ccoc1", "OCCC"]
+        r = client.post("/api/submit-batch", headers=key, json={
+            "smiles_list": batch, "project": "p", "request_spec_uvvis": True})
+        assert [x["smiles"] for x in r.json()["rejected"]] == ["OCCC"]
+        assert sorted(calls) == sorted(queued)  # each queued row once, not once per submitted SMILES
+
     def test_the_same_request_while_queued_is_accepted(self, api):
         client, key = api
         for _ in range(2):
