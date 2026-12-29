@@ -412,7 +412,7 @@ document.getElementById('submitForm').addEventListener('submit', async function 
 
     // ── Final feedback line. ──────────────────────────────────
     var parts = ['Submitted ' + submitted.length + '/' + lines.length];
-    var ids = submitted.map(function (s) { return s.id; }).filter(Boolean);
+    var ids = submitted.map(function (s) { return s.queue_id; }).filter(Boolean);
     if (ids.length) parts.push('IDs: ' + ids.join(', '));
     if (failed.length) {
         parts.push('Failed: ' + failed.map(function (f) {

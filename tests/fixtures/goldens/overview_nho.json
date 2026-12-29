@@ -17,6 +17,9 @@
    "pending": 0
   },
   "queue_length": 0,
+  "server_time": "<datetime>",
+  "open_tasks": {},
+  "typical_runtime_minutes": "<typical_runtime_minutes>",
   "reactions": {
    "total": 2,
    "created": 0,

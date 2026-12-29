@@ -318,5 +318,8 @@ def test_cancel_unfinished_previews_and_deletes_every_unfinished_molecule_with_o
     done = service.cancel(local_admin(), project="admin/p", unfinished=True, dry_run=False,
                           confirm="unfinished in admin/p")
     assert sorted(m["smiles"] for m in done["molecules"]) == ["CCN", "CCO"]
+    assert all(m["deleted"] and "jobs_cancelled" in m for m in done["molecules"])
+    assert done["jobs_cancelled"] == sum(m["jobs_cancelled"] for m in done["molecules"])
+    assert "bytes_freed" in done
     assert [m["smiles"] for m in service.search(local_admin(), "molecules", project="admin/p")["items"]] == [
         "CCC(C)=O"]

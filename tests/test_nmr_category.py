@@ -52,8 +52,8 @@ class TestApi:
             "smiles": "c1ccccc1", "project": "p", "request_spec_nmr": True, "nmr_nuclei": ["H", "C"],
         })
         assert r.status_code == 200, r.text
-        assert _metadata(r.json()["id"])["nmr_nuclei"] == ["H", "C"]
-        assert _metadata(r.json()["id"])["nmr_method"] == "singlepoint"
+        assert _metadata(r.json()["queue_id"])["nmr_nuclei"] == ["H", "C"]
+        assert _metadata(r.json()["queue_id"])["nmr_method"] == "singlepoint"
 
     def test_the_dh_method_is_recorded(self, api):
         client, key = api
@@ -61,7 +61,7 @@ class TestApi:
             "smiles": "c1ccccc1", "project": "p", "request_spec_nmr": True, "nmr_method": "dh",
         })
         assert r.status_code == 200, r.text
-        assert _metadata(r.json()["id"])["nmr_method"] == "dh"
+        assert _metadata(r.json()["queue_id"])["nmr_method"] == "dh"
 
     def test_dh_past_krypton_is_a_400(self, api):
         client, key = api

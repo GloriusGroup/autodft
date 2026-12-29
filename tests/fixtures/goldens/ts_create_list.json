@@ -46,7 +46,9 @@
      "warnings": []
     },
     "created_at": "<datetime>",
-    "updated_at": "<datetime>"
+    "updated_at": "<datetime>",
+    "method": "wB97X-D3/def2-QZVPD, gas phase",
+    "stage_started_at": "<datetime>"
    }
   ],
   "policy": "all-or-nothing: the first refused reaction creates none"

@@ -133,7 +133,7 @@ class TestApi:
             "esd_tn_window_ev": 0.3, "esd_temperature_k": 77,
         })
         assert r.status_code == 200, r.text
-        meta = _metadata(r.json()["id"])
+        meta = _metadata(r.json()["queue_id"])
         assert (meta["request_esd"], meta["request_esd_ht"]) == (True, True)
         assert (meta["esd_tn_window_ev"], meta["esd_temperature_k"]) == (0.3, 77)
         assert meta["esd_ic"] is False
@@ -144,7 +144,7 @@ class TestApi:
             "smiles": "c1ccccc1", "project": "p", "request_esd": True, "esd_ic": True,
         })
         assert r.status_code == 200, r.text
-        assert _metadata(r.json()["id"])["esd_ic"] is True
+        assert _metadata(r.json()["queue_id"])["esd_ic"] is True
 
     def test_esd_is_refused_for_a_radical(self, api):
         client, key = api
@@ -165,7 +165,7 @@ class TestApi:
             "smiles": "c1ccccc1", "project": "p", "esd_tn_window_ev": 5, "esd_temperature_k": -1,
         })
         assert r.status_code == 200, r.text
-        assert "esd_tn_window_ev" not in _metadata(r.json()["id"])
+        assert "esd_tn_window_ev" not in _metadata(r.json()["queue_id"])
 
 
 def test_cli_options():

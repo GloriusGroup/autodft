@@ -394,7 +394,7 @@ def submit(
     queued = found["queued"]
     skipped = f", {len(found['skipped'])} skipped" if found["skipped"] else ""
     if smiles and not extend:
-        what = escape(smiles) + ("" if dry_run else f" (entry #{queued[0]['id']})")
+        what = escape(smiles) + ("" if dry_run else f" (queue entry #{queued[0]['queue_id']})")
     else:
         shown = ", ".join(escape(q["smiles"]) for q in queued[:5])
         what = f"{len(queued)} molecule(s){': ' + shown if shown else ''}{', …' if len(queued) > 5 else ''}"

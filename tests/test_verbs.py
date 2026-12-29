@@ -85,7 +85,11 @@ def _count(model) -> int:
 def test_json_prints_exactly_what_the_verb_returns(config, args, verb):
     result = runner.invoke(app, [*args, "--json", "--config", str(config)])
     assert result.exit_code == 0, result.output
-    assert result.stdout.strip() == json.dumps(verb())
+    got, want = json.loads(result.stdout), json.loads(json.dumps(verb()))
+    # The overview's clock moves between the two calls.
+    for found in (got, want):
+        found.pop("server_time", None)
+    assert got == want
 
 
 def test_export_json_prints_exactly_what_the_verb_returned(config, tmp_path, monkeypatch):
@@ -315,7 +319,7 @@ def test_a_flag_without_its_target_is_refused(config, args, message):
 
 def test_submit_names_the_entry_of_one_molecule_and_counts_a_batch(config, tmp_path):
     result = runner.invoke(app, ["submit", "--smiles", "CCO", "--project", "q", "--config", str(config)])
-    assert result.exit_code == 0 and "CCO (entry #" in result.output, result.output
+    assert result.exit_code == 0 and "CCO (queue entry #" in result.output, result.output
     batch = tmp_path / "m.csv"
     batch.write_text("\n".join(["C" * n for n in range(2, 9)]) + "\n")
     result = runner.invoke(app, ["submit", "--file", str(batch), "--project", "q", "--config", str(config)],

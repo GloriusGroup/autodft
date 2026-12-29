@@ -74,7 +74,7 @@ def test_submit_stores_advanced_on_every_state(api):
         "advanced": given})
     assert r.status_code == 200, r.text
     full = resolve(given, settings)[0]
-    assert _meta(r.json()["id"])["advanced"] == full
+    assert _meta(r.json()["queue_id"])["advanced"] == full
     _process(settings)
     states = _states()
     assert set(states) == {"S0", "T1", "ox", "red"}
@@ -86,7 +86,7 @@ def test_submit_batch_stores_advanced(api):
     r = client.post("/api/submit-batch", headers=key, json={
         "smiles_list": ["c1ccccc1", "CCO"], "project": "p", "advanced": {"confsearch": {"nprocs": 4}}})
     assert r.status_code == 200, r.text
-    assert all(_meta(q["id"])["advanced"]["confsearch"] == {"nprocs": 4, "maxcore": 500} for q in r.json()["queued"])
+    assert all(_meta(q["queue_id"])["advanced"]["confsearch"] == {"nprocs": 4, "maxcore": 500} for q in r.json()["queued"])
 
 
 @pytest.mark.parametrize("slot, header, needle", [
@@ -134,7 +134,7 @@ def test_submit_without_advanced_to_new_project_gets_defaults(api):
     client, key, settings = api
     r = client.post("/api/submit", headers=key, json={"smiles": "c1ccccc1", "project": "fresh"})
     assert r.status_code == 200, r.text
-    assert _meta(r.json()["id"])["advanced"] == defaults(settings)
+    assert _meta(r.json()["queue_id"])["advanced"] == defaults(settings)
 
 
 def test_submit_to_legacy_project_with_its_headers_stays_legacy(api):
@@ -142,7 +142,7 @@ def test_submit_to_legacy_project_with_its_headers_stays_legacy(api):
     _legacy_project(settings)
     r = client.post("/api/submit", headers=key, json={"smiles": "c1ccccc1", "project": "p", **LEGACY})
     assert r.status_code == 200, r.text
-    assert "advanced" not in _meta(r.json()["id"])
+    assert "advanced" not in _meta(r.json()["queue_id"])
     _process(settings)
     with get_session() as session:
         assert all("advanced" not in json.loads(s.metadata_json) for s in session.exec(select(MoleculeState)))
@@ -179,7 +179,7 @@ def test_extend_refuses_advanced_and_keeps_a_legacy_project_legacy(api):
     r = client.post("/api/projects/p/extend", headers=key, json={"request_spec_ir": True})
     assert r.status_code == 200, r.text
     assert r.json()["rejected"] == [] and len(r.json()["queued"]) == 1
-    assert "advanced" not in _meta(r.json()["queued"][0]["id"])
+    assert "advanced" not in _meta(r.json()["queued"][0]["queue_id"])
 
 
 @pytest.mark.parametrize("advanced, header, needle", [

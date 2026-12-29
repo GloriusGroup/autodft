@@ -139,12 +139,12 @@ class SubmitRequest(BaseModel):
                                                                  "headers, so yours must equal a stored one")
     header_singlepoint: Optional[str] = Field(None, description="Singlepoint header text; only admin creates headers, "
                                                                 "so yours must equal a stored one")
-    header_confsearch_id: Optional[int] = Field(None, description="A stored confsearch header's id from "
-                                                                  "search(kind='headers'); null: the default")
-    header_optimization_id: Optional[int] = Field(None, description="A stored optimization header's id from "
-                                                                    "search(kind='headers'); null: wB97X-D3/def2-SVP")
-    header_singlepoint_id: Optional[int] = Field(None, description="A stored singlepoint header's id from "
-                                                                   "search(kind='headers'); null: wB97X-D3/def2-TZVP")
+    header_confsearch_id: Optional[int] = Field(None, description="A stored confsearch header's id "
+                                                                  "(autodft_search kind headers); null: the default")
+    header_optimization_id: Optional[int] = Field(None, description="A stored optimization header's id "
+                                                                    "(autodft_search kind headers); null: the default")
+    header_singlepoint_id: Optional[int] = Field(None, description="A stored singlepoint header's id "
+                                                                   "(autodft_search kind headers); null: the default")
     # Accepted only to refuse it with a pointer (see check_options).
     strict_convergence: Any = Field(default=None, exclude=True,
                                     description="Removed: refused, use imag_freq_tolerance")

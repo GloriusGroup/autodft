@@ -33,7 +33,12 @@ _SECRET_KEYS = {"api_key", "api_key_prefix"}
 _USAGE = {f"usage.{k}" for k in ("comp_data_bytes", "comp_data_human", "export_bytes", "export_human",
                                  "total_bytes", "total_human", "elapsed_seconds")}
 _FREED = {"bytes_freed", "freed_human"}
+# Job runtimes on the FakeCluster vary from run to run.
+_RUNTIMES = {"typical_runtime_minutes"}
 _MASKS = {
+    "overview_nho": _RUNTIMES,
+    "overview_admin": _RUNTIMES,
+    "overview_after_reset": _RUNTIMES,
     "disk_usage": _USAGE,
     "disk_usage_start": _USAGE | {f"usage.{k}" for k in ("state", "dirs_total", "dirs_done", "files", "measured_at")},
     "molecule_wipe_preview": {"files.bytes", "files.human"},

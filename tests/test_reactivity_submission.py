@@ -92,7 +92,7 @@ def test_unflagged_metadata_unchanged(api):
     r = client.post("/api/submit", headers=key, json={"smiles": "c1ccccc1", "project": "p"})
     assert r.status_code == 200
     with get_session() as session:
-        meta = json.loads(session.get(CalculationEntrypoint, r.json()["id"]).request_metadata)
+        meta = json.loads(session.get(CalculationEntrypoint, r.json()["queue_id"]).request_metadata)
     assert categories.REACTIVITY not in meta
 
 

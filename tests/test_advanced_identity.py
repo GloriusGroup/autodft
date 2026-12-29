@@ -134,7 +134,7 @@ def test_extend_inherits_s0_advanced(api):
     assert client.get("/api/projects/p/extend-info", headers=key).json()["advanced"] == s0
     r = client.post("/api/projects/p/extend", headers=key, json={"request_t1": True, "request_spec_ir": True})
     assert r.status_code == 200 and r.json()["rejected"] == [], r.text
-    assert _meta(r.json()["queued"][0]["id"])["advanced"] == s0
+    assert _meta(r.json()["queued"][0]["queue_id"])["advanced"] == s0
     _process(settings)
     assert _states_of("c1ccccc1")["T1"]["advanced"] == s0
 
@@ -167,7 +167,7 @@ def test_extend_legacy_project_stays_legacy(api):
     assert client.get("/api/projects/p/extend-info", headers=key).json()["advanced"] is None
     r = client.post("/api/projects/p/extend", headers=key, json={"request_t1": True})
     assert r.status_code == 200 and len(r.json()["queued"]) == 1, r.text
-    assert "advanced" not in _meta(r.json()["queued"][0]["id"])
+    assert "advanced" not in _meta(r.json()["queued"][0]["queue_id"])
     _process(settings)
     assert all("advanced" not in meta for meta in _states_of("CCO").values())
 
@@ -177,7 +177,7 @@ def test_extend_of_a_bare_header_legacy_project_stays_legacy(api):
     _bare_legacy_project(settings)
     r = client.post("/api/projects/p/extend", headers=key, json={"request_t1": True})
     assert r.status_code == 200 and len(r.json()["queued"]) == 1, r.text
-    assert "advanced" not in _meta(r.json()["queued"][0]["id"])
+    assert "advanced" not in _meta(r.json()["queued"][0]["queue_id"])
 
 
 def test_bare_header_legacy_states_do_not_make_submissions_legacy(api):
@@ -185,7 +185,7 @@ def test_bare_header_legacy_states_do_not_make_submissions_legacy(api):
     _bare_legacy_project(settings)
     r = _submit(client, key, **BARE)
     assert r.status_code == 200, r.text
-    assert "advanced" in _meta(r.json()["id"])
+    assert "advanced" in _meta(r.json()["queue_id"])
 
 
 def test_extend_refused_when_s0_method_settings_differ(api):

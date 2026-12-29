@@ -49,13 +49,14 @@ DOC_PAGES = {
 }
 INSTRUCTIONS = "\n".join((
     "autodft runs automated ORCA DFT workflows (conformers, optimisation, singlepoints, spectra, TS) on SLURM.",
-    "Projects are owner/project; a bare name is your own. search and status give the ids other tools take.",
-    "Library: submit(spec, dry_run=True) and read rejected; submit; poll status(project) until its status is",
-    "complete (or complete_with_failures); then results(project, view) for energies and observables.",
-    "TS: each species must be a finished molecule of the project (submit it and wait first); submit spec.reactions",
-    "with state ids from status(molecule_id); poll status(reaction_id) until successful; it holds the barriers.",
-    "cancel previews by default; cancel and export(archive=True) need confirm, the exact value a refusal names.",
-    "Files are never returned inline: export writes them; status(operation_id) then gives the download route.",
+    "Projects are owner/project; a bare name is your own. autodft_search and autodft_status give the ids.",
+    "Library: autodft_submit(spec, dry_run=True), read rejected; autodft_submit; poll autodft_status(project) until",
+    "complete (or complete_with_failures), which lists the molecule ids; then autodft_results(project, view).",
+    "TS: each species must be a finished molecule of the project (submit it, wait); autodft_submit spec.reactions",
+    "with state ids from autodft_status(molecule_id); poll autodft_status(reaction_id); it holds the barriers.",
+    "autodft_cancel previews by default; it and autodft_export(archive=True) need confirm, the exact value named.",
+    "Files are never returned inline: autodft_export writes them; autodft_status(operation_id) names the route.",
+    "You cannot download files or see the user's API key: give the user the route to fetch with their key.",
     "Large views are concise by default; detail=\"detailed\" returns the full payload.",
     "Answer the user in plain language and chemistry terms; never show them tool calls or their syntax.",
     "Details: the autodft://docs/... resources or https://niklashoelter.github.io/autodft/.",
@@ -86,7 +87,9 @@ class Rejected(BaseModel):
 class Submitted(BaseModel):
     project: Optional[str]
     dry_run: bool
-    queued: list[dict[str, Any]]
+    queued: list[dict[str, Any]] = Field(description="Queue entries (queue_id), not molecules: the controller "
+                                                     "makes the molecule later; molecule_id is set for an Extend, "
+                                                     "else find it with autodft_status(project)")
     rejected: list[Rejected]
     skipped: list[Any]
     reactions: list[Any] = Field(description="Created reaction ids; a dry run's planned reactions")
@@ -100,7 +103,8 @@ class Found(BaseModel):
 
 class Download(BaseModel):
     method: Literal["GET", "POST"]
-    path: str = Field(description="The REST route that downloads the file with your API key")
+    path: str = Field(description="The REST route; the user fetches it with their API key as "
+                                  "'Authorization: Bearer <key>' or 'X-AutoDFT-API-Key: <key>'")
     url: Optional[str] = Field(None, description="path on this server, when the request names its host")
 
 
@@ -152,7 +156,9 @@ def _call(verb: Callable[[], dict]) -> CallToolResult:
     try:
         return _result(_server_paths(verb()))
     except Refused as exc:
-        return _result({**exc.body(), "status": exc.status}, error=True)
+        # The shared refusal texts name the verbs; here they are tools.
+        body = {**exc.body(), "detail": exc.detail.replace("search kind", "autodft_search kind")}
+        return _result({**body, "status": exc.status}, error=True)
     except Exception as exc:  # noqa: BLE001 - CubeError and faults, as the REST handler renders them
         if (refused := id_overflow(exc)) is not None:
             return _result({**refused.body(), "status": refused.status}, error=True)
@@ -168,7 +174,7 @@ def _download(ctx: Context, method: str, path: str) -> dict:
 
 def _file_route(name: str, file: Optional[str], task_id: Optional[int], reaction_id: Optional[int],
                 operation_id: Optional[int]) -> tuple[str, str]:
-    """(method, path) of the REST route that downloads what results(view="file") names."""
+    """(method, path) of the REST route that downloads what autodft_results(view="file") names."""
     if operation_id is not None:
         return "GET", f"/api/jobs/{operation_id}/download"
     project = name.replace("/", ":")
@@ -246,6 +252,8 @@ def _concise_molecule(found: dict) -> dict:
             ran = [j for j in t["jobs"] if j.get("orca_error")]
             out["fail_reason"] = last.get("fail_reason")
             out["orca_error"] = ran[-1]["orca_error"] if ran else None
+            if (out["orca_error"] or "").startswith("INPUT ERROR"):
+                out["next"] = _INPUT_ERROR_NEXT
         return out
     return {**found,
             "molecule": {**{k: m[k] for k in ("id", "smiles", "project", "kind", "archived", "priority")},
@@ -262,6 +270,10 @@ def _concise_reaction(found: dict) -> dict:
     conformers = [{k: v for k, v in c.items() if k not in ("xyz", "mode")} for c in results["conformers"]]
     return {**found, "results": {**results, "conformers": conformers}}
 
+
+# What to do about a task ORCA refused to read.
+_INPUT_ERROR_NEXT = ("resubmit with a different header (header_*_id); a rerun repeats the same input, and task "
+                     "reruns are admin-only")
 
 _CONCISE_RESULTS = {"conformers": _concise_conformers, "state_analysis": _concise_state_analysis}
 
@@ -302,8 +314,9 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         return identity
 
     def tool(annotations: ToolAnnotations):
-        """``server.tool`` with the docstring dedented as the description."""
-        return lambda fn: server.tool(annotations=annotations, description=inspect.cleandoc(fn.__doc__))(fn)
+        """``server.tool`` named ``autodft_<fn>``, with the docstring dedented as the description."""
+        return lambda fn: server.tool(name=f"autodft_{fn.__name__}", annotations=annotations,
+                                      description=inspect.cleandoc(fn.__doc__))(fn)
 
     @tool(_WRITE)
     def submit(ctx: Context,
@@ -315,7 +328,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                detail: Detail = "concise",
                ) -> Annotated[CallToolResult, Submitted]:
         """Use to queue new molecules, add states or categories to a project's molecules, or create TS reactions.
-        Next: poll status(project), or status(reaction_id) for a reaction, until done.
+        Next: poll autodft_status(project), or autodft_status(reaction_id) for a reaction, until done.
 
         Molecules: spec.smiles or spec.smiles_list into spec.project. Extend: spec.extend, for all of the
         project's molecules or spec.smiles_list; it only adds what each lacks and never reruns existing tasks
@@ -346,7 +359,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                detail: Detail = "concise",
                ) -> Annotated[CallToolResult, Payload]:
         """Use to check progress: your overview, a project, a molecule, a TS reaction or a background operation.
-        Next: when a project is complete, results(project, view); when an operation succeeded, its download.
+        Next: when a project is complete, autodft_results(project, view); when an operation succeeded, its download.
 
         No target: your overview with the cluster (breaker, hold, queue). project: its detail, per-conformer
         task status (view="molecules") or what Extend may add (view="extend"). molecule_id: {molecule, tasks}.
@@ -360,8 +373,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
             found = service.status(who(ctx), project=project, molecule_id=molecule_id, reaction_id=reaction_id,
                                    operation_id=operation_id, view=view)
             if operation_id is not None:
-                files = found["kind"] == "export_files"
-                if found["status"] == "successful" and ((found["result"] or {}).get("downloadable") or files):
+                if found["status"] == "successful" and ((found["result"] or {}).get("downloadable")
+                                                        or found["kind"] == "export_files"):
                     found["download"] = _download(ctx, *_file_route(found["qualified_name"], None, None, None,
                                                                     operation_id))
                 return found
@@ -390,7 +403,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                offset: Annotated[int, Field(ge=0, description="Items skipped, for paging")] = 0,
                ) -> Annotated[CallToolResult, Found]:
         """Use to list projects, molecules, tasks, jobs, the queue, operations, reactions or headers, and their ids.
-        Next: pass the ids to status, results, rerun or cancel.
+        Next: pass the ids to autodft_status, autodft_results, autodft_rerun or autodft_cancel.
 
         Returns {items, total}: newest first but projects (by name), the queue (by priority) and reactions (by
         id); total counts every match. tasks take project, status (a task status) and type (a task type); jobs
@@ -420,13 +433,14 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                 detail: Detail = "concise",
                 ) -> Annotated[CallToolResult, Results]:
         """Use to read a project's results: energies, observables and the dashboard's analyses, once it is complete.
-        Next: export for files; a file itself is only ever downloaded, over REST with your API key.
+        Next: autodft_export for many files as one zip; a file is only ever downloaded by the user, with their key.
 
         conformers: the Result of every successful task (of molecule_id/task_id if given). energies: E and G
         (Eh) by singlepoint task, each with its molecule_id, smiles, state and type (type singlepoint is the
         state's relaxed energy of one conformer). densities, state_analysis, photophysics (of molecule_id if
-        given), methods: the dashboard's payloads. file: {filename, bytes, download} of task task_id's out (a
-        failed task's too), xyz, eldens or spindens (a density cube is built first if needed), of reaction
+        given), methods: the dashboard's payloads; energies, photophysics and reactions name their method. file:
+        {filename, bytes, download} of task task_id's out (a failed task's too), xyz (a conformer search's: its
+        ensemble), eldens or spindens (a density cube is built first if needed), of reaction
         reaction_id's out, mep, irc or interp (of host task task_id if given), or of the export operation_id.
         concise trims conformers to energies and compact observables (omitted names the rest) and
         state_analysis to the lowest-energy values.
@@ -467,7 +481,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
                                                                    "(owner/project)")] = None,
                ) -> Annotated[CallToolResult, Operation]:
         """Use to write a project's results to files (csv, json, xlsx, the export tree), or to archive a project.
-        Next: poll status(operation_id) until successful; it then names the file's path and download route.
+        Next: poll autodft_status(operation_id) until successful; it then names the file's path and download route.
 
         Starts a background Operation writing format into the project's export folder on the server; every
         format, files too (as one zip of the tree), then downloads from the route status names. archive
@@ -492,7 +506,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
               dry_run: Annotated[bool, Field(description="Report what would be reset, writing nothing")] = False,
               ) -> Annotated[CallToolResult, Rerun]:
         """Use to retry failed work: a task, a project's or every failed task, or a failed TS reaction.
-        Next: poll status of the project or reaction until done.
+        Next: poll autodft_status of the project or reaction until done.
 
         task_id: a failed task back to created (force: any task, deleting its jobs and what was built on
         them). reaction_id: a failed reaction restarted at its failed stage (of project if given). project, or
