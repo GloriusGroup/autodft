@@ -60,7 +60,7 @@ class Submitted(BaseModel):
     queued: list[dict[str, Any]]
     rejected: list[Rejected]
     skipped: list[Any]
-    reactions: list[int]
+    reactions: list[Any] = Field(description="Created reaction ids; a dry run's planned reactions")
     validation: dict[str, Any]
 
 

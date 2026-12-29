@@ -50,7 +50,13 @@ autodft cancel --config config/local.toml --reaction 7     # preview; add --conf
 `--mult` sets the TS multiplicity and `--mapped-smiles` the mapping. The CSV
 has a header row with `reactants`, `products` and optionally `multiplicity`
 and `mapped_smiles`; IDs within a cell are separated by `,` (quoted), `;` or
-spaces. A batch is created all or nothing. `--dry-run` checks without creating.
+spaces. A batch is created all or nothing. `--dry-run` checks without
+creating and returns the planned reactions in `reactions`
+(`{"id": null, "reaction", "multiplicity", "reactants", "products"}`).
+A reaction identical to one the project has (same reactants, products,
+multiplicity and mapping) is refused with 409 `conflict`: retry or delete that
+one. The reverse reaction is a separate request; it finds the same transition
+state, and either reports both barriers.
 
 **API:** see the `/api/projects/{name}/ts…` routes in the
 [API reference](../reference/api.md#transition-states).

@@ -4,6 +4,8 @@ A reaction is deleted with its host molecule (``admin_ops.wipe_molecule``)."""
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import datetime, timezone
 
 from sqlmodel import Session, col, select
@@ -14,10 +16,12 @@ from autodft.config import Settings
 from autodft.engine.transition_states import (
     ReactionRefused, create_reaction, host_state, host_tasks, reaction_options,
 )
-from autodft.models import ComputationJob, MoleculeGeometry
+from autodft.models import ComputationJob, Molecule, MoleculeGeometry
 from autodft.models.molecule import project_is_archived
 from autodft.models.ts_reaction import STAGES, TsReaction
 from autodft.ts import species
+
+logger = logging.getLogger(__name__)
 
 
 def refuse_write(session: Session, project: str) -> None:
@@ -28,8 +32,9 @@ def refuse_write(session: Session, project: str) -> None:
 
 
 def create_reactions(session: Session, settings: Settings, project: str, specs: list[dict],
-                     dry_run: bool = False) -> list[int]:
-    """Create every reaction of *specs* or none (D20); commits and returns their ids, *dry_run* rolls back and [].
+                     dry_run: bool = False) -> list:
+    """Create every reaction of *specs* or none (D20); commits and returns their ids, *dry_run* rolls back and
+    returns the planned ones (``{"id": None, "reaction", "multiplicity", "reactants", "products"}``).
 
     A dry run holds the same locks as a create: the later checks read the earlier reactions' flushed rows.
 
@@ -40,7 +45,7 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
     with project_jobs.creation_lock():
         refuse_write(session, project)
         begin_write(session)
-        ids = []
+        created = []
         for n, spec in enumerate(specs, 1):
             try:
                 reaction = create_reaction(session, settings, project, spec["reactants"], spec["products"],
@@ -50,12 +55,17 @@ def create_reactions(session: Session, settings: Settings, project: str, specs: 
                 if len(specs) > 1:
                     raise ReactionRefused(f"reaction {n}: {exc.detail}; none was created", exc.status) from exc
                 raise
-            ids.append(reaction.id)
+            created.append((reaction, session.get(Molecule, reaction.host_molecule_id).smiles))
         if dry_run:
+            planned = [{"id": None, "reaction": smiles, "multiplicity": r.multiplicity,
+                        "reactants": json.loads(r.reactant_state_ids), "products": json.loads(r.product_state_ids)}
+                       for r, smiles in created]
             session.rollback()
-            return []
+            return planned
         session.commit()
-    return ids
+    for reaction, smiles in created:
+        logger.info("Reaction %d created in %s: %s (M=%d)", reaction.id, project, smiles, reaction.multiplicity)
+    return [reaction.id for reaction, _ in created]
 
 
 def retry_reaction(session: Session, reaction: TsReaction) -> TsReaction:

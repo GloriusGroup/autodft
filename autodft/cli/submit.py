@@ -385,6 +385,8 @@ def submit(
     where = escape(found["project"])
     if ts:
         n = len(fields["reactions"])
+        for plan in found["reactions"] if dry_run else ():
+            console.print(f"would create {escape(plan['reaction'])} (M={plan['multiplicity']})")
         console.print(f"[green]Dry run:[/green] {n} reaction(s) would be created in {where}." if dry_run else
                       f"[green]Created[/green] {n} reaction(s) in {where}: "
                       f"{', '.join(f'#{i}' for i in found['reactions'])}")

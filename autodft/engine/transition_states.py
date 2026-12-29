@@ -309,6 +309,10 @@ def create_reaction(session: Session, settings: Settings, project: str, reactant
                     mapped_smiles: Optional[str] = None, report: Optional[tuple] = None) -> TsReaction:
     """A new reaction at stage ``mapping`` with its host molecule and state; :class:`ReactionRefused` otherwise."""
     c = check_reaction(session, project, reactant_state_ids, product_state_ids, multiplicity, report)
+    same = _same_reaction(session, project, reactant_state_ids, product_state_ids, c.multiplicity, mapped_smiles)
+    if same is not None:
+        raise ReactionRefused(f"reaction {same} is this reaction already (the same reactants, products, "
+                              f"multiplicity {c.multiplicity} and mapping); retry or delete it instead", 409)
     first = session.get(MoleculeState, c.reactants[0]["state_id"])
     host = Molecule(smiles=">>".join(".".join(e["smiles"] for e in side) for side in (c.reactants, c.products)),
                     project_name=project, priority=max(m.priority for m in c.molecules), kind="ts")
@@ -339,8 +343,20 @@ def create_reaction(session: Session, settings: Settings, project: str, reactant
         optimization_header_id=first.optimization_header_id, singlepoint_header_id=first.singlepoint_header_id,
     ))
     session.flush()
-    logger.info("Reaction %d created in %s: %s (M=%d)", reaction.id, project, host.smiles, c.multiplicity)
     return reaction
+
+
+def _same_reaction(session: Session, project: str, reactants: Sequence[int], products: Sequence[int],
+                   multiplicity: int, mapped_smiles: Optional[str]) -> Optional[int]:
+    """The id of *project*'s reaction from *reactants* to *products* at *multiplicity* and mapping, if any."""
+    wanted = (tuple(sorted(reactants)), tuple(sorted(products)))
+    for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == project,
+                                                          TsReaction.multiplicity == multiplicity)).all():
+        sides = (tuple(sorted(json.loads(reaction.reactant_state_ids))),
+                 tuple(sorted(json.loads(reaction.product_state_ids))))
+        if sides == wanted and reaction_options(reaction).get("mapped_smiles") == (mapped_smiles or None):
+            return reaction.id
+    return None
 
 
 def _ms(multiplicities: list) -> list:
