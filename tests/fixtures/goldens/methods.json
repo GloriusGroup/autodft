@@ -159,6 +159,12 @@
       "T1": 1,
       "ox": 1,
       "red": 1
+     },
+     "conformer_dedup_rmsd": {
+      "S0": 0.1,
+      "T1": 0.1,
+      "ox": 0.1,
+      "red": 0.1
      }
     },
     "inputs": [

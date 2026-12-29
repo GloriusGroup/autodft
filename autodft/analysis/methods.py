@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 from autodft import categories
 from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
+from autodft.engine import conformer_selection
 from autodft.engine.state_machine import (
     esd_role, get_job_charge_multiplicity, parse_resources_from_header, render_job_input,
 )
@@ -117,6 +118,11 @@ def _settings_table(headers: dict, advanced: Optional[dict], states: list[Molecu
     tight = [s.description for s in states if is_tight_optimization("optimization", metas[s.id])]
     _esd_floor(table, headers, advanced, sorted(set(tight)), len(tight) == len(states))
     return table
+
+
+def _one_or_all(values: dict[str, set]) -> dict:
+    """Per state, its one value, else every value sorted."""
+    return {d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in values.items()}
 
 
 def _request(metadata: dict) -> dict:
@@ -268,11 +274,16 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         headers = {stage: texts.get(i) for stage, i in zip(STAGES, results.method_family(members[0]))}
         first: dict[str, MoleculeState] = {}
         conformers: dict[str, set] = {}
+        floors: dict[str, set] = {}
         for state in members:
             first.setdefault(state.description, state)
             value = metas[state.id].get(f"max_conformers_{state.description}")
             if value is not None:
                 conformers.setdefault(state.description, set()).add(value)
+            # Up to max_conformers: fewer when some are heavy-atom duplicates within this floor (Å).
+            floor = metas[state.id].get(conformer_selection.DEDUP_RMSD)
+            if floor is not None:
+                floors.setdefault(state.description, set()).add(floor)
         groups.append({
             "molecules": len({s.molecule_id for s in members}),
             "states": dict(Counter(s.description for s in members)),
@@ -281,8 +292,8 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
             "orca_version": group["orca_version"],
             "settings": _settings_table(headers, group["advanced"], members, metas),
             "imag_cutoff": {d: _cutoff(s, metas[s.id]) for d, s in first.items()},
-            "categories": {**group["request"], "max_conformers": {
-                d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in conformers.items()}},
+            "categories": {**group["request"], "max_conformers": _one_or_all(conformers),
+                           **({conformer_selection.DEDUP_RMSD: _one_or_all(floors)} if floors else {})},
             "inputs": _inputs(session, settings, members, newest, retried, strategies),
         })
     return {"groups": groups, "pipeline": _pipeline(session, settings, project)}
