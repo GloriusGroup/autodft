@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from html import escape
 from pathlib import Path
 
 import pytest
@@ -2666,12 +2667,8 @@ def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
 @needs_node
 def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
     script = (r"""
-        var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  '};
-        var picked = {value: 'p1'};
-        var document = {
-            getElementById: function (id) { return {value: vals[id]}; },
-            querySelector: function () { return picked; },
-        };
+        var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  ', tsProduct: 'p1'};
+        var document = {getElementById: function (id) { return {value: vals[id]}; }};
         var tsState = {candidates: {singles: [], pairs: [
             {products: [{state_id: 31}], allowed: [1]},
             {products: [{state_id: 31}, {state_id: 40}], allowed: [1, 3], default: 1}]}};
@@ -2679,7 +2676,7 @@ def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
         var a = tsBody();
         vals.tsReactant2 = ''; vals.tsMapped = '[CH3:1][CH3:2]>>x';
         var b = tsBody();
-        picked = null;
+        vals.tsProduct = '';
         process.stdout.write(JSON.stringify([a, b, tsBody()]));
     """)
     a, b, none = _node(script)
@@ -2841,3 +2838,76 @@ def test_a_reload_restores_the_product_by_its_species_not_its_place():
         process.stdout.write(JSON.stringify(tsCandidateKeys(c)));
     """
     assert _node(script) == [["s0", "31"], ["s1", "33"], ["p0", "31,40"]]
+
+
+# The candidates route's shape: hcn -> hnc exists at M1; hcn -> hnc2 is free; a pair allows M1 and M3, M1 taken.
+TS_CANDIDATES = {"singles": [
+    {"products": [{"state_id": 31, "molecule_id": 3, "smiles": "[C-]#[NH+]", "description": "S0", "multiplicity": 1}],
+     "allowed": [1], "default": 1, "existing": [{"multiplicity": 1, "reaction_id": 7}]},
+    {"products": [{"state_id": 33, "molecule_id": 4, "smiles": "C<b>", "description": "S0", "multiplicity": 1}],
+     "allowed": [1], "default": 1, "existing": []}],
+    "pairs": [{"products": [{"state_id": 40, "molecule_id": 5, "smiles": "[CH3]", "description": "D0", "multiplicity": 2},
+                            {"state_id": 41, "molecule_id": 6, "smiles": "[H]", "description": "D0", "multiplicity": 2}],
+               "allowed": [1, 3], "default": 1, "open_shell_singlet": True,
+               "existing": [{"multiplicity": 1, "reaction_id": 9}]}]}
+
+
+@needs_node
+def test_the_product_menu_lists_the_candidates_and_greys_out_existing_reactions():
+    script = ("var sel = {value: '', disabled: true, innerHTML: ''};\n"
+              + "var document = {getElementById: function () { return sel; }};\n"
+              + _functions("escHtml", "tsTaken", "tsExists", "tsProductText", "tsRenderProducts")
+              + f"\nvar c = {json.dumps(TS_CANDIDATES)};\n"
+              + "tsRenderProducts(c); var full = [sel.innerHTML, sel.disabled];\n"
+              + "tsRenderProducts(null, '(looking for products…)'); var none = [sel.innerHTML, sel.disabled];\n"
+              + "tsRenderProducts({singles: [], pairs: []}); var empty = sel.innerHTML;\n"
+              + "process.stdout.write(JSON.stringify([full, none, empty]));")
+    (html, disabled), none, empty = _node(script)
+    assert not disabled and html.startswith('<option value="">(pick a product)</option><optgroup label="1 product">')
+    options = re.findall(r'<option value="(\w+)"( disabled)?>(.*?)</option>', html)
+    assert [(v, bool(d)) for v, d, _ in options] == [("s0", True), ("s1", False), ("p0", False)]
+    assert options[0][2].endswith("— reaction exists (#7)")
+    assert "C&lt;b&gt;" in options[1][2] and "exists" not in options[1][2]
+    # One free multiplicity (3) keeps the pair offered.
+    assert "[CH3] (mol 5 D0, M2) + [H] (mol 6 D0, M2) · TS M: 1, 3 ⚠ open-shell singlet" == options[2][2]
+    assert none == ['<option value="">(looking for products…)</option>', True]
+    assert empty == '<option value="">(no matching product)</option>'
+
+
+@needs_node
+@pytest.mark.parametrize("key, mult, options, disabled, start", [
+    ("s1", "1", ['<option value="1">1</option>'], True, False),
+    ("p0", "3", ['<option value="1" disabled>1 (reaction #9 exists)</option>', '<option value="3">3</option>'],
+     True, False),
+    ("", "", [], True, True),
+])
+def test_a_taken_multiplicity_is_never_picked_and_the_cards_follow_the_picks(key, mult, options, disabled, start):
+    script = (r"""
+        var els = {}, drawn = [];
+        function el(id) { return els[id] || (els[id] = {id: id, value: '', innerHTML: '', disabled: false,
+            querySelectorAll: function () { return (this.innerHTML.match(/data-smiles="[^"]*"/g) || []).map(
+                function (m) { return {dataset: {smiles: m.slice(13, -1)}}; }); }}); }
+        var document = {getElementById: el};
+        el('tsFamily').value = 'f'; el('tsReactant1').value = '12'; el('tsReactant2').value = '';
+        el('tsProduct').value = """ + json.dumps(key) + r""";
+        var tsState = {species: {families: [{family: 'f', species: [{state_id: 12, molecule_id: 1, smiles: 'C#N',
+            description: 'S0', multiplicity: 1, e_sp_eh: -93.4, g_eh: null}]}]}, candidates: """
+              + json.dumps(TS_CANDIDATES) + r"""};
+        var identityKnown = true, TS_OPEN_SHELL = 'x';
+        function tsArchived() { return false; }
+        function drawStructureInto(div, smiles) { drawn.push(smiles); }
+        """ + _functions("escHtml", "fmtFixed", "tsFamily", "tsReactantIds", "tsCandidate", "tsTaken",
+                         "tsStructCard", "tsRenderStructures", "tsSyncForm") + r"""
+        tsSyncForm();
+        var mult = el('tsMult');
+        process.stdout.write(JSON.stringify([mult.value, mult.innerHTML, mult.disabled, el('tsStartBtn').disabled,
+                                             el('tsWarn').innerHTML, el('tsStructures').innerHTML, drawn]));
+    """)
+    value, html, mult_disabled, start_disabled, warn, cards, drawn = _node(script)
+    assert (value, re.findall(r"<option.*?</option>", html), mult_disabled, start_disabled) == (
+        mult, options, disabled, start)
+    assert ("Reaction #9 exists at M 1." in warn) == (key == "p0")
+    assert "C#N" in cards and "E(SP) -93.400000 Eh" in cards and "S0 · M1 · mol 1" in cards
+    products = {"s1": ["C<b>"], "p0": ["[CH3]", "[H]"], "": []}[key]
+    assert drawn == ["C#N"] + [escape(p) for p in products]
+    assert ("→" in cards) == bool(key)

@@ -779,6 +779,15 @@ tr:last-child td { border-bottom: none; }
     overflow: hidden;
 }
 .mol-table div.struct svg { display: block; }
+/* TS form: 2D cards of the picked species */
+.ts-structs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.ts-structs:empty { display: none; }
+.ts-struct { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 200px; }
+.ts-struct div.struct { background: #ffffff; border-radius: 6px; width: 180px; height: 130px; overflow: hidden; }
+.ts-struct div.struct svg { display: block; }
+.ts-struct-smiles { font-size: 0.78rem; word-break: break-all; text-align: center; }
+.ts-struct .sa-card-note { margin: 0; text-align: center; }
+.ts-struct-sign { font-size: 1.4rem; color: var(--text-secondary); }
 .sp-extra:empty { display: none; }
 .sp-energy { font-family: 'SF Mono','Fira Code','Consolas',monospace; font-size: 0.7rem; color: var(--text-secondary); white-space: nowrap; }
 .sp-dens { display: flex; gap: 4px; justify-content: center; margin-top: 3px; }

@@ -34,6 +34,12 @@ unreliable.
 reactants and a product from the candidates, check the multiplicity, and
 **Preview** the mapping before **Start**. A mapped reaction SMILES (atom maps
 on every atom, H included) overrides the automatic mapping.
+The product menu lists the finished species whose atoms, charge and spin match
+the reactants. A product whose reaction (same direction, no mapping) already
+exists at every allowed multiplicity is greyed out as *reaction exists*; a
+multiplicity already taken is greyed out in the multiplicity menu. Under the
+menus, 2D structures of the picked reactants and products show each species'
+SMILES, state, multiplicity and its E(SP) and G in Eh.
 
 **CLI:** reactants and products are state IDs; list them with
 `GET /api/projects/{name}/ts/species` or the dashboard picker.

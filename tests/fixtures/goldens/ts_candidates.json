@@ -10,7 +10,9 @@
     "description": "S0",
     "charge": 0,
     "multiplicity": 1,
-    "formula": "CHN"
+    "formula": "CHN",
+    "e_sp_eh": -1.0,
+    "g_eh": -0.9
    }
   ],
   "family": "22313b9c044b",
@@ -30,13 +32,21 @@
       "description": "S0",
       "charge": 0,
       "multiplicity": 1,
-      "formula": "CHN"
+      "formula": "CHN",
+      "e_sp_eh": -1.0,
+      "g_eh": -0.9
      }
     ],
     "allowed": [
      1
     ],
     "default": 1,
+    "existing": [
+     {
+      "multiplicity": 1,
+      "reaction_id": 1
+     }
+    ],
     "open_shell_singlet": false
    }
   ],

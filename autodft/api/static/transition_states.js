@@ -92,13 +92,26 @@ function tsReactantIds() {
         .filter(function (v) { return v; }).map(Number);
 }
 
-// The picked candidate {products, allowed, default, open_shell_singlet}, or null.
+// The picked candidate {products, allowed, default, open_shell_singlet, existing}, or null.
 function tsCandidate() {
-    var picked = document.querySelector('input[name="tsProduct"]:checked');
+    var key = document.getElementById('tsProduct').value;
     var c = tsState.candidates;
-    if (!picked || !c) return null;
-    var key = picked.value, list = key[0] === 's' ? c.singles : c.pairs;
+    if (!key || !c) return null;
+    var list = key[0] === 's' ? c.singles : c.pairs;
     return list[parseInt(key.slice(1), 10)] || null;
+}
+
+// {multiplicity: reaction id} of the candidate's reactions create refuses as existing (409).
+function tsTaken(c) {
+    var out = {};
+    (c.existing || []).forEach(function (e) { out[e.multiplicity] = e.reaction_id; });
+    return out;
+}
+
+// Whether every allowed multiplicity already has its reaction.
+function tsExists(c) {
+    var taken = tsTaken(c);
+    return c.allowed.every(function (m) { return taken[m] != null; });
 }
 
 function tsBody() {
@@ -121,21 +134,30 @@ function tsSyncForm(want) {
     var c = tsCandidate();
     var mult = document.getElementById('tsMult');
     var keep = want || mult.value;
+    var taken = c ? tsTaken(c) : {};
+    var free = c ? c.allowed.filter(function (m) { return taken[m] == null; }) : [];
     mult.innerHTML = c ? c.allowed.map(function (m) {
-        return '<option value="' + m + '">' + m + '</option>';
+        return '<option value="' + m + '"' + (taken[m] != null ? ' disabled>' + m + ' (reaction #' +
+               escHtml(taken[m]) + ' exists)' : '>' + m) + '</option>';
     }).join('') : '';
-    if (c) mult.value = c.allowed.indexOf(parseInt(keep, 10)) !== -1 ? keep : String(c.default);
-    mult.disabled = !c || c.allowed.length < 2;
+    if (free.length) {
+        mult.value = free.indexOf(parseInt(keep, 10)) !== -1 ? keep
+                   : String(free.indexOf(c.default) !== -1 ? c.default : free[0]);
+    }
+    mult.disabled = free.length < 2;
     var m = parseInt(mult.value, 10);
     var warn = c && c.open_shell_singlet && m === 1 ? '<div class="pp-summary pp-warn">⚠ ' + escHtml(TS_OPEN_SHELL) + '</div>' : '';
     if (c) {
         warn += '<div class="sa-card-note">Allowed TS multiplicities: ' + escHtml(c.allowed.join(', ')) +
-                ' (the lowest is the default).</div>';
+                ' (the lowest is the default).' + (c.existing || []).map(function (e) {
+                    return ' Reaction #' + escHtml(e.reaction_id) + ' exists at M ' + escHtml(e.multiplicity) + '.';
+                }).join('') + '</div>';
     }
     document.getElementById('tsWarn').innerHTML = warn;
-    document.getElementById('tsPreviewBtn').disabled = !c;
+    document.getElementById('tsPreviewBtn').disabled = !free.length;
+    tsRenderStructures();
     var start = document.getElementById('tsStartBtn');
-    start.disabled = !c || !identityKnown || tsArchived();
+    start.disabled = !free.length || !identityKnown || tsArchived();
     start.title = tsArchived() ? 'Project is archived — new reactions cannot start.' : '';
 }
 
@@ -145,25 +167,50 @@ function tsClearPreview() {
     document.getElementById('tsPreview').innerHTML = '';
 }
 
-function tsProductLabel(c, key) {
-    var names = c.products.map(function (p) {
-        return '<span class="mono">' + escHtml(p.smiles) + '</span> (mol ' + escHtml(p.molecule_id) + ' ' +
-               escHtml(p.description) + ', M' + escHtml(p.multiplicity) + ')';
-    }).join(' + ');
-    return '<label class="checkbox-group" style="margin: 2px 0;"><input type="radio" name="tsProduct" value="' +
-           key + '"> ' + names + ' · TS M: ' + escHtml(c.allowed.join(', ')) +
-           (c.open_shell_singlet ? ' <span class="pp-warn">⚠ open-shell singlet</span>' : '') + '</label>';
+function tsProductText(c) {
+    var taken = tsTaken(c);
+    return c.products.map(function (p) {
+        return p.smiles + ' (mol ' + p.molecule_id + ' ' + p.description + ', M' + p.multiplicity + ')';
+    }).join(' + ') + ' · TS M: ' + c.allowed.join(', ') + (c.open_shell_singlet ? ' ⚠ open-shell singlet' : '') +
+        (tsExists(c) ? ' — reaction exists (#' + c.allowed.map(function (m) { return taken[m]; }).join(', #') + ')' : '');
 }
 
-function tsRenderProducts(c) {
-    var host = document.getElementById('tsProducts');
-    if (!c) { host.innerHTML = '<div class="sa-card-note">Pick a reactant first.</div>'; return; }
+// The product select: one option per candidate; one whose reaction exists at every allowed M is disabled.
+function tsRenderProducts(c, text) {
+    var sel = document.getElementById('tsProduct');
+    sel.disabled = !c;
+    if (!c) { sel.innerHTML = '<option value="">' + escHtml(text || '(pick a reactant first)') + '</option>'; return; }
     function group(title, list, prefix) {
-        return '<div class="sa-card-note">── ' + title + ' ──</div>' + (list.length
-            ? list.map(function (x, i) { return tsProductLabel(x, prefix + i); }).join('')
-            : '<div class="sa-card-note">(none)</div>');
+        return list.length ? '<optgroup label="' + title + '">' + list.map(function (x, i) {
+            return '<option value="' + prefix + i + '"' + (tsExists(x) ? ' disabled' : '') + '>' +
+                   escHtml(tsProductText(x)) + '</option>';
+        }).join('') + '</optgroup>' : '';
     }
-    host.innerHTML = group('1 product', c.singles, 's') + group('2 products', c.pairs, 'p');
+    var n = c.singles.length + c.pairs.length;
+    sel.innerHTML = '<option value="">' + (n ? '(pick a product)' : '(no matching product)') + '</option>' +
+                    group('1 product', c.singles, 's') + group('2 products', c.pairs, 'p');
+}
+
+function tsStructCard(s) {
+    var e = [['E(SP)', s.e_sp_eh], ['G', s.g_eh]].filter(function (x) { return x[1] != null; })
+        .map(function (x) { return x[0] + ' ' + fmtFixed(x[1], 6) + ' Eh'; }).join(' · ') || 'no energy';
+    return '<div class="ts-struct"><div class="struct" data-smiles="' + escHtml(s.smiles) + '"></div>' +
+           '<div class="mono ts-struct-smiles">' + escHtml(s.smiles) + '</div>' +
+           '<div class="sa-card-note">' + escHtml(s.description) + ' · M' + escHtml(s.multiplicity) + ' · mol ' +
+           escHtml(s.molecule_id) + '</div><div class="sa-card-note mono">' + escHtml(e) + '</div></div>';
+}
+
+// 2D cards of the picked reactants → products (RDKit.js, as on the Molecules page).
+function tsRenderStructures() {
+    var f = tsFamily(), byId = {};
+    (f ? f.species : []).forEach(function (s) { byId[s.state_id] = s; });
+    var reactants = tsReactantIds().map(function (id) { return byId[id]; }).filter(Boolean);
+    var c = tsCandidate();
+    function side(list) { return list.map(tsStructCard).join('<div class="ts-struct-sign">+</div>'); }
+    var host = document.getElementById('tsStructures');
+    host.innerHTML = reactants.length ? side(reactants) +
+        (c ? '<div class="ts-struct-sign">→</div>' + side(c.products) : '') : '';
+    host.querySelectorAll('div.struct').forEach(function (div) { drawStructureInto(div, div.dataset.smiles); });
 }
 
 function tsFillReactants() {
@@ -187,8 +234,9 @@ async function tsLoadCandidates(keep) {
     feedback.className = 'submit-feedback';
     document.getElementById('tsCharge').textContent = '–';
     if (!ids.length) { tsRenderProducts(null); tsSyncForm(); return; }
-    var host = document.getElementById('tsProducts');
-    host.innerHTML = '<div class="sa-card-note">Looking for products…</div>';
+    var sel = document.getElementById('tsProduct');
+    tsRenderProducts(null, '(looking for products…)');
+    tsRenderStructures();
     try {
         var c = await apiJSON('Looking for products…', tsApi('/candidates?reactants=' + ids.join(',')));
         if (tsState.project !== project || tsReactantIds().join(',') !== ids.join(',')) return;
@@ -197,12 +245,14 @@ async function tsLoadCandidates(keep) {
         tsRenderProducts(c);
         if (keep && keep.product) {
             var key = tsCandidateKeys(c).filter(function (k) { return k[1] === keep.product; })[0];
-            var radio = key && host.querySelector('input[value="' + key[0] + '"]');
-            if (radio) radio.checked = true;
+            var opt = key && sel.querySelector('option[value="' + key[0] + '"]');
+            if (opt && !opt.disabled) sel.value = key[0];
         }
     } catch (err) {
         if (tsState.project !== project) return;
-        host.innerHTML = '<div class="sa-card-note pp-warn">' + errHtml('', err) + '</div>';
+        tsRenderProducts(null, '(no products)');
+        feedback.innerHTML = errHtml('Products: ', err);
+        feedback.className = 'submit-feedback error';
     }
     tsSyncForm(keep && keep.mult);
 }
@@ -894,7 +944,7 @@ async function loadTransitionStatesPage() {
     ['tsReactant1', 'tsReactant2'].forEach(function (id) {
         document.getElementById(id).addEventListener('change', function () { tsLoadCandidates(); });
     });
-    document.getElementById('tsProducts').addEventListener('change', function () { tsClearPreview(); tsSyncForm(); });
+    document.getElementById('tsProduct').addEventListener('change', function () { tsClearPreview(); tsSyncForm(); });
     document.getElementById('tsMult').addEventListener('change', function () { tsClearPreview(); tsSyncForm(); });
     document.getElementById('tsMapped').addEventListener('input', tsClearPreview);
     document.getElementById('tsPreviewBtn').addEventListener('click', tsPreview);
