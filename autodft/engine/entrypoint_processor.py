@@ -499,8 +499,6 @@ def mol_from_smiles(smiles: str):
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None
-    if _bare_atom(mol):
-        return mol  # an atom written without hydrogens stays one (spin: smiles_multiplicity)
 
     rw = Chem.RWMol(mol)
     for atom in rw.GetAtoms():
@@ -513,23 +511,6 @@ def mol_from_smiles(smiles: str):
     mol = rw.GetMol()
     Chem.SanitizeMol(mol)
     return mol
-
-
-def _bare_atom(mol) -> bool:
-    """Whether *mol* is one atom with no hydrogens."""
-    return mol.GetNumAtoms() == 1 and mol.GetAtomWithIdx(0).GetTotalNumHs() == 0
-
-
-def smiles_multiplicity(mol) -> int:
-    """Radical centres + 1; a bare atom RDKit reads with more than one unpaired electron takes Hund's rule
-    (RDKit gives [C] four, [B] three)."""
-    from rdkit import Chem
-
-    centers = count_radical_centers(mol)
-    if _bare_atom(mol) and mol.GetAtomWithIdx(0).GetNumRadicalElectrons() > 1:
-        z = mol.GetAtomWithIdx(0).GetAtomicNum()
-        return atom_multiplicity(z, z - Chem.GetFormalCharge(mol)) or centers + 1
-    return centers + 1
 
 
 def get_charge_and_multiplicity(smiles: str) -> Tuple[int, int]:
@@ -545,7 +526,7 @@ def get_charge_and_multiplicity(smiles: str) -> Tuple[int, int]:
     mol = mol_from_smiles(smiles)
     if mol is None:
         raise ValueError(f"RDKit could not parse {smiles!r}, so its charge and multiplicity are unknown")
-    return Chem.GetFormalCharge(mol), smiles_multiplicity(mol)
+    return Chem.GetFormalCharge(mol), count_radical_centers(mol) + 1
 
 
 def calculate_altered_multiplicity(
@@ -725,7 +706,7 @@ def validate_smiles(smiles: str) -> dict:
     n_atoms = mol_h.GetNumAtoms()
     charge = Chem.GetFormalCharge(mol)
     centers = count_radical_centers(mol)
-    multiplicity = smiles_multiplicity(mol)
+    multiplicity = centers + 1
 
     if heavy < 1 and n_atoms != 1:
         base["error"] = "Molecule has no atoms."
