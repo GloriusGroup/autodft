@@ -131,7 +131,7 @@ with each task's input, output and geometry files (see
 
 ## Cost
 
-Measured on a pilot with the default headers (g-xTB GOAT, ωB97X-D3/def2-SVP
+Measured on a pilot with the then-default headers (g-xTB GOAT, ωB97X-D3/def2-SVP
 opt, ωB97X-D3/def2-TZVP sp, CPCM(MeCN)) on a shared node:
 
 | Reaction | Atoms | Kind | Wall time | Core-hours |

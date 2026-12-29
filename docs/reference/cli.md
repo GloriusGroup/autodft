@@ -47,7 +47,7 @@ See [Submitting](../guide/submitting.md).
 | `--conformer-diversity-window` | kcal/mol window for diverse conformers |
 | `--sp` / `--no-sp` | energy singlepoints (on); with `--extend`, `--sp` adds them where they did not run |
 | `--vert-ex` / `--no-vert-ex` | vertical ox / red / spin-flip singlepoints (on); with `--extend`, the project's unless given |
-| `--header-confsearch`, `--header-opt`, `--header-sp` | header files (defaults: GOAT g-xTB, ωB97X-D3/def2-SVP, ωB97X-D3/def2-TZVP) |
+| `--header-confsearch`, `--header-opt`, `--header-sp` | header files (defaults: GOAT g-xTB, r2SCAN-3c, ωB97X-D3/def2-TZVP) |
 | `--imag-freq-tolerance` | cm⁻¹, −300 to 0 (default 0) |
 | `--orca-version` | a key of `[orca.versions]` (default `[orca] default_version`) |
 | `--uvvis`, `--uvvis-nroots` (20), `--uvvis-tda` | UV/Vis |
