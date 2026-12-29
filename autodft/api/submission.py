@@ -13,7 +13,8 @@ from autodft.api import project_jobs
 from autodft.config import get_active_settings
 from autodft.engine import entrypoint_processor, nmr_references
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
-from autodft.models import CalculationEntrypoint, ComputationHeader
+from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
+from autodft.models.molecule import species
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
 from autodft.refusals import Refused
@@ -151,8 +152,30 @@ def requested_options(body: SubmitRequest) -> dict:
     return {**categories.options(flags), categories.ESD_HT: bool(flags.get(categories.ESD_HT))}
 
 
-def resolved_headers(session, body: SubmitRequest) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """(confsearch, optimization, singlepoint) header text: a stored header's id, else the text, else the default.
+def project_header(session, project: str, slot: str) -> Optional[str]:
+    """The one *slot* header text *project*'s S0 states run at while a live row has it and it is
+    method-only (a legacy header cannot take Advanced settings); else None."""
+    column = getattr(MoleculeState, f"{slot}_header_id")
+    texts = set(session.exec(
+        select(ComputationHeader.header_text).join(MoleculeState, column == ComputationHeader.id)
+        .join(Molecule, Molecule.id == MoleculeState.molecule_id)
+        .where(Molecule.project_name == project, species(), MoleculeState.description == "S0",
+               Molecule.archived == False)  # noqa: E712
+    ).all())
+    if len(texts) != 1:
+        return None
+    text = texts.pop()
+    if advanced_settings.is_legacy_header(text, slot):
+        return None
+    live = session.exec(select(ComputationHeader.id).where(
+        ComputationHeader.header_text == text, ComputationHeader.deleted == False)).first()  # noqa: E712
+    return text if live is not None else None
+
+
+def resolved_headers(session, body: SubmitRequest,
+                     project: Optional[str] = None) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """(confsearch, optimization, singlepoint) header text: a stored header's id, else the text, else
+    *project*'s own (one live text among its S0 states), else the default.
 
     Raises:
         SubmissionRefused: for an id no header has.
@@ -168,7 +191,8 @@ def resolved_headers(session, body: SubmitRequest) -> tuple[Optional[str], Optio
                 raise SubmissionRefused(f"header_{slot}_id: header #{header_id} does not exist.")
             texts.append(row.header_text)
         else:
-            texts.append(getattr(body, f"header_{slot}") or default)
+            own = project_header(session, project, slot) if project and default else None
+            texts.append(getattr(body, f"header_{slot}") or own or default)
     return tuple(texts)
 
 

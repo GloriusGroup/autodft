@@ -216,6 +216,20 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     return out
 
 
+def _headers_mixed(session: Session, project: str) -> dict[str, list[str]]:
+    """Per stage, the header texts of *project*'s S0 states when there is more than one."""
+    out = {}
+    for stage in STAGES:
+        column = getattr(MoleculeState, f"{stage}_header_id")
+        texts = sorted(set(session.exec(
+            select(ComputationHeader.header_text).join(MoleculeState, column == ComputationHeader.id)
+            .join(Molecule, Molecule.id == MoleculeState.molecule_id)
+            .where(Molecule.project_name == project, species(), MoleculeState.description == "S0")).all()))
+        if len(texts) > 1:
+            out[stage] = texts
+    return out
+
+
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:
     releases = results.project_releases(session, project)
     known = results.known_releases(r for found in releases.values() for r in found)
@@ -237,6 +251,7 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
                  "mpi_env": settings.orca.mpi_env},
         "orca_versions": releases,
         "orca_mixed": known if len(known) > 1 else [],
+        "headers_mixed": _headers_mixed(session, project),
     }
 
 

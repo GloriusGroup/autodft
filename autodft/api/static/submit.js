@@ -362,9 +362,36 @@ function populateHeaderSelect(selectEl, kind, defaults, custom) {
     if (def) {
         var defText = normalizeHeaderText(def.text);
         var match = relevant.filter(function (c) { return normalizeHeaderText(c.text) === defText; })[0];
-        if (match) selectEl.value = 'id:' + match.id;
+        if (match) selectEl.value = packageDefaultHeaders[selectEl.id] = 'id:' + match.id;
     }
 }
+
+// A new submission into an existing project takes its headers, as the server does when none is named.
+var PROJECT_HEADER_SELECTS = { confsearch: 'headerConfsearch', optimization: 'headerOptimization',
+                               singlepoint: 'headerSinglepoint' };
+var packageDefaultHeaders = {};
+
+function preselectProjectHeaders(headers) {
+    Object.keys(PROJECT_HEADER_SELECTS).forEach(function (kind) {
+        var sel = document.getElementById(PROJECT_HEADER_SELECTS[kind]);
+        var h = headers && headers[kind];
+        var value = h ? 'id:' + h.id : packageDefaultHeaders[sel.id];
+        if (value && [].some.call(sel.options, function (o) { return o.value === value; })) sel.value = value;
+    });
+    if (window.refreshCategoryDetails) window.refreshCategoryDetails();
+}
+
+async function fetchProjectHeaders() {
+    if (extendMode) return;
+    var name = document.getElementById('project').value.trim() || 'default';
+    var headers = null;
+    try {
+        headers = (await apiJSON(null, '/api/projects/' + projectPath(name) + '/extend-info')).headers;
+    } catch (_) { /* a new project, or several header sets: the package defaults */ }
+    preselectProjectHeaders(headers);
+}
+
+document.getElementById('project').addEventListener('change', fetchProjectHeaders);
 
 // ── Advanced settings ───────────────────────────────────────────
 // Controls are adv-<stage>-<key>; choices and defaults come from the server.
@@ -469,6 +496,7 @@ async function fetchHeaders() {
         populateHeaderSelect(document.getElementById('headerOptimization'),  'optimization',  headerCache.defaults, headerCache.custom);
         populateHeaderSelect(document.getElementById('headerSinglepoint'),   'singlepoint',   headerCache.defaults, headerCache.custom);
         if (extendMode) selectExtendHeaders(extendMode.info.headers);
+        else fetchProjectHeaders();
         if (window.refreshCategoryDetails) window.refreshCategoryDetails();
         renderHeadersList();
     } catch (err) {

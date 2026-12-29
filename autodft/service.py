@@ -1046,8 +1046,8 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
         if accounts.get_user_by_username(session, caller.username) is None:
             raise Refused(f"No user named {caller.username!r}.", 404)
         check_header_access(session, caller.is_admin, spec)
-        headers = resolved_headers(session, spec)
         out["project"] = project = target_project(caller.username, spec)
+        headers = resolved_headers(session, spec, project)
         if not single:
             check_nbo(spec)  # refuses the whole batch
         advanced = submission_advanced(session, spec, project, headers)

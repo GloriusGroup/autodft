@@ -2863,3 +2863,34 @@ def test_the_esd_note_matches_the_server_refusal(header, version, method):
     assert (note is None) == (method is None) == (server is None)
     if method:
         assert note + "." == server and f" for {method};" in server
+
+
+@needs_node
+@pytest.mark.parametrize("headers, expected", [
+    ({"confsearch": None, "optimization": {"id": 4}, "singlepoint": {"id": 6}}, ["id:2", "id:4", "id:6"]),
+    (None, ["id:2", "id:7", "id:6"]),
+    ({"confsearch": {"id": 2}, "optimization": {"id": 99}, "singlepoint": {"id": 6}}, ["id:2", "id:7", "id:6"]),
+])
+def test_the_submit_form_preselects_the_projects_headers(headers, expected):
+    # 99: a legacy or deleted header the dropdown does not offer keeps the package default.
+    script = ("var selects = {};\n"
+              + "['headerConfsearch', 'headerOptimization', 'headerSinglepoint'].forEach(function (id) {\n"
+              + "  selects[id] = {id: id, value: '', options: [2, 4, 6, 7].map(function (i) { return {value: 'id:' + i}; })};\n"
+              + "});\n"
+              + "var document = {getElementById: function (id) { return selects[id]; }};\nvar window = {};\n"
+              + "var PROJECT_HEADER_SELECTS = {confsearch: 'headerConfsearch', optimization: 'headerOptimization',"
+              + " singlepoint: 'headerSinglepoint'};\n"
+              + "var packageDefaultHeaders = {headerConfsearch: 'id:2', headerOptimization: 'id:7',"
+              + " headerSinglepoint: 'id:6'};\n"
+              + "Object.keys(packageDefaultHeaders).forEach(function (k) { selects[k].value = packageDefaultHeaders[k]; });\n"
+              + _functions("preselectProjectHeaders")
+              + f"\npreselectProjectHeaders({json.dumps(headers)});\n"
+              + "process.stdout.write(JSON.stringify(['headerConfsearch', 'headerOptimization', 'headerSinglepoint']"
+              + ".map(function (id) { return selects[id].value; })));\n")
+    assert _node(script) == expected
+
+
+def test_a_project_change_asks_for_its_headers():
+    html = dashboard_source()
+    assert "document.getElementById('project').addEventListener('change', fetchProjectHeaders);" in html
+    assert "/extend-info')).headers;" in html

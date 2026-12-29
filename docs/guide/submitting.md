@@ -85,9 +85,14 @@ A **header** is the method part of an ORCA input. `init-db` seeds seven:
 
 Rows 5 and 6 share their text; a header is matched by text and kind. A
 project keeps the IDs its states already hold, so one that ran before kinds
-were matched may show the default singlepoint as ID 5. New submissions
-optimise at r2SCAN-3c; a project that ran on ωB97X-D3/def2-SVP keeps it for
-Extend. UV/Vis, NMR and the other singlepoint categories stay on the
+were matched may show the default singlepoint as ID 5.
+
+A slot you leave empty takes the project's own header when its molecules all
+run at one (live) header there; the submit form preselects them when you type
+an existing project. Only a new project, or one whose molecules run at several
+headers, gets the defaults: r2SCAN-3c for the optimisation. Methods flags such
+a project ("Mixed optimization headers"). Extend always runs the project's
+headers. UV/Vis, NMR and the other singlepoint categories stay on the
 singlepoint header. ESD optimises S1 at the optimisation header, and ORCA 7
 has no TDDFT gradients for r2SCAN-3c: ESD on the default header needs
 `--orca-version 6.1` or a hybrid optimisation header (ωB97X-D3/def2-SVP).

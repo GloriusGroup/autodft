@@ -340,3 +340,81 @@ def test_a_queued_entry_without_ri_settings_drops_the_config_ones(api):
         session.commit()
     _process(settings)
     assert _s0("CCO")[2]["advanced"]["optimization"] == {**COMPOSITE, "grid": "DEFGRID2"}
+
+
+@pytest.fixture()
+def old_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
+    with api_client(tmp_path, user="nho", project="p", seed=_old_default_project) as env:
+        yield env
+
+
+def _ids(smiles):
+    with get_session() as session:
+        state = session.exec(select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
+                             .where(Molecule.smiles == smiles, MoleculeState.description == "S0")).one()
+        return state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id
+
+
+def test_a_plain_submit_into_a_project_takes_its_headers(old_project):
+    client, key, settings = old_project
+    r = client.post("/api/submit", headers=key, json={"smiles": "Oc1ccccc1", "project": "p", "request_esd": True})
+    assert r.status_code == 200, r.text  # ESD runs on the project's wB97X-D3, also on ORCA 7
+    _process(settings)
+    assert _ids("Oc1ccccc1") == _ids("CCO")
+    assert _s0("Oc1ccccc1")[1] == WB97XD3_SVP_HEADER
+
+
+def test_a_named_header_and_a_new_project_take_their_own(old_project):
+    client, key, settings = old_project
+    with get_session() as session:
+        r2 = session.exec(select(ComputationHeader).where(ComputationHeader.header_text == R2SCAN3C_HEADER)).one().id
+    for smiles, project, extra in (("Oc1ccccc1", "p", {"header_optimization_id": r2}), ("CC=O", "q", {})):
+        assert client.post("/api/submit", headers=key, json={
+            "smiles": smiles, "project": project, **extra}).status_code == 200
+    _process(settings)
+    assert _s0("Oc1ccccc1")[1] == _s0("CC=O")[1] == R2SCAN3C_HEADER
+    with get_session() as session:
+        sp = [session.get(ComputationHeader, _ids(s)[2]).header_text for s in ("Oc1ccccc1", "CCO")]
+    assert sp == [DEFAULT_HEADER_SINGLEPOINT] * 2  # the singlepoint still follows the project
+
+
+def test_a_deleted_project_header_falls_back_to_the_default(old_project):
+    client, key, settings = old_project
+    with get_session() as session:
+        for row in session.exec(select(ComputationHeader).where(ComputationHeader.header_text == WB97XD3_SVP_HEADER)):
+            row.deleted = True
+            session.add(row)
+        session.commit()
+    assert client.post("/api/submit", headers=key, json={"smiles": "Oc1ccccc1", "project": "p"}).status_code == 200
+    _process(settings)
+    assert _s0("Oc1ccccc1")[1] == R2SCAN3C_HEADER
+
+
+def test_a_mixed_project_takes_the_default_and_is_flagged(old_project):
+    client, key, settings = old_project
+    with get_session() as session:
+        r2 = session.exec(select(ComputationHeader).where(ComputationHeader.header_text == R2SCAN3C_HEADER)).one().id
+    assert client.post("/api/submit", headers=key, json={
+        "smiles": "Oc1ccccc1", "project": "p", "header_optimization_id": r2}).status_code == 200
+    _process(settings)
+    assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).status_code == 200
+    _process(settings)
+    assert _s0("CC=O")[1] == R2SCAN3C_HEADER
+    methods = client.get("/api/projects/p/methods", headers=key).json()
+    assert methods["pipeline"]["headers_mixed"] == {"optimization": [R2SCAN3C_HEADER, WB97XD3_SVP_HEADER]}
+
+
+def test_one_header_set_is_not_flagged(old_project):
+    client, key, _ = old_project
+    assert client.get("/api/projects/p/methods", headers=key).json()["pipeline"]["headers_mixed"] == {}
+
+
+def test_a_legacy_projects_full_headers_are_no_fallback(api):
+    from tests.test_advanced_submission import _legacy_project
+
+    client, key, settings = api
+    _legacy_project(settings)
+    assert client.post("/api/submit", headers=key, json={"smiles": "CC=O", "project": "p"}).status_code == 200
+    _process(settings)
+    assert _s0("CC=O")[1] == R2SCAN3C_HEADER
