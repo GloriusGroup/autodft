@@ -235,17 +235,18 @@ def _composite_error(requested, headers: tuple) -> Optional[str]:
 
 
 def for_submission(requested, headers: tuple, settings: Settings,
-                   extend: bool = False) -> tuple[Optional[dict], Optional[str]]:
+                   stored: bool = False) -> tuple[Optional[dict], Optional[str]]:
     """*requested* resolved for a submission with *headers*, or ``(None, error)``.
 
-    A 3c header's stage gets RI and auxiliary basis omit; an *extend* keeps the project's own.
+    A 3c header's stage gets RI and auxiliary basis omit unless *requested* sets them, which is refused
+    unless *stored*: settings an entrypoint was accepted with are kept.
     """
     full, error = resolve(requested, settings)
-    error = error or header_error(headers) or (None if extend else _composite_error(requested, headers))
+    error = error or header_error(headers) or (None if stored else _composite_error(requested, headers))
     if error:
         return None, error
-    if not extend:
-        for stage, text in zip(STAGES[1:], headers[1:]):
-            if composite_method(text):
-                full[stage].update(dict.fromkeys(COMPOSITE_KEYS, "omit"))
+    for stage, text in zip(STAGES[1:], headers[1:]):
+        given = (requested or {}).get(stage) or {}
+        if composite_method(text):
+            full[stage].update({key: "omit" for key in COMPOSITE_KEYS if key not in given})
     return full, None

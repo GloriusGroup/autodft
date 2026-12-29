@@ -171,13 +171,13 @@ def test_composite_method():
     assert advanced.composite_method(None) is None
 
 
-def test_for_submission_drops_the_config_ri_and_keeps_an_extend_s_own():
+def test_for_submission_drops_the_config_ri_and_keeps_stored_settings():
     headers = (HEADERS["confsearch"], R2SCAN3C_HEADER, DEFAULT_HEADER_SINGLEPOINT)
     full, error = advanced.for_submission(None, headers, Settings())
     assert error is None and full["optimization"] == COMPOSITE and full["singlepoint"] == SETTINGS["singlepoint"]
     stored = copy.deepcopy(SETTINGS)
     assert advanced.for_submission(stored, headers, Settings())[1].startswith("advanced.optimization.ri:")
-    assert advanced.for_submission(stored, headers, Settings(), extend=True) == (stored, None)
+    assert advanced.for_submission(stored, headers, Settings(), stored=True) == (stored, None)
     sp3c = advanced.for_submission({"singlepoint": {"aux_basis": "def2/J"}},
                                    (None, WB97XD3_SVP_HEADER, R2SCAN3C_HEADER), Settings())
     assert sp3c == (None, "advanced.singlepoint.aux_basis: r2SCAN-3c sets its own basis, RI and auxiliary basis; "
@@ -314,3 +314,29 @@ def test_expansion_refuses_esd_on_orca_7(api):
     _process(settings)
     with get_session() as session:
         assert ESD_7_REFUSAL in session.exec(select(CalculationEntrypoint)).one().processing_error
+
+
+@pytest.mark.parametrize("header", ["!r2SCAN-3c\n", "!B97-3c\n"])
+def test_a_queued_entry_keeps_the_advanced_it_was_accepted_with(api, header):
+    """An entry queued before the 3c rule stores the config's RI and auxiliary basis; expansion runs it as is."""
+    _, _, settings = api
+    with get_session() as session:
+        session.add(CalculationEntrypoint(
+            smiles="CCO", header_optimization=header, header_singlepoint=DEFAULT_HEADER_SINGLEPOINT,
+            request_metadata=json.dumps({"project_name": "nho/p", "orca_version": "7.0", "advanced": SETTINGS})))
+        session.commit()
+    _process(settings)
+    with get_session() as session:
+        assert session.exec(select(CalculationEntrypoint)).one().processing_error is None
+    assert _s0("CCO")[2]["advanced"] == SETTINGS
+
+
+def test_a_queued_entry_without_ri_settings_drops_the_config_ones(api):
+    _, _, settings = api
+    with get_session() as session:
+        session.add(CalculationEntrypoint(
+            smiles="CCO", header_optimization=R2SCAN3C_HEADER, header_singlepoint=DEFAULT_HEADER_SINGLEPOINT,
+            request_metadata=json.dumps({"project_name": "nho/p", "advanced": {"optimization": {"grid": "DEFGRID2"}}})))
+        session.commit()
+    _process(settings)
+    assert _s0("CCO")[2]["advanced"]["optimization"] == {**COMPOSITE, "grid": "DEFGRID2"}

@@ -201,8 +201,8 @@ def _checked_request(
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
     if "advanced" in metadata:
-        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings,
-                                                   extend=bool(metadata.get("extend")))
+        # The API applied the submission rules; the stored settings are run as accepted.
+        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings, stored=True)
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved
