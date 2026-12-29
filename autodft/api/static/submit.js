@@ -362,36 +362,100 @@ function populateHeaderSelect(selectEl, kind, defaults, custom) {
     if (def) {
         var defText = normalizeHeaderText(def.text);
         var match = relevant.filter(function (c) { return normalizeHeaderText(c.text) === defText; })[0];
-        if (match) selectEl.value = packageDefaultHeaders[selectEl.id] = 'id:' + match.id;
+        if (match) selectEl.value = 'id:' + match.id;
     }
 }
 
-// A new submission into an existing project takes its headers, as the server does when none is named.
-var PROJECT_HEADER_SELECTS = { confsearch: 'headerConfsearch', optimization: 'headerOptimization',
-                               singlepoint: 'headerSinglepoint' };
-var packageDefaultHeaders = {};
+// ── Method family: what the server applies to what the form leaves unnamed ──
+// The server takes the project's own headers, Advanced settings and ORCA version for anything a
+// submission does not name (/api/submit-defaults shows it). The form names only the controls the
+// user changed; the lookup only fills the others for display.
+var SUBMIT_HEADER_SELECTS = { confsearch: 'headerConfsearch', optimization: 'headerOptimization',
+                              singlepoint: 'headerSinglepoint' };
+var submitDirty = {};          // control id -> true once the user changed it
+var submitDefaults = null;     // the last /api/submit-defaults reply for the form's project
+var submitDefaultsSeq = 0;
+var submitDefaultsTimer = null;
 
-function preselectProjectHeaders(headers) {
-    Object.keys(PROJECT_HEADER_SELECTS).forEach(function (kind) {
-        var sel = document.getElementById(PROJECT_HEADER_SELECTS[kind]);
-        var h = headers && headers[kind];
-        var value = h ? 'id:' + h.id : packageDefaultHeaders[sel.id];
-        if (value && [].some.call(sel.options, function (o) { return o.value === value; })) sel.value = value;
+function isMethodControl(id) {
+    return /^(headerConfsearch|headerOptimization|headerSinglepoint|orcaVersion|adv-.+)$/.test(id || '');
+}
+
+// A user's own change (a trusted event) makes the control part of the submission.
+function noteSubmitChange(event) {
+    if (event.isTrusted && isMethodControl(event.target.id)) submitDirty[event.target.id] = true;
+}
+
+// Header ids, Advanced settings and ORCA version of the controls the user changed; the server decides the rest.
+function methodFields() {
+    var out = {};
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(function (slot) {
+        var id = SUBMIT_HEADER_SELECTS[slot], v = document.getElementById(id).value;
+        if (!submitDirty[id] || !v) return;
+        if (v.indexOf('id:') === 0) out['header_' + slot + '_id'] = parseInt(v.slice(3), 10);
+        else out['header_' + slot] = v;
     });
+    var adv = {};
+    document.querySelectorAll('#submitAdvanced [id^="adv-"]').forEach(function (el) {
+        if (!submitDirty[el.id]) return;
+        var parts = el.id.split('-');
+        adv[parts[1]] = adv[parts[1]] || {};
+        adv[parts[1]][parts[2]] = el.type === 'number' ? parseInt(el.value, 10) : el.value.trim();
+    });
+    if (Object.keys(adv).length) out.advanced = adv;
+    if (submitDirty.orcaVersion) out.orca_version = document.getElementById('orcaVersion').value;
+    return out;
+}
+
+// Shows *d* (a /api/submit-defaults reply) in every control the user has not changed.
+function applySubmitDefaults(d) {
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(function (slot) {
+        var sel = document.getElementById(SUBMIT_HEADER_SELECTS[slot]), h = d.headers[slot];
+        if (submitDirty[sel.id] || !h || h.id == null) return;
+        var value = 'id:' + h.id;
+        if (![].some.call(sel.options, function (o) { return o.value === value; })) {
+            // Untagged or another kind: shown as the project's, as the server will run it.
+            var opt = document.createElement('option');
+            opt.value = value;
+            opt.textContent = 'Header #' + h.id + ' (this project)';
+            sel.appendChild(opt);
+        }
+        sel.value = value;
+    });
+    // First the header notes and the 3c lock of the shown headers, then the project's own settings.
     if (window.refreshCategoryDetails) window.refreshCategoryDetails();
+    document.querySelectorAll('#submitAdvanced [id^="adv-"]').forEach(function (el) {
+        var parts = el.id.split('-');
+        var stage = d.advanced && d.advanced[parts[1]];
+        if (!submitDirty[el.id] && stage && stage[parts[2]] !== undefined) el.value = stage[parts[2]];
+    });
+    var orca = document.getElementById('orcaVersion');
+    if (!submitDirty.orcaVersion && [].some.call(orca.options, function (o) { return o.value === d.orca_version; })) {
+        orca.value = d.orca_version;
+    }
+    refreshAdvanced();
 }
 
-async function fetchProjectHeaders() {
+// Asks what a submission into the form's project gets; a reply for an older name is dropped.
+async function fetchSubmitDefaults() {
     if (extendMode) return;
+    var seq = ++submitDefaultsSeq;
     var name = document.getElementById('project').value.trim() || 'default';
-    var headers = null;
-    try {
-        headers = (await apiJSON(null, '/api/projects/' + projectPath(name) + '/extend-info')).headers;
-    } catch (_) { /* a new project, or several header sets: the package defaults */ }
-    preselectProjectHeaders(headers);
+    var d;
+    try { d = await apiJSON(null, '/api/submit-defaults?project=' + encodeURIComponent(name)); }
+    catch (_) { return; }
+    if (seq !== submitDefaultsSeq || extendMode) return;
+    submitDefaults = d;
+    applySubmitDefaults(d);
 }
 
-document.getElementById('project').addEventListener('change', fetchProjectHeaders);
+document.getElementById('submitForm').addEventListener('change', noteSubmitChange);
+document.getElementById('submitForm').addEventListener('input', noteSubmitChange);
+document.getElementById('project').addEventListener('input', function () {
+    clearTimeout(submitDefaultsTimer);
+    submitDefaultsTimer = setTimeout(fetchSubmitDefaults, 300);
+});
+document.getElementById('project').addEventListener('change', fetchSubmitDefaults);
 
 // ── Advanced settings ───────────────────────────────────────────
 // Controls are adv-<stage>-<key>; choices and defaults come from the server.
@@ -496,7 +560,7 @@ async function fetchHeaders() {
         populateHeaderSelect(document.getElementById('headerOptimization'),  'optimization',  headerCache.defaults, headerCache.custom);
         populateHeaderSelect(document.getElementById('headerSinglepoint'),   'singlepoint',   headerCache.defaults, headerCache.custom);
         if (extendMode) selectExtendHeaders(extendMode.info.headers);
-        else fetchProjectHeaders();
+        else if (submitDefaults) applySubmitDefaults(submitDefaults);
         if (window.refreshCategoryDetails) window.refreshCategoryDetails();
         renderHeadersList();
     } catch (err) {
@@ -661,7 +725,7 @@ function saveSubmitForm() {
     });
     try {
         sessionStorage.setItem(SUBMIT_FORM_KEY, JSON.stringify({
-            fields: fields, extend: extendMode ? extendMode.project : null }));
+            fields: fields, extend: extendMode ? extendMode.project : null, dirty: Object.keys(submitDirty) }));
     } catch (_) {}
 }
 
@@ -670,6 +734,7 @@ async function restoreSubmitForm() {
     var saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(SUBMIT_FORM_KEY)); } catch (_) {}
     if (saved && saved.fields) {
+        (saved.dirty || []).forEach(function (id) { submitDirty[id] = true; });
         if (saved.extend) await enterExtendMode(saved.extend);
         Object.keys(saved.fields).forEach(function (id) {
             var el = document.getElementById(id);
@@ -681,4 +746,5 @@ async function restoreSubmitForm() {
     }
     // Only now: a reload mid-restore finds it again.
     try { sessionStorage.removeItem(SUBMIT_FORM_KEY); } catch (_) {}
+    await fetchSubmitDefaults();
 }
