@@ -413,7 +413,10 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
         if not user_path.is_file():
             raise FileNotFoundError(f"config file not found: {user_path}")
         with open(user_path, "rb") as f:
-            _merge(data, tomllib.load(f))
+            try:
+                _merge(data, tomllib.load(f))
+            except tomllib.TOMLDecodeError as exc:
+                raise ValueError(f"config: {user_path} is not valid TOML: {exc}") from None
 
     from autodft.qm.orca import versions
     from autodft.qm.orca.advanced import check_defaults

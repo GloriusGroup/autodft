@@ -255,6 +255,7 @@ def test_a_missing_or_unreadable_config_is_one_line(text, tmp_path):
 
     assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.exception
     assert len(result.output.strip().splitlines()) == 1
+    assert str(config) in result.output
 
 
 @pytest.mark.parametrize("command", [["search", "molecules"], ["rerun", "--all"]])
