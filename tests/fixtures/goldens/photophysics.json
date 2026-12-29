@@ -1,0 +1,31 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/p",
+  "temperature_k": 298.15,
+  "molecules": [
+   {
+    "id": 1,
+    "smiles": "CCC(C)=O",
+    "state_id": 1,
+    "archived": false,
+    "uvvis": {
+     "count": 1,
+     "pending": 0,
+     "failed": 0,
+     "unavailable": 0,
+     "unweighted": 0,
+     "excluded": 0,
+     "weighting": "G",
+     "peak": {
+      "wavelength_nm": 105.0,
+      "energy_ev": 11.809349,
+      "fosc": 0.386689955
+     },
+     "shortest_nm": 105.0
+    }
+   }
+  ]
+ }
+}

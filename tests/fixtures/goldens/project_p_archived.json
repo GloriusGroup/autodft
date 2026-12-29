@@ -1,0 +1,35 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "name": "nho/p",
+  "status": "complete",
+  "archived": true,
+  "protected": false,
+  "in_flight_molecules": 0,
+  "in_flight_tasks": 0,
+  "completed_molecules": 1,
+  "total_molecules": 1,
+  "submission_progress": {
+   "total": 2,
+   "started": 1
+  },
+  "success_rate": {
+   "total_molecules": 1,
+   "successful_molecules": 1
+  },
+  "molecules": [
+   {
+    "id": 1,
+    "smiles": "CCC(C)=O",
+    "states": 4,
+    "tasks": 19,
+    "successful": 19,
+    "failed": 0,
+    "in_flight": 0,
+    "done": true,
+    "created_at": "<datetime>"
+   }
+  ]
+ }
+}

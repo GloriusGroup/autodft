@@ -24,8 +24,8 @@ def get_engine(settings: Settings | None = None):
     global _engine
     if _engine is None:
         if settings is None:
-            from autodft.config import load_settings
-            settings = load_settings()
+            from autodft.config import get_active_settings
+            settings = get_active_settings()
 
         url = settings.database_url
 
@@ -60,8 +60,8 @@ def get_engine(settings: Settings | None = None):
 def init_db(settings: Settings | None = None) -> None:
     """Create all tables and the data-path directory tree if missing."""
     if settings is None:
-        from autodft.config import load_settings
-        settings = load_settings()
+        from autodft.config import get_active_settings
+        settings = get_active_settings()
 
     # Ensure data_path / comp_data / export_data exist.
     settings.ensure_directories()
@@ -143,6 +143,8 @@ def _migrate_sqlite_schema(engine) -> None:
 
     from sqlalchemy import text
 
+    from autodft.models.entrypoint import PROJECT_EXPRESSION
+
     additions = [
         # (table, column, type)
         ("computation_headers", "kind", "TEXT"),
@@ -158,6 +160,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("molecule_geometries",      "relative_energy", "REAL"),
         ("job_results",              "updated_at",      "DATETIME"),
         ("computation_jobs",         "orca_version",    "TEXT"),
+        ("computation_jobs",         "retry_actions",   "TEXT"),
         ("molecules",                "kind",            "TEXT"),
     ]
     # The hot-path columns each tick filters by; scanned per task they would be quadratic.
@@ -173,6 +176,7 @@ def _migrate_sqlite_schema(engine) -> None:
         ("ix_computation_headers_owner_id",       "computation_headers(owner_id)"),
         ("ix_calculation_entrypoints_queue",
          "calculation_entrypoints(time_started, priority, time_created)"),
+        ("ix_calculation_entrypoints_project",    f"calculation_entrypoints({PROJECT_EXPRESSION})"),
     ]
 
     with engine.connect() as conn:

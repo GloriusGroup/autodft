@@ -1,0 +1,23 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "projects": [
+   "nho/dens",
+   "nho/fail",
+   "nho/p",
+   "nho/ts"
+  ],
+  "rows": {
+   "ts_reactions": 2,
+   "molecules": 7,
+   "states": 10,
+   "tasks": 35,
+   "geometries": 42,
+   "jobs": 33,
+   "entrypoints": 4,
+   "job_results": 22
+  },
+  "confirmation_required": "RESET THE DATABASE"
+ }
+}

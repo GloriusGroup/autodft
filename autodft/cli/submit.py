@@ -1,4 +1,4 @@
-"""Submit molecules to the AutoDFT pipeline."""
+"""autodft submit: molecules, an Extend or TS reactions (service.submit)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import csv
 import functools
 import inspect
 import itertools
-import logging
 from pathlib import Path
 from typing import Optional
 
@@ -15,22 +14,15 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 
-from autodft import accounts
-from autodft.api.submission import (
-    SubmissionRefused,
-    SubmitRequest,
-    plan_batch,
-    queue_entries,
-)
-from autodft.cli.options import cli_settings, required_config_option
-from autodft.config import set_active_settings
-from autodft.db import get_session, init_db
+from autodft import service
+from autodft.api.identity import Identity
+from autodft.api.submission import SubmitRequest
+from autodft.cli.options import DryRunFlag, JsonFlag, call, cli_settings, required_config_option
+from autodft.db import init_db
 from autodft.qm.orca.parser import IMAG_FREQ_TOLERANCE_MIN
+from autodft.schemas import Submission
 
-logger = logging.getLogger(__name__)
 console = Console()
-
-app = typer.Typer(name="submit", help="Submit molecules for DFT calculations.")
 
 
 def _default(name: str):
@@ -145,7 +137,7 @@ def _shared_options(
         None, "--orca-version", help="ORCA version, a key of [orca.versions] (default: [orca] default_version)",
     ),
 ) -> None:
-    """The options submit and submit-batch share; a template for :func:`_with_shared_options`, never called."""
+    """The molecule options of submit; a template for :func:`_with_shared_options`, never called."""
 
 
 _SHARED = inspect.signature(_shared_options, eval_str=True).parameters
@@ -201,11 +193,11 @@ def _read_header_file(path: Optional[Path]) -> Optional[str]:
     return path.read_text(encoding="utf-8")
 
 
-def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
-    """The API's request for these CLI options; exit 1 on a value it refuses."""
+def submit_request(opts: dict, project: str, **fields) -> Submission:
+    """The API's request for these CLI options (and *fields*); exit 1 on a value it refuses."""
     try:
-        return SubmitRequest(
-            smiles=smiles, project=project, priority=opts["priority"],
+        return Submission(
+            project=project, priority=opts["priority"],
             request_t1=opts["request_t1"], request_ox=opts["request_ox"], request_red=opts["request_red"],
             skip_confsearch=opts["skip_confsearch"], seed_from_s0=opts["seed_from_s0"],
             verticals_lowest_s0=opts["verticals_lowest_s0"],
@@ -230,58 +222,12 @@ def submit_request(opts: dict, project: str, smiles: str = "") -> SubmitRequest:
             header_confsearch=_read_header_file(opts["header_confsearch"]),
             header_optimization=_read_header_file(opts["header_opt"]),
             header_singlepoint=_read_header_file(opts["header_sp"]),
+            **fields,
         )
     except ValidationError as exc:
         for error in exc.errors():
             console.print(f"[red]{'.'.join(map(str, error['loc']))}: {escape(error['msg'])}[/red]")
         raise typer.Exit(code=1)
-
-
-def _queue(settings, opts: dict, project: str, smiles_list: list[str]) -> list[int]:
-    """Queue every SMILES under *opts* as ``--user`` or none of them, checked as POST /api/submit checks them.
-
-    The project is created only once everything passed. Exits 1 on any refusal.
-    """
-    init_db(settings)
-    set_active_settings(settings)  # the checks read nbo_exe and the [advanced] defaults from it
-    body = submit_request(opts, project)
-    with get_session() as session:
-        if accounts.get_user_by_username(session, opts["user"]) is None:
-            console.print(f"[red]No user named {opts['user']!r}. Create one on the admin page, "
-                          f"or pass --user with an existing name.[/red]")
-            raise typer.Exit(code=1)
-        try:
-            # The operator on the controller may set priority and header text, as admin may.
-            qualified, accepted, refused = plan_batch(session, body, opts["user"], smiles_list, admin=True)
-            for _, _, check in accepted:
-                if check.get("warning"):
-                    console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
-            if refused:
-                for smiles, detail in refused:
-                    console.print(f"[red]{escape(f'{detail} — {smiles[:120]}')}[/red]")
-                console.print(f"[red]Nothing queued:[/red] {len(refused)} of {len(smiles_list)} refused.")
-                raise typer.Exit(code=1)
-            entries = [entry for _, entry, _ in accepted]
-            queue_entries(session, qualified, entries, owner=opts["user"])
-            return [entry.id for entry in entries]
-        except SubmissionRefused as exc:
-            console.print(f"[red]{escape(exc.detail)}[/red]")
-            raise typer.Exit(code=1)
-
-
-@app.command()
-@_with_shared_options
-def submit(
-    options: dict,
-    smiles: str = typer.Option(..., "--smiles", help="SMILES string of the molecule"),
-    project: str = typer.Option(..., "--project", help="Project name, bare: it lands in --user's namespace"),
-    config: str = required_config_option(),
-) -> None:
-    """Submit a single molecule by SMILES string."""
-    [entry_id] = _queue(cli_settings(config), options, project, [smiles])
-    cs = "skip" if options["skip_confsearch"] else ("custom" if options["header_confsearch"] else "default")
-    console.print(f"[green]Submitted[/green] {escape(smiles)} (entry #{entry_id}, project={project}, confsearch={cs})")
-    logger.info("Submitted SMILES=%s entry_id=%d project=%s", smiles, entry_id, project)
 
 
 def _read_smiles(file: Path) -> list[str]:
@@ -307,16 +253,8 @@ def _read_smiles(file: Path) -> list[str]:
     return smiles_list
 
 
-@app.command("submit-batch")
-@_with_shared_options
-def submit_batch(
-    options: dict,
-    file: Path = typer.Option(..., "--file", help="CSV file with SMILES (one per line or with header)"),
-    project: str = typer.Option(..., "--project", help="Project name, bare: it lands in --user's namespace"),
-    config: str = required_config_option(),
-) -> None:
-    """Submit molecules from a CSV file: all of them, or none if any is refused."""
-    settings = cli_settings(config)
+def _smiles_of(file: Path) -> list[str]:
+    """:func:`_read_smiles`; exit 1 on a missing or empty file."""
     if not file.exists():
         console.print(f"[red]File not found:[/red] {file}")
         raise typer.Exit(code=1)
@@ -324,7 +262,112 @@ def submit_batch(
     if not smiles_list:
         console.print("[yellow]No SMILES found in file.[/yellow]")
         raise typer.Exit(code=1)
-    ids = _queue(settings, options, project, smiles_list)
-    console.print(f"[green]Submitted {len(ids)} molecule(s)[/green] from {file} (project={project})")
-    logger.info("Batch submitted %d molecules from %s project=%s", len(ids), file, project)
+    return smiles_list
 
+
+REACTION_COLUMNS = ("reactants", "products", "multiplicity", "mapped_smiles")
+
+
+def _ids(text: str, what: str) -> list[int]:
+    """State ids separated by commas, semicolons or spaces."""
+    try:
+        ids = [int(part) for part in text.replace(";", ",").replace(" ", ",").split(",") if part]
+    except ValueError:
+        raise typer.BadParameter(f"{what} must be state ids, e.g. 12,15") from None
+    if not 1 <= len(ids) <= 2:
+        raise typer.BadParameter(f"{what}: one or two state ids")
+    return ids
+
+
+def _read_reactions(path: Path) -> list[dict]:
+    """One reaction per row; columns reactants, products and optionally multiplicity, mapped_smiles."""
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle)
+        missing = {"reactants", "products"} - set(reader.fieldnames or [])
+        if missing:
+            raise typer.BadParameter(f"{path} lacks the column(s) {', '.join(sorted(missing))}")
+        specs = []
+        for n, row in enumerate(reader, 2):
+            mult = (row.get("multiplicity") or "").strip()
+            try:
+                specs.append({"reactants": _ids(row["reactants"] or "", f"line {n} reactants"),
+                              "products": _ids(row["products"] or "", f"line {n} products"),
+                              "multiplicity": int(mult) if mult else None,
+                              "mapped_smiles": (row.get("mapped_smiles") or "").strip() or None})
+            except ValueError:
+                raise typer.BadParameter(f"line {n}: multiplicity must be an integer") from None
+    if not specs:
+        raise typer.BadParameter(f"{path} holds no reaction")
+    return specs
+
+
+@_with_shared_options
+def submit(
+    options: dict,
+    project: str = typer.Option(..., "--project", help="Project name; bare, it lands in --user's namespace"),
+    smiles: Optional[str] = typer.Option(None, "--smiles", help="SMILES of one molecule"),
+    file: Optional[Path] = typer.Option(None, "--file", help="CSV file with SMILES (one per line or with header)"),
+    extend: bool = typer.Option(
+        False, "--extend",
+        help="Add the requested categories and states to the project's molecules (all, or --smiles/--file)",
+    ),
+    reactions: Optional[Path] = typer.Option(
+        None, "--reactions", help=f"TS reactions, one per row, columns {', '.join(REACTION_COLUMNS)} (ids quoted)",
+    ),
+    reactants: Optional[str] = typer.Option(
+        None, "--reactants", help="One TS reaction: reactant state ids, e.g. 12,15",
+    ),
+    products: Optional[str] = typer.Option(None, "--products", help="One TS reaction: product state ids, e.g. 31"),
+    mult: Optional[int] = typer.Option(None, "--mult", help="TS multiplicity (default: the lowest allowed)"),
+    mapped_smiles: Optional[str] = typer.Option(None, "--mapped-smiles", help="Atom-mapped reaction SMILES"),
+    config: str = required_config_option(),
+    dry_run: DryRunFlag = False,
+    as_json: JsonFlag = False,
+) -> None:
+    """Queue molecules, an Extend or TS reactions: all, or none if any is refused (service.submit)."""
+    ts = reactions is not None or any((reactants, products, mult, mapped_smiles))
+    if smiles and file:
+        raise typer.BadParameter("give --smiles or --file, not both")
+    if ts and (smiles or file or extend):
+        raise typer.BadParameter("TS reactions take no --smiles, --file or --extend")
+    if reactions is not None and any((reactants, products, mult, mapped_smiles)):
+        raise typer.BadParameter("--reactions takes no --reactants, --products, --mult or --mapped-smiles")
+    if ts and reactions is None and not (reactants and products):
+        raise typer.BadParameter("give --reactants and --products, or --reactions")
+    if not (ts or extend or smiles or file):
+        raise typer.BadParameter("give --smiles, --file, --extend or a TS reaction")
+    settings = cli_settings(config)
+    if ts:
+        fields = {"reactions": _read_reactions(reactions) if reactions is not None else [
+            {"reactants": _ids(reactants, "--reactants"), "products": _ids(products, "--products"),
+             "multiplicity": mult, "mapped_smiles": mapped_smiles}]}
+    else:
+        fields = {"smiles_list": [smiles] if smiles else _smiles_of(file) if file else [], "extend": extend}
+    if (ts or extend) and "/" not in project:
+        project = f"{options['user']}/{project}"
+    init_db(settings)
+    # The operator on the controller may set priority and header text, as admin may.
+    found = call(service.submit, Identity(username=options["user"], is_admin=True),
+                 submit_request(options, project, **fields), dry_run=dry_run, atomic=True, as_json=as_json,
+                 refused="Nothing created: " if ts else "")
+    if as_json:
+        return
+    for check in found["validation"].values():
+        if check.get("warning"):
+            console.print(f"[yellow]{escape(check['warning'])}[/yellow]")
+    where = escape(found["project"])
+    if ts:
+        n = len(fields["reactions"])
+        console.print(f"[green]Dry run:[/green] {n} reaction(s) would be created in {where}." if dry_run else
+                      f"[green]Created[/green] {n} reaction(s) in {where}: "
+                      f"{', '.join(f'#{i}' for i in found['reactions'])}")
+        return
+    queued = found["queued"]
+    skipped = f", {len(found['skipped'])} skipped (nothing to add)" if found["skipped"] else ""
+    if smiles and not extend:
+        what = escape(smiles) + ("" if dry_run else f" (entry #{queued[0]['id']})")
+    else:
+        shown = ", ".join(escape(q["smiles"]) for q in queued[:5])
+        what = f"{len(queued)} molecule(s){': ' + shown if shown else ''}{', …' if len(queued) > 5 else ''}"
+    console.print(f"[green]{'Dry run:' if dry_run else 'Queued'}[/green] {what}"
+                  f"{' would be queued' if dry_run else ''} in {where}{skipped}.")

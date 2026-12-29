@@ -71,14 +71,13 @@ class TestDestructiveRoutesRejectTraversal:
         return settings, tmp_path
 
     def test_project_routes_reject_traversal(self, wired, admin_identity):
-        from fastapi import HTTPException
-
         from autodft.api.routes import common
+        from autodft.refusals import Refused
 
         _, tmp_path = wired
-        with pytest.raises(HTTPException) as caught:
+        with pytest.raises(Refused) as caught:
             common.project_param("..", admin_identity)
-        assert caught.value.status_code == 400
+        assert caught.value.status == 400
         assert (tmp_path / "CANARY").exists()
 
     def test_every_name_route_validates_through_project_param(self):
@@ -205,20 +204,6 @@ class TestSessionSecret:
         assert not (tmp_path / ".session_secret").exists()
 
 
-class TestConfigCoercion:
-    def test_only_numeric_settings_are_int_coerced(self, monkeypatch):
-        """A numeric-looking secret used to arrive as an int, after which
-        issue_token() raised on .encode() and every request 500'd."""
-        from autodft.config import load_settings
-
-        monkeypatch.setenv("AUTODFT_SESSION_SECRET", "123456")
-        monkeypatch.setenv("AUTODFT_API_PORT", "9999")
-        settings = load_settings()
-
-        assert isinstance(settings.security.session_secret, str)
-        assert settings.api.port == 9999
-
-
 class TestBatchSubmission:
     """A library-sized campaign goes over in one request and one commit.
 
@@ -294,7 +279,11 @@ class TestBatchSubmission:
             assert json.loads(row.request_metadata)["request_confsearch"] is False
 
     def test_an_empty_list_is_a_400(self, db, _submit):
-        assert _submit(smiles_list=[], project="p").status_code == 400
+        from autodft.refusals import Refused
+
+        with pytest.raises(Refused) as refused:
+            _submit(smiles_list=[], project="p")
+        assert refused.value.status == 400
 
     def test_overlong_smiles_is_rejected_not_parsed(self, db, _submit):
         """RDKit overflows the C stack on very long input, and it runs in a

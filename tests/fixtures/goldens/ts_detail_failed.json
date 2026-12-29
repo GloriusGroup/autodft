@@ -1,0 +1,170 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "id": 2,
+  "reaction": "[C-]#[NH+]>>C#N",
+  "host_molecule_id": 6,
+  "kind": "1to1",
+  "reactant_state_ids": [
+   7
+  ],
+  "product_state_ids": [
+   6
+  ],
+  "charge": 0,
+  "multiplicity": 1,
+  "orca_version": "7.0",
+  "neb_level": "gfn2",
+  "stage": "neb",
+  "status": "failed",
+  "archived": false,
+  "flag": null,
+  "error": "NEB-TS failed: task 33: ['TS Mode Too Soft']",
+  "tasks": {
+   "total": 2,
+   "successful": 0,
+   "failed": 2,
+   "open": 0
+  },
+  "summary": {
+   "dG_fwd_kcal": null,
+   "dE_fwd_kcal": null,
+   "dG_rev_kcal": null,
+   "dE_rev_kcal": null,
+   "dG_r_kcal": null,
+   "dE_r_kcal": null,
+   "imaginary_cm": null,
+   "irc": null,
+   "conformers": 0,
+   "reported_conformer": null,
+   "neb_barrier_kcal": null,
+   "no_barrier": "no TS conformer has a free energy yet",
+   "warnings": [
+    "The NEB ran at GFN2-xTB (g-xTB fallback): its guess and profile are GFN2-xTB."
+   ]
+  },
+  "created_at": "<datetime>",
+  "updated_at": "<datetime>",
+  "spin_sets": {
+   "reactants": [
+    1
+   ],
+   "products": [
+    1
+   ],
+   "allowed": [
+    1
+   ]
+  },
+  "active_bonds": {
+   "formed": [
+    [
+     0,
+     2
+    ]
+   ],
+   "broken": [
+    [
+     0,
+     1
+    ]
+   ],
+   "mode": [
+    0,
+    1
+   ]
+  },
+  "mapped_smiles": null,
+  "results": {
+   "reaction_id": 2,
+   "project": "nho/ts",
+   "reaction": "[C-]#[NH+]>>C#N",
+   "kind": "1to1",
+   "orca_version": "7.0",
+   "charge": 0,
+   "multiplicity": 1,
+   "active_bonds": {
+    "formed": [
+     [
+      0,
+      2
+     ]
+    ],
+    "broken": [
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "solvated": false,
+   "species": {
+    "reactants": [
+     {
+      "state_id": 7,
+      "molecule_id": 4,
+      "smiles": "[C-]#[NH+]",
+      "description": "S0",
+      "multiplicity": 1,
+      "charge": 0,
+      "conformer": 1,
+      "opt_task_id": 23,
+      "e_sp": -1.0,
+      "g": -0.9,
+      "pinned": true
+     }
+    ],
+    "products": [
+     {
+      "state_id": 6,
+      "molecule_id": 3,
+      "smiles": "C#N",
+      "description": "S0",
+      "multiplicity": 1,
+      "charge": 0,
+      "conformer": 1,
+      "opt_task_id": 21,
+      "e_sp": -1.0,
+      "g": -0.9,
+      "pinned": true
+     }
+    ]
+   },
+   "conformers": [],
+   "neb": null,
+   "tasks": [
+    {
+     "task_id": 26,
+     "status": "failed",
+     "type": "ts_neb",
+     "stage": "neb",
+     "role": "neb",
+     "conformer": null,
+     "files": []
+    },
+    {
+     "task_id": 33,
+     "status": "failed",
+     "type": "ts_neb",
+     "stage": "neb",
+     "role": "neb",
+     "conformer": null,
+     "files": []
+    }
+   ],
+   "stage": "neb",
+   "status": "failed",
+   "flag": null,
+   "error": "NEB-TS failed: task 33: ['TS Mode Too Soft']",
+   "neb_level": "gfn2",
+   "reported_conformer": null,
+   "irc": null,
+   "barriers": null,
+   "no_barrier": "no TS conformer has a free energy yet",
+   "warnings": [
+    "The NEB ran at GFN2-xTB (g-xTB fallback): its guess and profile are GFN2-xTB."
+   ]
+  }
+ }
+}

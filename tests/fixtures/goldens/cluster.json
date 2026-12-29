@@ -1,0 +1,9 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "breaker_tripped": false,
+  "submissions_held": false,
+  "queued_entrypoints": 0
+ }
+}

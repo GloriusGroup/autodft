@@ -1,0 +1,18 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "valid": true,
+  "canonical": "Oc1ccccc1",
+  "atoms": 13,
+  "heavy_atoms": 7,
+  "charge": 0,
+  "multiplicity": 1,
+  "radical_centers": 0,
+  "diradical": false,
+  "max_atomic_number": 8,
+  "single_atom": false,
+  "error": null,
+  "warning": null
+ }
+}

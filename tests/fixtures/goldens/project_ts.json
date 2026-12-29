@@ -1,0 +1,54 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "name": "nho/ts",
+  "status": "complete_with_failures",
+  "archived": false,
+  "protected": false,
+  "in_flight_molecules": 0,
+  "in_flight_tasks": 0,
+  "completed_molecules": 2,
+  "total_molecules": 2,
+  "submission_progress": {
+   "total": 0,
+   "started": 0
+  },
+  "success_rate": {
+   "total_molecules": 2,
+   "successful_molecules": 2
+  },
+  "molecules": [
+   {
+    "id": 4,
+    "smiles": "[C-]#[NH+]",
+    "states": 1,
+    "tasks": 2,
+    "successful": 2,
+    "failed": 0,
+    "in_flight": 0,
+    "done": true,
+    "created_at": "<datetime>"
+   },
+   {
+    "id": 3,
+    "smiles": "C#N",
+    "states": 1,
+    "tasks": 2,
+    "successful": 2,
+    "failed": 0,
+    "in_flight": 0,
+    "done": true,
+    "created_at": "<datetime>"
+   }
+  ],
+  "transition_states": {
+   "total": 2,
+   "in_flight": 0,
+   "in_flight_tasks": 0,
+   "successful": 1,
+   "failed": 1,
+   "archived": 0
+  }
+ }
+}

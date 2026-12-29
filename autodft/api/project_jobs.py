@@ -38,6 +38,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from time import monotonic, sleep
 from typing import Optional
 
@@ -58,16 +59,21 @@ from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
 
-class JobInProgress(RuntimeError):
+class JobInProgress(Refused, RuntimeError):
     """Raised when a project already has an active background job."""
 
+    status, code = 409, "project_busy"
 
-class ProjectGone(LookupError):
+
+class ProjectGone(Refused, LookupError):
     """Raised when a job is started for a project that no longer exists (e.g. reassigned meanwhile)."""
+
+    status = 404
 
 
 NOTHING_TO_EXPORT = "Nothing to export"
@@ -339,7 +345,7 @@ def _run_job(
 ) -> None:
     """Worker-thread body: run the operation, then terminate the row."""
     try:
-        result = _execute(kind, qualified_name, params, settings)
+        result = execute(kind, qualified_name, params, settings)
         _finish(job_id, ProjectJobStatus.successful, result=result)
         logger.info("Project job %d finished: %s on %r", job_id, kind.value, qualified_name)
     except Exception as exc:  # noqa: BLE001 - the outcome must be recorded
@@ -379,14 +385,14 @@ def _finish(
 # ----------------------------------------------------------------------
 
 
-def _execute(
+def execute(
     kind: ProjectJobKind,
     qualified_name: str,
     params: dict,
     settings: Settings,
 ) -> dict:
     """Run one operation and return its summary dict. No DB session is held
-    across the file I/O -- each helper opens its own."""
+    across the file I/O -- each helper opens its own. ``params["output"]``: the CSV/JSON file or export root."""
     from autodft.extraction.extractor import PipelineExtractor
     from autodft.paths import project_file_stem, safe_subdirectory
 
@@ -397,21 +403,22 @@ def _execute(
     extractor = PipelineExtractor(qualified_name, settings)
     all_conformers = bool(params.get("all_conformers", False))
     keep_gbw = bool(params.get("keep_gbw", False))
+    output = Path(params["output"]) if params.get("output") else None
 
     if kind == ProjectJobKind.export_csv:
-        target = out_root / f"{stem}.csv"
+        target = output or out_root / f"{stem}.csv"
         if not extractor.export_summary_csv(target, all_conformers=all_conformers):
             return {"format": "csv", "message": NOTHING_TO_EXPORT, "downloadable": False}
         return {"format": "csv", "path": str(target), "downloadable": True}
 
     if kind == ProjectJobKind.export_json:
-        target = out_root / f"{stem}.json"
+        target = output or out_root / f"{stem}.json"
         if not extractor.export_summary_json(target, all_conformers=all_conformers):
             return {"format": "json", "message": NOTHING_TO_EXPORT, "downloadable": False}
         return {"format": "json", "path": str(target), "downloadable": True}
 
     if kind == ProjectJobKind.export_files:
-        summary = extractor.export_tree(settings.export_data_path, all_conformers, keep_gbw)
+        summary = extractor.export_tree(output or settings.export_data_path, all_conformers, keep_gbw)
         # A directory, not a single file: reported by server path, not offered as a download.
         return {"format": "files", "path": summary["root"], **summary, "downloadable": False}
 

@@ -1,0 +1,13 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 1,
+   "smiles": "CCC(C)=O",
+   "project_name": "nho/p",
+   "created_at": "<datetime>",
+   "state_count": 4
+  }
+ ]
+}

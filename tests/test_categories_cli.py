@@ -102,5 +102,5 @@ def test_the_cli_and_the_api_share_their_defaults():
     from autodft.api.submission import SubmitRequest
 
     body = cli.submit_request(cli.default_options(), "p")
-    assert body.model_dump(exclude={"smiles", "project", "advanced"}) == \
+    assert body.model_dump(exclude={"smiles", "project", "advanced", "smiles_list", "extend", "reactions"}) == \
         SubmitRequest(smiles="", project="p").model_dump(exclude={"smiles", "project", "advanced"})

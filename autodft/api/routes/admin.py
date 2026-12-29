@@ -6,25 +6,22 @@ confirmation string (project name, molecule SMILES or "RESET THE DATABASE") echo
 
 from __future__ import annotations
 
-import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import col, func, select
 
-from autodft import accounts
+from autodft import accounts, service
 from autodft.api import admin_ops, project_jobs
-from autodft.api.identity import Identity, current_identity, require_admin, require_molecule
-from autodft.api.routes.common import ProjectName, confirmation_error
+from autodft.api.identity import Identity, require_admin
+from autodft.api.routes.common import ProjectName, current_identity
 from autodft.config import get_active_settings
 from autodft.db import get_session
 from autodft.engine import circuit_breaker, nmr_references, submission_hold
 from autodft.models import Molecule, User, UserRole
 from autodft.models.molecule import species
-
-logger = logging.getLogger(__name__)
+from autodft.refusals import Refused, confirmation_mismatch
 
 router = APIRouter()
 
@@ -41,19 +38,6 @@ class ResetRequest(BaseModel):
     confirm: str
     delete_files: bool = True
     keep_headers: bool = True
-
-
-def _admin_scheduler(settings):
-    """A scheduler to cancel the wiped jobs with; None without SLURM, so a wipe still works."""
-    try:
-        from autodft.engine.scheduler import SlurmScheduler
-
-        return SlurmScheduler(
-            partition=settings.slurm.partition, nice=settings.slurm.nice,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("No scheduler available; not cancelling jobs")
-        return None
 
 
 @router.get("/api/wipe-status")
@@ -78,17 +62,13 @@ def api_wipe_status(identity: Identity = Depends(current_identity)):
 
 
 @router.get("/api/projects/{name}/wipe-preview")
-def api_project_wipe_preview(name: ProjectName):
+def api_project_wipe_preview(name: ProjectName, identity: Identity = Depends(current_identity)):
     """What a wipe of this project would delete. Read-only."""
-    settings = get_active_settings()
-    with get_session() as session:
-        return admin_ops.preview_project_wipe(
-            session, name, settings.comp_data_path, settings.export_data_path,
-        )
+    return service.cancel(identity, project=name)
 
 
 @router.post("/api/projects/{name}/wipe")
-def api_project_wipe(name: ProjectName, body: WipeRequest):
+def api_project_wipe(name: ProjectName, body: WipeRequest, identity: Identity = Depends(current_identity)):
     """Permanently delete a project: DB rows, raw comp_data and, with ``delete_exports``, the export folder.
 
     Requires ``confirm`` to equal the project name exactly. Irreversible.
@@ -97,75 +77,24 @@ def api_project_wipe(name: ProjectName, body: WipeRequest):
     is resolved through :func:`resolve_project`, so someone else's answers
     404 exactly as it does for a read.
     """
-    if body.confirm != name:
-        return confirmation_error(name, body.confirm)
-
-    settings = get_active_settings()
-    try:
-        with admin_ops.exclusive(f"wipe of project {name!r}"), project_jobs.wiping(name):
-            with get_session() as session:
-                return admin_ops.wipe_project(
-                    session, name, settings.comp_data_path, settings.export_data_path,
-                    delete_exports=body.delete_exports,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Wipe failed for project %r", name)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Wipe failed: {type(exc).__name__}: {exc}"},
-        )
+    return service.cancel(identity, project=name, confirm=body.confirm, dry_run=False,
+                          delete_exports=body.delete_exports)
 
 
 @router.get("/api/molecules/{molecule_id}/wipe-preview")
-def api_molecule_wipe_preview(
-    molecule_id: int, identity: Identity = Depends(current_identity),
-):
+def api_molecule_wipe_preview(molecule_id: int, identity: Identity = Depends(current_identity)):
     """What wiping this single calculation would delete. Read-only."""
-    settings = get_active_settings()
-    with get_session() as session:
-        require_molecule(session, identity, molecule_id)
-        preview = admin_ops.preview_molecule_wipe(
-            session, molecule_id, settings.comp_data_path,
-        )
-    if preview is None:
-        return JSONResponse(status_code=404, content={"detail": f"Molecule {molecule_id} not found"})
-    return preview
+    return service.cancel(identity, molecule_id=molecule_id)
 
 
 @router.post("/api/molecules/{molecule_id}/wipe")
-def api_molecule_wipe(
-    molecule_id: int, body: WipeRequest,
-    identity: Identity = Depends(current_identity),
-):
+def api_molecule_wipe(molecule_id: int, body: WipeRequest, identity: Identity = Depends(current_identity)):
     """Delete one molecule with its states, tasks, jobs and raw files.
 
     Requires ``confirm`` to equal the molecule's SMILES exactly. A user
     may wipe their own molecules; someone else's answers 404.
     """
-    settings = get_active_settings()
-    try:
-        with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):
-            with get_session() as session:
-                mol = require_molecule(session, identity, molecule_id)
-                if body.confirm != mol.smiles:
-                    return confirmation_error(mol.smiles, body.confirm)
-                project = mol.project_name
-            with project_jobs.wiping(project), get_session() as session:
-                return admin_ops.wipe_molecule(
-                    session, molecule_id, settings.comp_data_path,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Wipe failed for molecule %d", molecule_id)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Wipe failed: {type(exc).__name__}: {exc}"},
-        )
+    return service.cancel(identity, molecule_id=molecule_id, confirm=body.confirm, dry_run=False)
 
 
 class CreateUserRequest(BaseModel):
@@ -234,18 +163,10 @@ def api_create_user(
     try:
         role = UserRole(body.role)
     except ValueError:
-        return JSONResponse(
-            status_code=400,
-            content={"detail": f"Unknown role {body.role!r}. Use 'admin' or 'user'."},
-        )
+        raise Refused(f"Unknown role {body.role!r}. Use 'admin' or 'user'.") from None
 
     with get_session() as session:
-        try:
-            user, key = accounts.create_user(
-                session, body.username, display_name=body.display_name, role=role,
-            )
-        except (accounts.AccountError, ValueError) as exc:
-            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        user, key = accounts.create_user(session, body.username, display_name=body.display_name, role=role)
         summary = _user_summary(session, user)
 
     summary["api_key"] = key
@@ -256,17 +177,20 @@ def api_create_user(
     return summary
 
 
+def _user_or_404(session, username: str):
+    user = accounts.get_user_by_username(session, username)
+    if user is None:
+        raise Refused(f"No user named {username!r}.", 404)
+    return user
+
+
 @router.post("/api/admin/users/{username}/rotate-key")
 def api_rotate_key(username: str, identity: Identity = Depends(current_identity)):
     """Issue a new key, invalidating the old one immediately."""
     require_admin(identity)
 
     with get_session() as session:
-        user = accounts.get_user_by_username(session, username)
-        if user is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {username!r}."},
-            )
+        user = _user_or_404(session, username)
         key = accounts.rotate_api_key(session, user)
         summary = _user_summary(session, user)
     summary["api_key"] = key
@@ -292,16 +216,9 @@ def api_update_user(
     require_admin(identity)
 
     with get_session() as session:
-        user = accounts.get_user_by_username(session, username)
-        if user is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {username!r}."},
-            )
+        user = _user_or_404(session, username)
         if user.username == accounts.ADMIN_USERNAME and body.active is False:
-            return JSONResponse(
-                status_code=400,
-                content={"detail": "The admin account cannot be deactivated."},
-            )
+            raise Refused("The admin account cannot be deactivated.")
         if body.active is not None:
             user.active = body.active
             session.add(user)
@@ -322,22 +239,12 @@ def api_reassign_project(
     with project_jobs.creation_lock(), get_session() as session:
 
         if nmr_references.is_reference_project(name):
-            return JSONResponse(
-                status_code=409,
-                content={"detail": "The NMR reference project is managed by the pipeline and cannot be reassigned."},
-            )
-        new_owner = accounts.get_user_by_username(session, body.owner)
-        if new_owner is None:
-            return JSONResponse(
-                status_code=404, content={"detail": f"No user named {body.owner!r}."},
-            )
-        try:
-            project_jobs.assert_no_active_job(session, name)
-            project = accounts.reassign_project(
-                session, name, new_owner, export_root=get_active_settings().export_data_path,
-            )
-        except (accounts.AccountError, project_jobs.JobInProgress) as exc:
-            return JSONResponse(status_code=409, content={"detail": str(exc)})
+            raise Refused("The NMR reference project is managed by the pipeline and cannot be reassigned.", 409)
+        new_owner = _user_or_404(session, body.owner)
+        project_jobs.assert_no_active_job(session, name)
+        project = accounts.reassign_project(
+            session, name, new_owner, export_root=get_active_settings().export_data_path,
+        )
         return {"project": project.qualified_name, "owner": new_owner.username}
 
 
@@ -393,7 +300,7 @@ def api_circuit_breaker_reset(
         with get_session() as session:
             cleared = circuit_breaker.reset(session, settings.data_path, body.owner if body else None)
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        raise Refused(str(exc)) from None
     return {"reset": cleared, "tripped": sorted(circuit_breaker.tripped_owners(settings.data_path))}
 
 
@@ -483,23 +390,14 @@ def api_reset_database(
     require_admin(identity)
 
     if body.confirm != admin_ops.RESET_CONFIRMATION:
-        return confirmation_error(admin_ops.RESET_CONFIRMATION, body.confirm)
+        raise confirmation_mismatch(admin_ops.RESET_CONFIRMATION, body.confirm)
 
     settings = get_active_settings()
-    try:
-        # A reset empties every project: refused while any has an archive/export running.
-        with admin_ops.exclusive("database reset"), project_jobs.wiping(None):
-            with get_session() as session:
-                return admin_ops.reset_database(
-                    session, settings.comp_data_path, settings.export_data_path,
-                    data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
-                    scheduler=_admin_scheduler(settings),
-                )
-    except (admin_ops.WipeInProgress, project_jobs.JobInProgress, ValueError) as exc:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
-    except Exception as exc:
-        logger.exception("Database reset failed")
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Reset failed: {type(exc).__name__}: {exc}"},
-        )
+    # A reset empties every project: refused while any has an archive/export running.
+    with admin_ops.exclusive("database reset"), project_jobs.wiping(None):
+        with get_session() as session:
+            return admin_ops.reset_database(
+                session, settings.comp_data_path, settings.export_data_path,
+                data_path=settings.data_path, delete_files=body.delete_files, keep_headers=body.keep_headers,
+                scheduler=admin_ops.admin_scheduler(settings),
+            )

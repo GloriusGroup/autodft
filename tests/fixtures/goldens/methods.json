@@ -1,0 +1,464 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "groups": [
+   {
+    "molecules": 1,
+    "states": {
+     "S0": 1,
+     "T1": 1,
+     "ox": 1,
+     "red": 1
+    },
+    "headers": {
+     "confsearch": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n",
+     "optimization": "!wB97X-D3 def2-SVP\n",
+     "singlepoint": "!wB97X-D3 def2-TZVP\n"
+    },
+    "advanced": {
+     "confsearch": {
+      "nprocs": 32,
+      "maxcore": 500
+     },
+     "optimization": {
+      "grid": "DEFGRID3",
+      "scf_convergence": "Tight",
+      "geom_convergence": "Normal",
+      "ri": "RIJCOSX",
+      "aux_basis": "def2/J",
+      "solvation": "CPCM",
+      "solvent": "MeCN",
+      "nprocs": 12,
+      "maxcore": 2000
+     },
+     "singlepoint": {
+      "grid": "DEFGRID3",
+      "scf_convergence": "Tight",
+      "ri": "RIJCOSX",
+      "aux_basis": "def2/J",
+      "solvation": "CPCM",
+      "solvent": "MeCN",
+      "nprocs": 8,
+      "maxcore": 1500
+     }
+    },
+    "orca_version": "7.0",
+    "settings": {
+     "confsearch": {
+      "nprocs": {
+       "value": 32,
+       "source": "setting"
+      },
+      "maxcore": {
+       "value": 500,
+       "source": "setting"
+      }
+     },
+     "optimization": {
+      "grid": {
+       "value": "DEFGRID3",
+       "source": "setting"
+      },
+      "scf_convergence": {
+       "value": "Tight",
+       "source": "setting"
+      },
+      "geom_convergence": {
+       "value": "Normal",
+       "source": "setting"
+      },
+      "ri": {
+       "value": "RIJCOSX",
+       "source": "setting"
+      },
+      "aux_basis": {
+       "value": "def2/J",
+       "source": "setting"
+      },
+      "solvation": {
+       "value": "CPCM",
+       "source": "setting"
+      },
+      "solvent": {
+       "value": "MeCN",
+       "source": "setting"
+      },
+      "nprocs": {
+       "value": 12,
+       "source": "setting"
+      },
+      "maxcore": {
+       "value": 2000,
+       "source": "setting"
+      }
+     },
+     "singlepoint": {
+      "grid": {
+       "value": "DEFGRID3",
+       "source": "setting"
+      },
+      "scf_convergence": {
+       "value": "Tight",
+       "source": "setting"
+      },
+      "ri": {
+       "value": "RIJCOSX",
+       "source": "setting"
+      },
+      "aux_basis": {
+       "value": "def2/J",
+       "source": "setting"
+      },
+      "solvation": {
+       "value": "CPCM",
+       "source": "setting"
+      },
+      "solvent": {
+       "value": "MeCN",
+       "source": "setting"
+      },
+      "nprocs": {
+       "value": 8,
+       "source": "setting"
+      },
+      "maxcore": {
+       "value": 1500,
+       "source": "setting"
+      }
+     }
+    },
+    "imag_cutoff": {
+     "S0": {
+      "value": -50.0,
+      "rule": "imag_freq_tolerance"
+     },
+     "T1": {
+      "value": -50.0,
+      "rule": "imag_freq_tolerance"
+     },
+     "ox": {
+      "value": -50.0,
+      "rule": "imag_freq_tolerance"
+     },
+     "red": {
+      "value": -50.0,
+      "rule": "imag_freq_tolerance"
+     }
+    },
+    "categories": {
+     "request_optimization": true,
+     "request_singlepoint": true,
+     "request_singlepoint_vertical_excitations": true,
+     "request_singlepoint_nbo": false,
+     "request_spec_uvvis": true,
+     "uvvis_nroots": 20,
+     "uvvis_tda": false,
+     "max_conformers": {
+      "S0": 1,
+      "T1": 1,
+      "ox": 1,
+      "red": 1
+     }
+    },
+    "inputs": [
+     {
+      "task_type": "confsearch",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "S0"
+      ],
+      "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "confsearch",
+      "multiplicity": 2,
+      "charge": -1,
+      "states": [
+       "red"
+      ],
+      "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile -1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "confsearch",
+      "multiplicity": 2,
+      "charge": 1,
+      "states": [
+       "ox"
+      ],
+      "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "confsearch",
+      "multiplicity": 3,
+      "charge": 0,
+      "states": [
+       "T1"
+      ],
+      "input": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n%maxcore 500\n%pal nprocs 32 end\n\n*xyzfile 0 3 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "optimization",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "optimization",
+      "multiplicity": 2,
+      "charge": -1,
+      "states": [
+       "red"
+      ],
+      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "optimization",
+      "multiplicity": 2,
+      "charge": 1,
+      "states": [
+       "ox"
+      ],
+      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "optimization",
+      "multiplicity": 3,
+      "charge": 0,
+      "states": [
+       "T1"
+      ],
+      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint",
+      "multiplicity": 2,
+      "charge": -1,
+      "states": [
+       "red"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile -1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint",
+      "multiplicity": 2,
+      "charge": 1,
+      "states": [
+       "ox"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint",
+      "multiplicity": 3,
+      "charge": 0,
+      "states": [
+       "T1"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 3 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_ox",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "red"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_ox",
+      "multiplicity": 2,
+      "charge": 1,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_red",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "ox"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_red",
+      "multiplicity": 2,
+      "charge": -1,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile -1 2 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_spin_change",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "T1"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_vert_spin_change",
+      "multiplicity": 3,
+      "charge": 0,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n\n*xyzfile 0 3 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     },
+     {
+      "task_type": "singlepoint_uvvis",
+      "multiplicity": 1,
+      "charge": 0,
+      "states": [
+       "S0"
+      ],
+      "input": "!wB97X-D3 def2-TZVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN)\n%maxcore 1500\n%pal nprocs 8 end\n%scf\n  Convergence Tight\nend\n%tddft\n  nroots 20\n  tda false\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "retried_jobs": 0,
+      "retry_strategies": {}
+     }
+    ]
+   }
+  ],
+  "pipeline": {
+   "max_attempts": 3,
+   "retry": {
+    "IncreaseResources": "abnormal termination or timeout: at least 24 cores and 4-00:00:00; a memory failure instead keeps the job's cores and time, %maxcore up to 2500 MB, or 1.5x its own if already as high; never fewer cores or less memory; each SLURM OOM adds 25 % to --mem, compounding; --mem capped at 400000 MB",
+    "IncreaseMaxIter": "optimisation not converged: %geom MaxIter raised to at least 1000, never lowered",
+    "TightenConvergence": "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened",
+    "PerturbImaginaryMode": "imaginary frequencies from attempt 3 on: the last attempt's final geometry displaced 0.1 A along its lowest mode",
+    "RecoverSinglepointSCF": "singlepoint SCF failure: MaxIter of at least 500 (the header's own if larger) and a level shift; from attempt 3 also Normal SCF and SlowConv",
+    "RaiseOverlapThreshold": "electron count off an integer (opt-in per state): %scf Sthresh 1e-6",
+    "IncreaseMP2ResponseMemory": "NMR MP2 response short of memory: %maxcore raised by what it lacked (1.5x without a number); --mem keeps the previous job's margin, 25 % more after a SLURM OOM",
+    "IncreaseNBOMemory": "NBO printed no NPA summary (or no Wiberg indices it asked for): MEMORY=6gb in the %nbo keylist, then twice the last, within half the job's --mem"
+   },
+   "stages": {
+    "confsearch": {
+     "time_limit": "1-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    },
+    "optimization": {
+     "time_limit": "1-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    },
+    "singlepoint": {
+     "time_limit": "1-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    },
+    "excited_optimization": {
+     "time_limit": "10-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    },
+    "esd": {
+     "time_limit": "1-00:00:00",
+     "default_nprocs": 1,
+     "default_mem_per_core": 2000
+    },
+    "esd_tddft": {
+     "time_limit": "10-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    },
+    "nmr_dh": {
+     "time_limit": "4-00:00:00",
+     "default_nprocs": 16,
+     "default_mem_per_core": 1000
+    }
+   },
+   "slurm": {
+    "partition": "CPU",
+    "nice": 1000
+   },
+   "orca": {
+    "versions": {
+     "6.1": "<tmp>/fake_bin/orca",
+     "7.0": "<tmp>/fake_bin/orca"
+    },
+    "default_version": "7.0",
+    "mpi_env": ""
+   },
+   "orca_versions": {
+    "confsearch": [
+     "7.0.0"
+    ],
+    "optimization": [
+     "7.0.0"
+    ],
+    "singlepoint": [
+     "7.0.0"
+    ],
+    "singlepoint_vert_ox": [
+     "7.0.0"
+    ],
+    "singlepoint_vert_red": [
+     "7.0.0"
+    ],
+    "singlepoint_vert_spin_change": [
+     "7.0.0"
+    ],
+    "singlepoint_uvvis": [
+     "7.0.0"
+    ]
+   },
+   "orca_mixed": []
+  }
+ }
+}

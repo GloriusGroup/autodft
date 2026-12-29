@@ -1,0 +1,47 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "families": [
+   {
+    "family": "22313b9c044b",
+    "orca_version": "7.0",
+    "headers": {
+     "confsearch": {
+      "id": 1,
+      "label": "GOAT GFN2-xTB conformer ensemble"
+     },
+     "optimization": {
+      "id": 2,
+      "label": "GOAT g-xTB conformer ensemble"
+     },
+     "singlepoint": {
+      "id": 3,
+      "label": "wB97X-D3 / def2-QZVPD"
+     }
+    },
+    "species": [
+     {
+      "state_id": 6,
+      "molecule_id": 3,
+      "smiles": "C#N",
+      "description": "S0",
+      "charge": 0,
+      "multiplicity": 1,
+      "formula": "CHN"
+     },
+     {
+      "state_id": 7,
+      "molecule_id": 4,
+      "smiles": "[C-]#[NH+]",
+      "description": "S0",
+      "charge": 0,
+      "multiplicity": 1,
+      "formula": "CHN"
+     }
+    ]
+   }
+  ],
+  "skipped": []
+ }
+}

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from sqlmodel import Session, select
 from typer.testing import CliRunner
 
 from autodft import categories
-from autodft.cli.submit import app as cli_app
+from autodft.cli.main import app as cli_app
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
@@ -331,8 +330,7 @@ def test_api_stores_the_tolerance_on_every_state(api, monkeypatch, sent, stored)
 # -- CLI -----------------------------------------------------------------------
 
 @pytest.fixture()
-def cli_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
+def cli_db(tmp_path, monkeypatch, site_config):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
@@ -348,26 +346,26 @@ def _entry_tolerances():
 
 
 @pytest.mark.parametrize("args, stored", [([], 0.0), (["--imag-freq-tolerance", "-10"], -10.0)])
-def test_cli_submit_flag(cli_db, args, stored, empty_config):
-    result = CliRunner().invoke(cli_app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", *args])
+def test_cli_submit_flag(cli_db, args, stored, site_config):
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
     assert result.exit_code == 0, result.output
     assert _entry_tolerances() == [stored]
 
 
-def test_cli_submit_batch_flag(cli_db, empty_config):
+def test_cli_submit_batch_flag(cli_db, site_config):
     csv_file = cli_db / "mols.csv"
     csv_file.write_text("CCO\nCCN\n")
     result = CliRunner().invoke(cli_app, [
-        "submit-batch", "--config", str(empty_config), "--file", str(csv_file), "--project", "p", "--imag-freq-tolerance", "-10",
+        "submit", "--config", str(site_config), "--file", str(csv_file), "--project", "p", "--imag-freq-tolerance", "-10",
     ])
     assert result.exit_code == 0, result.output
     assert _entry_tolerances() == [-10.0, -10.0]
 
 
 @pytest.mark.parametrize("value", ["5", "-301"])
-def test_cli_refuses_a_tolerance_out_of_range(cli_db, value, empty_config):
+def test_cli_refuses_a_tolerance_out_of_range(cli_db, value, site_config):
     result = CliRunner().invoke(cli_app, [
-        "submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", "--imag-freq-tolerance", value,
+        "submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", "--imag-freq-tolerance", value,
     ])
     assert result.exit_code != 0
     assert _entry_tolerances() == []
@@ -385,21 +383,3 @@ def test_the_dashboard_offers_the_tolerance():
                    "imag_freq_tolerance: "):
         assert needle in html, needle
     assert "strictConvergence" not in html and "strict_convergence" not in html
-
-
-def _example_make_metadata():
-    """examples/01's make_metadata, without importing the script (it opens the configured database)."""
-    import ast
-
-    path = Path(__file__).resolve().parents[1] / "examples" / "01_submit_via_python.py"
-    tree = ast.parse(path.read_text())
-    func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "make_metadata")
-    namespace = {"json": json}
-    exec(compile(ast.Module(body=[func], type_ignores=[]), str(path), "exec"), namespace)
-    return namespace["make_metadata"]
-
-
-@pytest.mark.parametrize("kwargs, stored", [({}, 0.0), ({"imag_freq_tolerance": -10.0}, -10.0)])
-def test_the_python_example_records_the_tolerance(kwargs, stored):
-    meta = json.loads(_example_make_metadata()("nho/p", "nho", **kwargs))
-    assert meta["imag_freq_tolerance"] == stored

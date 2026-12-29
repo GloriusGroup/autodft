@@ -1,4 +1,4 @@
-"""autodft run stops on the first SIGINT or SIGTERM, even after RDKit replaced the SIGINT handler."""
+"""autodft admin run stops on the first SIGINT or SIGTERM, even after RDKit replaced the SIGINT handler."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def tick(self):
 
 pipeline.PipelineWorker.tick = tick
 from autodft.cli.main import app
-app(["run", "--config", sys.argv[1], "--scheduler", "local"])
+app(["admin", "run", "--config", sys.argv[1], "--scheduler", "local"])
 """
 
 
@@ -40,7 +40,7 @@ def controller(tmp_path):
         f'[storage]\ndata_path = "{data}"\n[pipeline]\nloop_interval_seconds = 60\n[api]\nenabled = false\n'
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith("AUTODFT_")}
-    env.update(PYTHONPATH=str(REPO), AUTODFT_DATA_PATH=str(data))
+    env.update(PYTHONPATH=str(REPO))
     proc = subprocess.Popen(
         [sys.executable, "-c", _CONTROLLER, str(config)], cwd=tmp_path, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

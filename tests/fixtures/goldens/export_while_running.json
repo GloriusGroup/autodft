@@ -1,0 +1,8 @@
+{
+ "status": 409,
+ "content_type": "application/json",
+ "body": {
+  "detail": "Project 'nho/dens' has a export_csv job in progress. Wait for it to finish before starting another operation on this project.",
+  "code": "project_busy"
+ }
+}

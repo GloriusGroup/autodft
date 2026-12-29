@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, col, select
 
 from autodft import categories
 from autodft.db import get_session
@@ -19,7 +19,6 @@ from autodft.models.enums import TaskStatus, TaskType
 from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
 from autodft.models.task import ComputationTask
-from autodft.models.entrypoint import CalculationEntrypoint
 from autodft.qm.orca import versions
 
 logger = logging.getLogger(__name__)
@@ -47,6 +46,8 @@ class ConformerResult:
     state_id: Optional[int] = None
     # The ORCA release(s) of its optimisation and singlepoints, e.g. "7.0.0" ("6.1.1/7.0.0" if mixed).
     orca_version: Optional[str] = None
+    # The retry strategies behind its numbers, per task type, e.g. "singlepoint: RecoverSinglepointSCF".
+    retry_strategies: Optional[str] = None
 
 
 # ======================================================================
@@ -68,58 +69,6 @@ class PipelineExtractor:
     def __init__(self, project_name: str, settings=None) -> None:
         self.project_name = project_name
         self.settings = settings
-
-    # ------------------------------------------------------------------
-    # Progress / success rate
-    # ------------------------------------------------------------------
-
-    def get_submission_progress(self) -> dict[str, int]:
-        """Return ``{total, started}`` counts for entrypoints, matched on the parsed ``project_name``."""
-        with get_session() as session:
-            rows = session.exec(
-                select(CalculationEntrypoint.request_metadata,
-                       CalculationEntrypoint.time_started)
-            ).all()
-        total = started = 0
-        for metadata_json, time_started in rows:
-            try:
-                meta = json.loads(metadata_json) if metadata_json else {}
-            except (ValueError, TypeError):
-                continue
-            if meta.get("project_name") != self.project_name:
-                continue
-            total += 1
-            if time_started is not None:
-                started += 1
-        return {"total": total, "started": started}
-
-    def get_success_rate(self) -> dict[str, int]:
-        """Return ``{total_molecules, successful_molecules}``; successful: has tasks, all succeeded."""
-        with get_session() as session:
-            mol_ids = [
-                m for m in session.exec(
-                    select(Molecule.id).where(Molecule.project_name == self.project_name, species())
-                ).all() if m is not None
-            ]
-            if not mol_ids:
-                return {"total_molecules": 0, "successful_molecules": 0}
-
-            counts: dict[int, dict[str, int]] = {}
-            for molecule_id, status, count in session.exec(
-                select(MoleculeState.molecule_id, ComputationTask.status, func.count())
-                .select_from(ComputationTask)
-                .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
-                .where(col(MoleculeState.molecule_id).in_(mol_ids))
-                .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
-            ).all():
-                key = status.value if hasattr(status, "value") else str(status)
-                counts.setdefault(molecule_id, {})[key] = count
-
-        successful = sum(
-            1 for by_status in counts.values()
-            if by_status and set(by_status) == {TaskStatus.successful.value}
-        )
-        return {"total_molecules": len(mol_ids), "successful_molecules": successful}
 
     # ------------------------------------------------------------------
     # Energy extraction
@@ -218,8 +167,9 @@ class PipelineExtractor:
                 # A state that arrived since the states were read has no headers here.
                 state = states.get(r.state_id)
                 row.update(zip(_HEADER_FIELDS, stored.method_family(state) if state else (None, None, None)))
+            row["retry_actions"] = r.retry_strategies
             rows.append(row)
-        fields = _SUMMARY_FIELDS + (["state_id", *_HEADER_FIELDS] if family else [])
+        fields = _SUMMARY_FIELDS + (["state_id", *_HEADER_FIELDS] if family else []) + ["retry_actions"]
         return fields, rows
 
     # ------------------------------------------------------------------
@@ -363,12 +313,14 @@ class PipelineExtractor:
         jobs: dict[int, Optional[str]] = {}
 
         releases: dict[int, Optional[str]] = {}
+        retried: dict[int, list[dict]] = {}
 
         def add(task: ComputationTask, folder: Optional[str]) -> None:
             """Record *task*'s job; plan its copies into *folder* unless None."""
             job = stored.latest_successful_job(session, task.id)
             jobs[task.id] = job.job_path if job else None
             releases[task.id] = stored.job_release(job) if job else None
+            retried[task.id] = stored.retry_actions(job)
             if folder is None or job is None or not job.job_path:
                 return
             copies.append(_TreeJob(task.id, task.task_type.value, _task_key(task), Path(job.job_path), folder,
@@ -388,7 +340,8 @@ class PipelineExtractor:
             conformers.append({
                 "conformer_index": index, "opt_task_id": opt.id, "reported": opt.id == reported,
                 "note": notes[opt.id], "folder": folder,
-                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id], "orca_version": releases[t.id]}
+                "tasks": {_task_key(t): {"task_id": t.id, "job_path": jobs[t.id], "orca_version": releases[t.id],
+                                         "retry_actions": retried[t.id]}
                           for t in members},
             })
         entry = {
@@ -399,7 +352,7 @@ class PipelineExtractor:
             "reported_conformer": next((c["conformer_index"] for c in conformers if c["reported"]), None),
             "confsearch": None if confsearch is None else {
                 "task_id": confsearch.id, "job_path": jobs.get(confsearch.id),
-                "orca_version": releases.get(confsearch.id),
+                "orca_version": releases.get(confsearch.id), "retry_actions": retried.get(confsearch.id, []),
             },
             "conformers": conformers,
         }
@@ -521,8 +474,11 @@ def _conformer_energies(
             ComputationTask.status == TaskStatus.successful,
         )
     ).all()
-    dep_jobs = (stored.latest_successful_job(session, t.id) for t in dep_tasks)
-    releases = stored.known_releases(stored.job_release(j) for j in (job, *dep_jobs) if j is not None)
+    used = [(opt_task, job), *((t, stored.latest_successful_job(session, t.id))
+                               for t in sorted(dep_tasks, key=lambda t: t.id))]
+    releases = stored.known_releases(stored.job_release(j) for _, j in used if j is not None)
+    retried = "; ".join(f"{t.task_type.value}: {', '.join(dict.fromkeys(a['strategy'] for a in actions))}"
+                        for t, j in used if (actions := stored.retry_actions(j)))
     e_sp = _energy_of(session, dep_tasks, TaskType.singlepoint)
     e_combined = None
     if e_sp is not None and e_correction is not None:
@@ -543,6 +499,7 @@ def _conformer_energies(
         note=stored.record_exclusion(record, state),
         state_id=state.id,
         orca_version="/".join(releases) or None,
+        retry_strategies=retried or None,
     )
 
 
@@ -576,7 +533,7 @@ _HEADER_FIELDS = ("confsearch_header_id", "optimization_header_id", "singlepoint
 # ======================================================================
 
 # File stems per task type; ESD and SOC tasks keep their task type.
-_TREE_STEMS = {
+TREE_STEMS = {
     "optimization": "opt",
     "singlepoint": "sp",
     "singlepoint_vert_ox": "vert_ox",
@@ -609,7 +566,7 @@ def _tree_files(job: _TreeJob, keep_gbw: bool) -> list[tuple[str, str]]:
     """``(source name, export name)`` pairs: input, output, final geometry and the opted-in extras."""
     if job.task_type == TaskType.confsearch.value:
         return [("output.out", "confsearch.out"), ("input.finalensemble.xyz", "confsearch_ensemble.xyz")]
-    stem = _TREE_STEMS.get(job.task_type, job.task_type) + job.key[len(job.task_type):]
+    stem = TREE_STEMS.get(job.task_type, job.task_type) + job.key[len(job.task_type):]
     files = [("input.inp", f"{stem}.inp"), ("output.out", f"{stem}.out")]
     if job.task_type == TaskType.optimization.value:
         files.append(("input.xyz", f"{stem}.xyz"))

@@ -1,0 +1,12 @@
+{
+ "status": 200,
+ "content_type": "text/plain; charset=utf-8",
+ "headers": {
+  "content-disposition": "attachment; filename=\"ts1_task27_output.out\""
+ },
+ "body": {
+  "sha256": "3cfb5f2f67279e93b66c460a7196b15731e6537654ff59f441b3570609561a08",
+  "length": 59064,
+  "head": "\n[fixture: 52 lines trimmed]\n                         Program Version 6.1.1  -  RELEASE   -\n[fixture: 65 lines trimmed]\n  DOCKER, DRACO, updates on ESD, Fragmentator, GOAT, IRC, LR-CPCM, L-BFGS, MBIS, meta-GGA TD-DFT gradient, ML-optimized integration grids, \n[fixture: 20 lines trimmed]\n  Tobias Risthaus        : pre 6.0 range-separated hybrid DFT and stability analysis\n[fixture: 25 lines trimmed]"
+ }
+}

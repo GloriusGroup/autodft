@@ -1,0 +1,21 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "usage": {
+   "state": "ready",
+   "error": null,
+   "dirs_total": 4,
+   "dirs_done": 4,
+   "files": 127,
+   "comp_data_bytes": "<comp_data_bytes>",
+   "comp_data_human": "<comp_data_human>",
+   "export_bytes": "<export_bytes>",
+   "export_human": "<export_human>",
+   "total_bytes": "<total_bytes>",
+   "total_human": "<total_human>",
+   "elapsed_seconds": "<elapsed_seconds>",
+   "measured_at": "<datetime>"
+  }
+ }
+}

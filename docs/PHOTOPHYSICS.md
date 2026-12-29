@@ -133,8 +133,8 @@ per atom, when RDKit cannot perceive bonds from the geometry. Closed-shell
 molecules only.
 
 A reference whose optimisation or NMR job failed shows as `failed`;
-`requeue-failed` revives it with a fresh set of attempts regardless of how
-many it already used. `method_matches` compares both NMR inputs' `!`
+`autodft rerun --project admin/reference_systems` (or `--all`) revives it with a
+fresh set of attempts regardless of how many it already used. `method_matches` compares both NMR inputs' `!`
 keywords and `%` blocks, ignoring `%pal`, `%maxcore`, `%scf`
 and SCF-convergence keywords.
 
@@ -508,7 +508,7 @@ be) is left out of the weights and counted as `pending` (or
 ## Exports and archive
 
 **Files.** `export files` (`POST /api/projects/{name}/export?format=files`,
-or `autodft admin export-files`) also copies the UV/Vis and SOC
+or `autodft export --format files`) also copies the UV/Vis and SOC
 singlepoints and the six ESD rate jobs (`esd_isc`, `esd_risc`, `esd_ic`,
 `esd_fluor`, `esd_isc_t1s0`, `esd_phosp`): each contributes its input,
 final-state geometry and output, named like every other task

@@ -1,0 +1,29 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/fail",
+  "exists": true,
+  "protected": false,
+  "rows": {
+   "molecules": 1,
+   "states": 1,
+   "tasks": 1,
+   "geometries": 1,
+   "jobs": 3,
+   "job_results": 0,
+   "queued_entrypoints": 2
+  },
+  "files": {
+   "comp_data_dirs": 1,
+   "comp_data_bytes": "<comp_data_bytes>",
+   "comp_data_human": "<comp_data_human>",
+   "export_dir_exists": false,
+   "export_bytes": "<export_bytes>",
+   "export_human": "<export_human>",
+   "total_human": "<total_human>",
+   "measured_completely": true
+  },
+  "confirmation_required": "nho/fail"
+ }
+}

@@ -493,7 +493,7 @@ def test_a_cut_short_molecule_takes_no_new_results(db, monkeypatch):
     with get_session() as session:
         task = session.exec(select(ComputationTask).join(MoleculeState).where(
             MoleculeState.molecule_id == ids[1])).first()
-        assert admin_ops.rerun_blocker(session, task) == "project archived; nothing can re-run"
+        assert admin_ops.rerun_blocker(session, task).detail == "project archived; nothing can re-run"
         assert _molecule_is_archived(session, task)
         with pytest.raises(ValueError, match="archived"):
             _check_extension(session, session.get(Molecule, ids[1]), {}, {categories.UVVIS})
@@ -581,12 +581,12 @@ def test_an_archived_project_is_not_re_exported(db):
 def test_export_files_cli_reports_an_archived_project(db, monkeypatch, empty_config):
     from typer.testing import CliRunner
 
-    from autodft.cli import admin
+    from autodft.cli.main import app
 
     _standard(db)
     PipelineExtractor(PROJECT).archive_project(db.export_data_path, db.comp_data_path, False, False)
     monkeypatch.setattr("autodft.config.load_settings", lambda config=None: db)
-    result = CliRunner().invoke(admin.app, ["export-files", "--config", str(empty_config), "--project", PROJECT])
+    result = CliRunner().invoke(app, ["export", "--format", "files", "--config", str(empty_config), "--project", PROJECT])
     assert result.exit_code == 1
     assert "archived" in result.output
 
@@ -598,7 +598,7 @@ def test_export_files_cli_reports_an_archived_project(db, monkeypatch, empty_con
 
 def test_export_files_job_takes_the_dialog_options(db):
     mol_id, _, _ = _standard(db)
-    result = project_jobs._execute(ProjectJobKind.export_files, PROJECT,
+    result = project_jobs.execute(ProjectJobKind.export_files, PROJECT,
                                    {"all_conformers": True, "keep_gbw": True}, db)
     assert (result["path"], result["molecules"], result["downloadable"]) == (str(_root(db)), 1, False)
     assert {"S0/conf2/sp.gbw", "S0/conf1/sp.gbw"} <= _tree(db, mol_id)
@@ -607,7 +607,7 @@ def test_export_files_job_takes_the_dialog_options(db):
 def test_archive_job_takes_the_dialog_options(db, monkeypatch):
     monkeypatch.setattr(project_jobs, "_wait_for_quiescence", lambda name: None)
     mol_id, _, _ = _standard(db)
-    result = project_jobs._execute(ProjectJobKind.archive, PROJECT,
+    result = project_jobs.execute(ProjectJobKind.archive, PROJECT,
                                    {"all_conformers": True, "keep_gbw": False}, db)
     assert (result["molecules"], result["root"]) == (1, str(_root(db)))
     assert "extensions" not in result
@@ -628,7 +628,7 @@ def test_a_rerun_archive_job_resumes(db, monkeypatch):
         session.commit()
 
     def job(settings):
-        return project_jobs._execute(ProjectJobKind.archive, PROJECT, {}, settings)
+        return project_jobs.execute(ProjectJobKind.archive, PROJECT, {}, settings)
     _interrupt_archive(db, monkeypatch, ids[1], "mid delete", run=job)
     frozen = frozen_dir(PROJECT, db)
     assert sorted(p.name for p in frozen.iterdir()) == [f"mol_{i}.json" for i in ids]
@@ -814,28 +814,28 @@ def test_dashboard_export_section():
     assert "raw/" not in dialog
 
 
-@pytest.mark.parametrize("command", ["export", "export-files"])
-def test_the_cli_exports_read_the_database_named_by_config(db, monkeypatch, command):
+@pytest.mark.parametrize("format", ["csv", "files"])
+def test_the_cli_exports_read_the_database_named_by_config(db, monkeypatch, format):
     import autodft.config
     from typer.testing import CliRunner
 
-    from autodft.cli import admin
+    from autodft.cli.main import app
 
     _standard(db)
     reset_engine()  # a fresh CLI process: no engine yet
     monkeypatch.setattr(autodft.config, "load_settings",
                         lambda config=None: db if config == "site.toml" else Settings())
-    result = CliRunner().invoke(admin.app, [command, "--project", PROJECT, "--config", "site.toml"])
+    result = CliRunner().invoke(app, ["export", "--format", format, "--project", PROJECT, "--config", "site.toml"])
     assert result.exit_code == 0, result.output
 
 
 def test_cli_export_files_writes_the_tree(db, monkeypatch):
     import autodft.config
-    from autodft.cli import admin
+    from autodft.cli import write
 
     monkeypatch.setattr(autodft.config, "load_settings", lambda config=None: db)
     mol_id, _, _ = _standard(db)
-    admin.export_files(project=PROJECT, output_dir=None, config=None, all_conformers=True, keep_gbw=True)
+    write.export(project=PROJECT, format="files", output=None, config=None, all_conformers=True, keep_gbw=True)
     assert {"S0/conf2/sp.gbw", "S0/conf1/opt.xyz"} <= _tree(db, mol_id)
 
 

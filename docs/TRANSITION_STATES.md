@@ -59,9 +59,13 @@ reactions such as F⁻ + CH₃Cl → CH₃F + Cl⁻ work.
 * **CLI:**
 
   ```bash
-  autodft ts create --config C --project owner/p --reactants 12,15 --products 31 [--mult 1] [--mapped-smiles S]
-  autodft ts create --config C --project owner/p --csv reactions.csv   # header: reactants,products[,multiplicity][,mapped_smiles]
-  autodft ts list   --config C --project owner/p
+  autodft submit --config C --project owner/p --reactants 12,15 --products 31 [--mult 1] [--mapped-smiles S]
+  autodft submit --config C --project owner/p --reactions reactions.csv   # header: reactants,products[,multiplicity][,mapped_smiles]
+  # both take --dry-run (check, create nothing) and --json
+  autodft search reactions --config C --project owner/p
+  autodft status --reaction 7 --config C                   # one reaction
+  autodft rerun  --reaction 7 --config C                   # retry from the failed stage
+  autodft cancel --reaction 7 --config C [--confirm 'reaction SMILES']
   ```
 
   Ids are state ids (`/ts/species` lists them). In the CSV, ids within a cell

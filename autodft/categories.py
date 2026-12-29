@@ -123,6 +123,19 @@ RESOURCE_OPTIONS = ("nmr_dh_nprocs", "nmr_dh_maxcore")
 # Resources and analysis choices: a different value is no conflict with an existing molecule.
 FREE_OPTIONS = (*RESOURCE_OPTIONS, "nmr_reference")
 
+# The stage flags a row without them runs, as SubmitRequest defaults them.
+REQUEST_DEFAULTS = {
+    "request_confsearch": True,
+    "request_optimization": True,
+    "request_singlepoint": True,
+    "request_singlepoint_vertical_excitations": True,
+}
+
+
+def request_flag(metadata: dict, key: str):
+    """*metadata*'s stage flag *key*, else its REQUEST_DEFAULTS value."""
+    return metadata.get(key, REQUEST_DEFAULTS[key])
+
 
 def requested(metadata: dict) -> set[str]:
     """The categories *metadata* asks for."""
@@ -212,7 +225,7 @@ def rejection(
             f"this molecule has multiplicity {check.get('multiplicity')}."
         )
 
-    if not metadata.get("request_optimization", True):
+    if not request_flag(metadata, "request_optimization"):
         labels = ", ".join(sorted(LABELS[key] for key in wanted))
         return f"{labels} needs the optimisation stage."
 
@@ -247,7 +260,7 @@ def _atom_rejection(check: dict, metadata: dict, wanted: set[str],
     """Why a single atom cannot run *metadata*'s request, or None."""
     from autodft.qm.orca.blocks import frequency_of, keyword_lines
 
-    if not metadata.get("request_optimization", True):
+    if not request_flag(metadata, "request_optimization"):
         return ("A single atom has no conformer search; its optimisation stage (a frequency job) "
                 "is what gives it a geometry, so it cannot be turned off.")
     found = [m.group(0) for line in keyword_lines(frequency_of(header_optimization or ""))
@@ -272,7 +285,7 @@ def _atom_rejection(check: dict, metadata: dict, wanted: set[str],
 def _esd_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                    advanced: Optional[dict]) -> Optional[str]:
     """Why ESD cannot run, or None."""
-    if not metadata.get("request_singlepoint", True):
+    if not request_flag(metadata, "request_singlepoint"):
         return (
             "ESD needs the energy singlepoint stage; its energies pick the "
             "lowest conformer and set the rates."
@@ -389,7 +402,7 @@ def _ir_rejection(check: dict, metadata: dict, header_optimization: str, header_
 def _densities_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                          advanced: Optional[dict]) -> Optional[str]:
     """Why Densities cannot run, or None."""
-    if not metadata.get("request_singlepoint", True):
+    if not request_flag(metadata, "request_singlepoint"):
         return (
             "Densities needs the energy singlepoint stage; the cube files "
             "come from that job."
@@ -422,7 +435,7 @@ def _densities_rejection(check: dict, metadata: dict, header_optimization: str, 
 def _nbo_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                    advanced: Optional[dict]) -> Optional[str]:
     """Why NBO cannot run, or None."""
-    if not metadata.get("request_singlepoint", True):
+    if not request_flag(metadata, "request_singlepoint"):
         return "NBO needs the energy singlepoint stage; it runs inside that job."
     for pattern, label in _NBO_CONFLICTS:
         if pattern.search(header_singlepoint):
@@ -442,7 +455,7 @@ def _nbo_rejection(check: dict, metadata: dict, header_optimization: str, header
 def _reactivity_rejection(check: dict, metadata: dict, header_optimization: str, header_singlepoint: str,
                           advanced: Optional[dict]) -> Optional[str]:
     """Why Reactivity cannot run, or None."""
-    if not metadata.get("request_singlepoint", True):
+    if not request_flag(metadata, "request_singlepoint"):
         return "Reactivity needs the energy singlepoint stage; it runs inside those jobs."
     for pattern, label in _REACTIVITY_CONFLICTS:
         if pattern.search(header_singlepoint):

@@ -9,7 +9,7 @@ from sqlmodel import select
 from typer.testing import CliRunner
 
 from autodft import categories
-from autodft.cli import submit as cli
+from autodft.cli.main import app as cli_app
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
@@ -257,8 +257,7 @@ def test_advanced_defaults_endpoint(api):
 
 
 @pytest.fixture()
-def cli_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
+def cli_db(tmp_path, monkeypatch, site_config):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
@@ -273,8 +272,8 @@ def _entry():
         return json.loads(entry.request_metadata), entry
 
 
-def test_cli_flags_build_advanced(cli_db, empty_config):
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p",
+def test_cli_flags_build_advanced(cli_db, site_config):
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
                                           "--sp-grid", "DEFGRID2", "--opt-nprocs", "16"])
     assert result.exit_code == 0, result.output
     meta, entry = _entry()
@@ -283,10 +282,10 @@ def test_cli_flags_build_advanced(cli_db, empty_config):
     assert entry.header_optimization == "!wB97X-D3 def2-SVP\n"
 
 
-def test_cli_batch_flags_build_advanced(cli_db, tmp_path, empty_config):
+def test_cli_batch_flags_build_advanced(cli_db, tmp_path, site_config):
     csv = tmp_path / "m.csv"
     csv.write_text("CCO\nCC=O\n")
-    result = CliRunner().invoke(cli.app, ["submit-batch", "--config", str(empty_config), "--file", str(csv), "--project", "p",
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--file", str(csv), "--project", "p",
                                           "--opt-solvation", "SMD", "--opt-solvent", "water", "--cs-maxcore", "1000"])
     assert result.exit_code == 0, result.output
     with get_session() as session:
@@ -302,21 +301,21 @@ def test_cli_batch_flags_build_advanced(cli_db, tmp_path, empty_config):
     (["--sp-grid", "DEFGRID9"], "DEFGRID9"),
     (["--opt-nprocs", "64", "--opt-maxcore", "16000"], "nprocs x maxcore"),
 ])
-def test_cli_refuses_bad_advanced(cli_db, args, needle, empty_config):
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", *args])
+def test_cli_refuses_bad_advanced(cli_db, args, needle, site_config):
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
     assert result.exit_code == 1
     assert needle in result.output
 
 
-def test_cli_refuses_a_legacy_header_in_a_new_project(cli_db, tmp_path, empty_config):
+def test_cli_refuses_a_legacy_header_in_a_new_project(cli_db, tmp_path, site_config):
     header = tmp_path / "opt.inp"
     header.write_text(LEGACY_HEADERS["optimization"])
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", "--header-opt", str(header)])
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", "--header-opt", str(header)])
     assert result.exit_code == 1
     assert "Advanced" in result.output
 
 
-def test_cli_legacy_project_with_its_headers_stays_legacy(cli_db, tmp_path, monkeypatch, empty_config):
+def test_cli_legacy_project_with_its_headers_stays_legacy(cli_db, tmp_path, monkeypatch, site_config):
     monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
     _legacy_project(cli_db, project="admin/p")
     files = []
@@ -324,19 +323,10 @@ def test_cli_legacy_project_with_its_headers_stays_legacy(cli_db, tmp_path, monk
                        ("sp", LEGACY_HEADERS["singlepoint"])):
         files.append(tmp_path / f"{name}.inp")
         files[-1].write_text(text)
-    result = CliRunner().invoke(cli.app, ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p",
+    result = CliRunner().invoke(cli_app, ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p",
                                           "--header-confsearch", str(files[0]), "--header-opt", str(files[1]),
                                           "--header-sp", str(files[2])])
     assert result.exit_code == 0, result.output
     with get_session() as session:
         entry = session.exec(select(CalculationEntrypoint).where(CalculationEntrypoint.smiles == "c1ccccc1")).one()
         assert "advanced" not in json.loads(entry.request_metadata)
-
-
-def test_the_python_example_records_advanced():
-    from tests.test_imag_freq_tolerance import _example_make_metadata
-
-    make_metadata = _example_make_metadata()
-    assert "advanced" not in json.loads(make_metadata("nho/p", "nho"))
-    full = defaults(Settings())
-    assert json.loads(make_metadata("nho/p", "nho", advanced=full))["advanced"] == full

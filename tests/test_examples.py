@@ -12,6 +12,7 @@ import pytest
 
 from autodft.db import get_session
 from autodft.models import ComputationTask, TaskStatus
+from autodft.refusals import Refused
 from tests.test_export_tree import PROJECT, _standard, db  # noqa: F401 - db is a fixture
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -61,7 +62,7 @@ def export(db, monkeypatch):
 def test_the_archive_refuses_while_a_controller_holds_the_lock(db, export):
     _standard(db)
     (db.data_path / "controller.lock").write_text(json.dumps({"host": socket.gethostname(), "pid": 1}))
-    with pytest.raises(RuntimeError, match="stop the controller"):
+    with pytest.raises(Refused, match="stop the controller"):
         export()
 
 
@@ -72,12 +73,36 @@ def test_the_archive_refuses_while_a_task_is_in_flight(db, export):
         task.status = TaskStatus.pending
         session.add(task)
         session.commit()
-    with pytest.raises(RuntimeError, match="in flight"):
+    with pytest.raises(Refused, match="in flight"):
         export()
     assert any((db.comp_data_path).iterdir())
 
 
 def test_the_archive_runs_once_all_is_settled(db, export):
     mol_id, _, _ = _standard(db)
-    assert export()["archived"] == 1
+    assert export()["result"]["archived"] == 1
     assert not (db.comp_data_path / f"mol_{mol_id}").exists()
+
+
+def test_the_db_snapshot_and_progress_read_through_the_service(db, monkeypatch):
+    _standard(db)
+    user, project = PROJECT.split("/")
+    monitor, export = _load("03_monitor_progress"), _load("04_export_results")
+    monkeypatch.setattr(monitor, "open_database", lambda: db)
+    monkeypatch.setattr(export, "settings", lambda: db)
+    snap = monitor.snapshot_via_db(project, user)
+    assert set(snap) == {"overview", "cluster", "failed_entrypoints", "project"}
+    assert snap["overview"]["molecules"] == 1 and snap["project"]["name"] == PROJECT
+    assert export.project_progress(project, user) == {key: snap["project"][key]
+                                                      for key in ("submission_progress", "success_rate")}
+
+
+def test_the_submit_example_records_advanced_and_the_tolerance(db, monkeypatch):
+    from autodft.models import CalculationEntrypoint
+
+    example = _load("01_submit_via_python")
+    monkeypatch.setattr(example, "settings", lambda: db)
+    out = example.submit("CCO", "q", imag_freq_tolerance=-10.0)
+    with get_session() as session:
+        meta = json.loads(session.get(CalculationEntrypoint, out["queued"][0]["id"]).request_metadata)
+    assert meta["project_name"] == "admin/q" and meta["imag_freq_tolerance"] == -10.0 and meta["advanced"]

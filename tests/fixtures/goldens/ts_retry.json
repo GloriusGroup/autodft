@@ -1,0 +1,50 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "id": 2,
+  "reaction": "[C-]#[NH+]>>C#N",
+  "host_molecule_id": 6,
+  "kind": "1to1",
+  "reactant_state_ids": [
+   7
+  ],
+  "product_state_ids": [
+   6
+  ],
+  "charge": 0,
+  "multiplicity": 1,
+  "orca_version": "7.0",
+  "neb_level": "gxtb",
+  "stage": "neb",
+  "status": "running",
+  "archived": false,
+  "flag": null,
+  "error": null,
+  "tasks": {
+   "total": 0,
+   "successful": 0,
+   "failed": 0,
+   "open": 0
+  },
+  "summary": {
+   "dG_fwd_kcal": null,
+   "dE_fwd_kcal": null,
+   "dG_rev_kcal": null,
+   "dE_rev_kcal": null,
+   "dG_r_kcal": null,
+   "dE_r_kcal": null,
+   "imaginary_cm": null,
+   "irc": null,
+   "conformers": 0,
+   "reported_conformer": null,
+   "neb_barrier_kcal": null,
+   "no_barrier": "no TS conformer has a free energy yet",
+   "warnings": [
+    "The NEB ran at GFN2-xTB (g-xTB fallback): its guess and profile are GFN2-xTB."
+   ]
+  },
+  "created_at": "<datetime>",
+  "updated_at": "<datetime>"
+ }
+}

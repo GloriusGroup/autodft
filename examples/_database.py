@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from autodft.config import Settings, load_cli_settings
+from autodft.config import Settings, load_cli_settings, set_active_settings
 from autodft.controller_lock import describe, other_host
 from autodft.db import get_engine, init_db
 
@@ -16,7 +16,7 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "reaction.toml"
 
 
 def open_database(config_path: Path = CONFIG_PATH, create: bool = False) -> Settings:
-    """Settings of *config_path* with the database bound; *create* also creates missing tables, as a submission does."""
+    """Settings of *config_path*, registered, with the database bound; *create* also creates missing tables."""
     settings = load_cli_settings(config_path)
     holder = other_host(settings)
     if holder is not None:
@@ -24,6 +24,7 @@ def open_database(config_path: Path = CONFIG_PATH, create: bool = False) -> Sett
             f"The controller runs on {holder.get('host')} ({describe(holder)}); run this there, "
             "as the database may be opened from one host only."
         )
+    set_active_settings(settings)  # the library's verbs read these
     if create:
         init_db(settings)
     else:

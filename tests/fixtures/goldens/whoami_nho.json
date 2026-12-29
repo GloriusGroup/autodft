@@ -1,0 +1,14 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "username": "nho",
+  "is_admin": false,
+  "projects": [
+   "dens",
+   "fail",
+   "p",
+   "ts"
+  ]
+ }
+}

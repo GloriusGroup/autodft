@@ -1,9 +1,16 @@
 # AutoDFT REST API
 
 The FastAPI controller exposes a JSON API on the same port as the
-dashboard (`api.port`, default `8085`). All endpoints return JSON
+dashboard (`api.port`, default `8085`), served by `autodft admin run` while
+`[api] enabled = true`; it needs the `webapp` extra
+(`pip install -e ".[webapp]"`, README "Install"). All endpoints return JSON
 unless noted. Errors come back as HTTP 4xx/5xx with a JSON body
-`{"detail": "...", ...}`.
+`{"detail": "...", ...}`. A refusal (4xx, and 503 while a resource is
+busy; not FastAPI's 422 for a malformed body) also carries a
+machine-readable `code`: `invalid_request`, `invalid_option`,
+`invalid_smiles`, `invalid_name`, `confirmation_required`,
+`unauthenticated`, `forbidden`, `not_found`, `conflict`, `project_busy`
+or `unavailable`.
 
 For interactive exploration, the controller also serves the OpenAPI
 schema at `GET /docs` and `GET /openapi.json` — both behind the same
@@ -301,7 +308,7 @@ project a wipe has just emptied.
 
 `request_S1` is **not** exposed: the S1 state exists only as part of ESD (`request_esd`).
 
-CLI (`autodft submit submit` / `submit-batch`; the README has every flag):
+CLI (`autodft submit`, with `--smiles` or `--file`; the README has every flag):
 `--uvvis`, `--uvvis-nroots`, `--uvvis-tda`; `--ir`; `--nmr`, `--nmr-nuclei`,
 `--nmr-reference`, `--nmr-method`, `--nmr-dh-nprocs`, `--nmr-dh-maxcore`;
 `--esd`, `--esd-ic`, `--esd-ht`, `--esd-ht-scope`, `--esd-ht-method`,
@@ -318,7 +325,7 @@ CLI (`autodft submit submit` / `submit-batch`; the README has every flag):
   ```
 * `400 Bad Request` (invalid SMILES) →
   ```json
-  { "detail": "RDKit could not parse 'xxx'.",
+  { "detail": "RDKit could not parse 'xxx'.", "code": "invalid_smiles",
     "validation": { "valid": false, "error": "...", ... } }
   ```
 
@@ -460,7 +467,12 @@ Paginated molecule list.
 ### `GET /api/molecules/{id}`
 
 Full molecule tree: states → tasks → jobs. An optimisation task judged
-since the broken-bond check existed adds `connectivity` (below).
+since the broken-bond check existed adds `connectivity` (below). Each job
+carries `retry_actions`, what the retry strategies changed in its files, in
+order: `[{"strategy": "RecoverSinglepointSCF", "changes": ["+ %scf", "+ MaxIter 500", ...]}]`
+(`changes` are its edited `input.inp` lines, `submit.cmd:` ones prefixed, a
+long insert as its first line and a count); `[]` for a first attempt, an
+unchanged rerun, and jobs built before the record existed.
 
 ### `GET /api/tasks` `?status=&type=&limit=`
 
@@ -480,8 +492,8 @@ dashboard's Running and Pending. `limit` defaults to 50, at most 500.
 The body is the newest `limit` matching jobs; the `X-Total-Count`
 header says how many match in all.
 
-The CLI reads the same tables: `autodft status tasks --status --type`,
-`autodft status jobs --status --task-id`, and the global `autodft -v` /
+The CLI reads the same tables: `autodft search tasks --status --type`,
+`autodft search jobs --status --task`, and the global `autodft -v` /
 `--verbose` for debug logging.
 
 ---
@@ -883,7 +895,8 @@ flags and category options, and the imaginary-frequency tolerance:
        "imag_cutoff": {"S0": {"value": -50.0, "rule": "legacy: -50"}},
        "categories": {"request_sp_reactivity": true, "max_conformers": {"S0": 5}, ...},
        "inputs": [{"task_type": "singlepoint_vert_ox", "multiplicity": 2, "charge": 1, "states": ["S0"],
-                   "input": "!wB97X-D3 def2-TZVP\n...", "retried_jobs": 3}]}],
+                   "input": "!wB97X-D3 def2-TZVP\n...", "retried_jobs": 3,
+                   "retry_strategies": {"IncreaseResources": 1, "RecoverSinglepointSCF": 2}}]}],
      "pipeline": {"max_attempts": 3, "retry": {"IncreaseResources": "..."},
                   "stages": {"optimization": {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                               "default_mem_per_core": 1000}, ...},
@@ -909,7 +922,9 @@ flags and category options, and the imaginary-frequency tolerance:
   multiplicity (closed- vs open-shell verticals), job charge (ox vs red)
   and ESD role present in the group, rendered by the job-generation code
   without writing files. A retry may modify it; `retried_jobs` counts the
-  group's jobs of that type that ran as retries. An input that cannot be
+  group's jobs of that type that ran as retries, and `retry_strategies`
+  those jobs per strategy that changed their files (jobs built before the
+  record existed are not counted there). An input that cannot be
   built shows `Cannot render: <reason>`.
 * `pipeline` is the controller's current config, not what earlier jobs
   ran with. `orca_versions` lists, per task type, the ORCA releases its
@@ -981,8 +996,8 @@ the filename stem:
 * `files` → the export tree, the dashboard's "Export Project" (below);
   `all_conformers` writes every valid conformer's folder instead of only
   the reported one per state, `keep_gbw` adds singlepoint `.gbw` files
-  (CLI: `autodft admin export-files --project owner/project --config <config>
-  [--output-dir <root>] [--all-conformers] [--keep-gbw]`, the tree going to
+  (CLI: `autodft export --format files --project owner/project --config <config>
+  [--output <root>] [--all-conformers] [--keep-gbw]`, the tree going to
   `<root>/<owner>/<project>/`, by default under `<export_data>`)
 * `xlsx`  → `<project>_state_analysis.xlsx`
 * `photophysics` → `<project>_photophysics.json` (the full UV/Vis, IR,
@@ -1064,6 +1079,12 @@ conformer's optimisation and singlepoints (`6.1.1/7.0.0` when they differ),
 of each task's job, and the state-analysis and photophysics workbooks'
 Summary sheets an "ORCA releases" row, marked `MIXED` when the project's
 jobs ran on more than one.
+
+Retries: the CSVs' last column (a key of the JSON summary), `retry_actions`,
+names the retry strategies behind each conformer's numbers per task type
+(`singlepoint: IncreaseResources, RecoverSinglepointSCF; optimization: TightenConvergence`),
+empty when none changed its jobs; `molecule.json` gives each task's
+`retry_actions` in full (as `GET /api/molecules/{id}`).
 
 ### `POST /api/projects/{name}/archive`
 

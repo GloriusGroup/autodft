@@ -1,0 +1,94 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "project": "nho/p",
+  "molecules": 1,
+  "archived": 0,
+  "extendable": true,
+  "reason": null,
+  "headers": {
+   "confsearch": {
+    "id": 2,
+    "text": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n"
+   },
+   "optimization": {
+    "id": 4,
+    "text": "!wB97X-D3 def2-SVP\n"
+   },
+   "singlepoint": {
+    "id": 5,
+    "text": "!wB97X-D3 def2-TZVP\n"
+   }
+  },
+  "advanced": {
+   "confsearch": {
+    "nprocs": 32,
+    "maxcore": 500
+   },
+   "optimization": {
+    "grid": "DEFGRID3",
+    "scf_convergence": "Tight",
+    "geom_convergence": "Normal",
+    "ri": "RIJCOSX",
+    "aux_basis": "def2/J",
+    "solvation": "CPCM",
+    "solvent": "MeCN",
+    "nprocs": 12,
+    "maxcore": 2000
+   },
+   "singlepoint": {
+    "grid": "DEFGRID3",
+    "scf_convergence": "Tight",
+    "ri": "RIJCOSX",
+    "aux_basis": "def2/J",
+    "solvation": "CPCM",
+    "solvent": "MeCN",
+    "nprocs": 8,
+    "maxcore": 1500
+   }
+  },
+  "orca_versions": [
+   "7.0"
+  ],
+  "imag_freq_tolerance": -50.0,
+  "categories": {
+   "request_esd": "none",
+   "request_spec_uvvis": "all",
+   "request_spec_ir": "none",
+   "request_spec_nmr": "none",
+   "request_densities": "none",
+   "request_singlepoint_nbo": "none",
+   "request_sp_reactivity": "none"
+  },
+  "options": {
+   "request_spec_uvvis": {
+    "uvvis_nroots": 20,
+    "uvvis_tda": false
+   }
+  },
+  "states": {
+   "T1": "all",
+   "ox": "all",
+   "red": "all"
+  },
+  "max_conformers": {
+   "S0": 1,
+   "T1": 1,
+   "ox": 1,
+   "red": 1
+  },
+  "settings": {
+   "request_singlepoint_vertical_excitations": true,
+   "request_confsearch": true
+  },
+  "submit_only": [
+   "request_densities",
+   "request_singlepoint_nbo",
+   "request_sp_reactivity"
+  ],
+  "smiles": [
+   "CCC(C)=O"
+  ]
+ }
+}

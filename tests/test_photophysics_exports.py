@@ -389,7 +389,7 @@ def test_execute_writes_the_workbook_and_the_full_json(project, settings):
     from autodft.analysis import spectroscopy
 
     full = spectroscopy.full_payload("nho/p")
-    result = project_jobs._execute(ProjectJobKind.export_photophysics, "nho/p", {}, settings)
+    result = project_jobs.execute(ProjectJobKind.export_photophysics, "nho/p", {}, settings)
     assert result["format"] == "photophysics"
     assert result["downloadable"] is True
 

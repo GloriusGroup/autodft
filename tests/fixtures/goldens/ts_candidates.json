@@ -1,0 +1,45 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "reactants": [
+   {
+    "state_id": 6,
+    "molecule_id": 3,
+    "smiles": "C#N",
+    "description": "S0",
+    "charge": 0,
+    "multiplicity": 1,
+    "formula": "CHN"
+   }
+  ],
+  "family": "22313b9c044b",
+  "orca_version": "7.0",
+  "formula": "CHN",
+  "charge": 0,
+  "spin_set": [
+   1
+  ],
+  "singles": [
+   {
+    "products": [
+     {
+      "state_id": 7,
+      "molecule_id": 4,
+      "smiles": "[C-]#[NH+]",
+      "description": "S0",
+      "charge": 0,
+      "multiplicity": 1,
+      "formula": "CHN"
+     }
+    ],
+    "allowed": [
+     1
+    ],
+    "default": 1,
+    "open_shell_singlet": false
+   }
+  ],
+  "pairs": []
+ }
+}

@@ -9,6 +9,7 @@ from autodft.api import admin_ops, ts_ops
 from autodft.engine import transition_states as ts
 from autodft.models import ComputationJob, Molecule, MoleculeState
 from autodft.models.ts_reaction import TsReaction
+from autodft.refusals import Refused
 from tests.test_ts_engine import (  # noqa: F401
     _fail_task, _geom, _inputs, _tasks, _tick, _to_neb, _to_ts_opt, project,
 )
@@ -55,8 +56,8 @@ def test_retry_and_delete_refuse_a_job_mid_sbatch(session, project, tmp_path):  
     reaction.status = "failed"
     session.add(reaction)
     session.commit()
-    for call in (ts_ops.retry_reaction, ts_ops.delete_reaction):
-        with pytest.raises(ts.ReactionRefused, match="no SLURM job id") as info:
+    for call in (ts_ops.retry_reaction, lambda s, r: admin_ops.wipe_molecule(s, r.host_molecule_id, tmp_path)):
+        with pytest.raises(Refused, match="no SLURM job id") as info:
             call(session, reaction)
         assert info.value.status == 409
         session.rollback()
@@ -69,10 +70,11 @@ def test_delete_removes_the_reaction_and_its_host(session, project, tmp_path):  
                                slurm_status="RUNNING"))
     session.commit()
     host_id, reaction_id = reaction.host_molecule_id, reaction.id
-    counts = ts_ops.delete_reaction(session, reaction)
-    session.commit()
+    cancelled = []
+    scheduler = type("S", (), {"cancel_many": lambda self, ids, timeout=None: cancelled.extend(ids) or len(ids)})()
+    counts = admin_ops.wipe_molecule(session, host_id, tmp_path / "comp", scheduler=scheduler)["rows"]
     assert counts["ts_reactions"] == 1 and counts["molecules"] == 1 and counts["tasks"] == 2
-    assert counts["live_slurm_ids"] == ["77"]
+    assert cancelled == ["77"]
     assert session.get(TsReaction, reaction_id) is None and session.get(Molecule, host_id) is None
     assert session.exec(select(MoleculeState).where(MoleculeState.molecule_id == host_id)).all() == []
     assert len(session.exec(select(Molecule)).all()) == 2

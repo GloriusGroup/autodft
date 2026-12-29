@@ -8,6 +8,7 @@ The top-level function :func:`apply_retry_strategies` wires the strategies
 together for a given task type and failure.
 """
 
+import difflib
 import logging
 import math
 import re
@@ -791,12 +792,67 @@ def build_strategies(settings=None) -> list[RetryStrategy]:
     ]
 
 
+# A changed run of more lines than this is recorded by its first line and a count.
+_CHANGE_LINES = 6
+# Past these, a record is cut: per change string, changes per strategy, and changed lines diffed line by line.
+_CHANGE_CHARS = 200
+_CHANGES = 20
+_DIFF_LINES = 200
+
+
+def _hunks(old: list[str], new: list[str]) -> list[tuple[list[str], list[str]]]:
+    """(removed, added) runs; linear outside the span between the first and last changed line."""
+    head = 0
+    while head < min(len(old), len(new)) and old[head] == new[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(old), len(new)) - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    old, new = old[head:len(old) - tail], new[head:len(new) - tail]
+    if max(len(old), len(new)) > _DIFF_LINES:
+        return [(old, new)]
+    return [(old[i1:i2], new[j1:j2]) for tag, i1, i2, j1, j2
+            in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if tag != "equal"]
+
+
+def _changed_lines(before: str, after: str) -> list[str]:
+    """The lines *after* changed against *before*: ``old → new``, ``+ new`` or ``- old``."""
+    out = []
+    for hunk in _hunks(before.splitlines(), after.splitlines()):
+        removed, added = ([line.strip() for line in lines if line.strip() and not line.startswith("# autodft:")]
+                          for lines in hunk)
+        if len(removed) == len(added) <= _CHANGE_LINES:
+            out += [f"{a} → {b}" for a, b in zip(removed, added)]
+            continue
+        for sign, lines in (("-", removed), ("+", added)):
+            if len(lines) > _CHANGE_LINES:
+                lines = [lines[0], f"… {len(lines) - 1} more lines"]
+            out += [f"{sign} {line}" for line in lines]
+    return out
+
+
+def _record(strategy: RetryStrategy, files: tuple[str, str], changed: tuple[str, str]) -> dict:
+    """What *strategy* changed from *files* to *changed*, capped; never raises."""
+    name = type(strategy).__name__
+    try:
+        changes = _changed_lines(files[0], changed[0])
+        changes += [f"submit.cmd: {c}" for c in _changed_lines(files[1], changed[1])]
+    except Exception:  # noqa: BLE001 - the record must never fail a retry
+        logger.exception("Could not record what %s changed", name)
+        return {"strategy": name, "changes": []}
+    changes = [c if len(c) <= _CHANGE_CHARS else c[:_CHANGE_CHARS - 1] + "…" for c in changes]
+    if len(changes) > _CHANGES:
+        changes = changes[:_CHANGES - 1] + [f"… {len(changes) - _CHANGES + 1} more"]
+    return {"strategy": name, "changes": changes}
+
+
 def apply_retry_strategies(
     task_type: str,
     failure: FailureInfo,
     input_content: str,
     submit_content: str,
     strategies: Optional[list[RetryStrategy]] = None,
+    actions: Optional[list[dict]] = None,
 ) -> tuple[str, str]:
     """Apply all matching retry strategies to the input / submit content.
 
@@ -810,6 +866,7 @@ def apply_retry_strategies(
         input_content: Current text of ``input.inp``.
         submit_content: Current text of ``submit.cmd``.
         strategies: Custom strategy list; defaults to the built-in chain.
+        actions: Gets ``{"strategy", "changes"}`` appended for each strategy that changed a file.
 
     Returns:
         Tuple of ``(modified_input_content, modified_submit_content)``.
@@ -822,8 +879,11 @@ def apply_retry_strategies(
             logger.info(
                 "Applying retry strategy: %s", strategy.__class__.__name__
             )
-            input_content, submit_content = strategy.modify(
+            new_input, new_submit = strategy.modify(
                 input_content, submit_content, failure
             )
+            if actions is not None and (new_input, new_submit) != (input_content, submit_content):
+                actions.append(_record(strategy, (input_content, submit_content), (new_input, new_submit)))
+            input_content, submit_content = new_input, new_submit
 
     return input_content, submit_content

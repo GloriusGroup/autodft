@@ -121,14 +121,13 @@ def test_only_the_exact_sign_in_paths_are_public(env, path):
 
 
 def test_the_breaker_listing_checks_admin_in_the_handler():
-    from fastapi import HTTPException
-
     from autodft.api.identity import Identity
     from autodft.api.routes.admin import api_circuit_breaker_status
+    from autodft.refusals import Refused
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(Refused) as caught:
         api_circuit_breaker_status(Identity(username="owner", is_admin=False, user_id=2))
-    assert caught.value.status_code == 403
+    assert caught.value.status == 403
 
 
 def test_a_download_outside_the_export_root_is_refused(env, tmp_path):

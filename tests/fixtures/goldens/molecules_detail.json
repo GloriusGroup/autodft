@@ -1,0 +1,143 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "name": "nho/p",
+  "molecules": [
+   {
+    "id": 1,
+    "smiles": "CCC(C)=O",
+    "created_at": "<datetime>",
+    "states": [
+     {
+      "id": 1,
+      "description": "S0",
+      "charge": 0,
+      "multiplicity": 1,
+      "confsearch": "successful",
+      "conformers": [
+       {
+        "index": 1,
+        "optimization": "successful",
+        "singlepoint": "successful",
+        "singlepoint_vert_ox": "successful",
+        "singlepoint_vert_red": "successful",
+        "singlepoint_vert_spin_change": "successful",
+        "singlepoint_uvvis": "successful",
+        "singlepoint_nmr": null,
+        "esd": null,
+        "connectivity": {
+         "ok": true,
+         "lost": false,
+         "fragments": 1,
+         "detail": ""
+        },
+        "tasks": {
+         "optimization": 6,
+         "singlepoint": 10,
+         "singlepoint_vert_ox": 11,
+         "singlepoint_vert_red": 12,
+         "singlepoint_vert_spin_change": 13,
+         "singlepoint_uvvis": 14
+        }
+       }
+      ]
+     },
+     {
+      "id": 2,
+      "description": "T1",
+      "charge": 0,
+      "multiplicity": 3,
+      "confsearch": "successful",
+      "conformers": [
+       {
+        "index": 1,
+        "optimization": "successful",
+        "singlepoint": "successful",
+        "singlepoint_vert_ox": null,
+        "singlepoint_vert_red": null,
+        "singlepoint_vert_spin_change": "successful",
+        "singlepoint_uvvis": null,
+        "singlepoint_nmr": null,
+        "esd": null,
+        "connectivity": {
+         "ok": true,
+         "lost": false,
+         "fragments": 1,
+         "detail": ""
+        },
+        "tasks": {
+         "optimization": 7,
+         "singlepoint": 15,
+         "singlepoint_vert_spin_change": 16
+        }
+       }
+      ]
+     },
+     {
+      "id": 3,
+      "description": "ox",
+      "charge": 1,
+      "multiplicity": 2,
+      "confsearch": "successful",
+      "conformers": [
+       {
+        "index": 1,
+        "optimization": "successful",
+        "singlepoint": "successful",
+        "singlepoint_vert_ox": null,
+        "singlepoint_vert_red": "successful",
+        "singlepoint_vert_spin_change": null,
+        "singlepoint_uvvis": null,
+        "singlepoint_nmr": null,
+        "esd": null,
+        "connectivity": {
+         "ok": true,
+         "lost": false,
+         "fragments": 1,
+         "detail": ""
+        },
+        "tasks": {
+         "optimization": 8,
+         "singlepoint": 17,
+         "singlepoint_vert_red": 18
+        }
+       }
+      ]
+     },
+     {
+      "id": 4,
+      "description": "red",
+      "charge": -1,
+      "multiplicity": 2,
+      "confsearch": "successful",
+      "conformers": [
+       {
+        "index": 1,
+        "optimization": "successful",
+        "singlepoint": "successful",
+        "singlepoint_vert_ox": "successful",
+        "singlepoint_vert_red": null,
+        "singlepoint_vert_spin_change": null,
+        "singlepoint_uvvis": null,
+        "singlepoint_nmr": null,
+        "esd": null,
+        "connectivity": {
+         "ok": true,
+         "lost": false,
+         "fragments": 1,
+         "detail": ""
+        },
+        "tasks": {
+         "optimization": 9,
+         "singlepoint": 19,
+         "singlepoint_vert_ox": 20
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

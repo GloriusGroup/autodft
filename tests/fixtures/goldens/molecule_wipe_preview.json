@@ -1,0 +1,24 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "molecule_id": 1,
+  "smiles": "CCC(C)=O",
+  "project": "nho/p",
+  "rows": {
+   "states": 4,
+   "tasks": 19,
+   "geometries": 28,
+   "jobs": 19,
+   "job_results": 15
+  },
+  "files": {
+   "comp_data_dir": "<tmp>/comp_data/mol_1",
+   "exists": true,
+   "bytes": "<bytes>",
+   "human": "<human>",
+   "measured_completely": true
+  },
+  "confirmation_required": "CCC(C)=O"
+ }
+}

@@ -16,10 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import Session, col, select
 
-from autodft.models.entrypoint import CalculationEntrypoint
+from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.molecule import Molecule
 from autodft.models.project_job import ProjectJob
 from autodft.models.ts_reaction import TsReaction
@@ -35,13 +37,14 @@ from autodft.models.user import (
     validate_bare_project_name,
 )
 from autodft.paths import safe_subdirectory
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
 ADMIN_USERNAME = "admin"
 
 
-class AccountError(ValueError):
+class AccountError(Refused, ValueError):
     """A rejected account or ownership operation."""
 
 
@@ -62,7 +65,10 @@ def create_user(
     The key is returned once and never again: only its hash is stored, so
     a lost key is rotated, not recovered.
     """
-    name = normalise_username(username)
+    try:
+        name = normalise_username(username)
+    except ValueError as exc:
+        raise AccountError(str(exc)) from None
     if get_user_by_username(session, name) is not None:
         raise AccountError(f"User {name!r} already exists.")
 
@@ -225,19 +231,17 @@ def reassign_project(
     """
     project = get_project(session, qualified_name)
     if project is None:
-        raise AccountError(f"No project named {qualified_name!r}.")
+        raise AccountError(f"No project named {qualified_name!r}.", 409)
 
     new_qualified = qualify(new_owner.username, project.name)
     if new_qualified == qualified_name:
         return project
     if get_project(session, new_qualified) is not None:
-        raise AccountError(
-            f"{new_owner.username!r} already has a project called {project.name!r}."
-        )
+        raise AccountError(f"{new_owner.username!r} already has a project called {project.name!r}.", 409)
     old_dir = safe_subdirectory(export_root, qualified_name)
     new_dir = safe_subdirectory(export_root, new_qualified)
     if new_dir.exists():
-        raise AccountError(f"The export directory {new_dir} already exists.")
+        raise AccountError(f"The export directory {new_dir} already exists.", 409)
 
     moved = _rewrite_project_name(session, qualified_name, new_qualified)
     jobs = _rewrite_project_jobs(session, qualified_name, new_qualified, str(old_dir), str(new_dir))
@@ -308,8 +312,8 @@ def _rewrite_project_name(session: Session, old: str, new: str) -> dict[str, int
 
     entrypoints = 0
     for entry in session.exec(select(CalculationEntrypoint)).all():
-        metadata = _entry_metadata(entry)
-        if metadata.get("project_name") != old:
+        metadata = _metadata(entry.request_metadata)
+        if not isinstance(metadata, dict) or metadata.get("project_name") != old:
             continue
         metadata["project_name"] = new
         entry.request_metadata = json.dumps(metadata)
@@ -319,16 +323,31 @@ def _rewrite_project_name(session: Session, old: str, new: str) -> dict[str, int
     return {"molecules": len(molecules), "entrypoints": entrypoints}
 
 
-def _entry_metadata(entry: CalculationEntrypoint) -> dict:
+def _metadata(text: Optional[str]) -> dict:
     try:
-        return json.loads(entry.request_metadata) if entry.request_metadata else {}
+        return json.loads(text) if text else {}
     except (ValueError, TypeError):
         return {}
 
 
 def entry_project(entry: CalculationEntrypoint, default: Optional[str] = None) -> Optional[str]:
     """The project an entrypoint lands in, from its metadata JSON (entrypoints have no project column)."""
-    metadata = _entry_metadata(entry)
+    return metadata_project(entry.request_metadata, default)
+
+
+def in_project(session: Session, name: str) -> ColumnElement[bool]:
+    """SQL: the entrypoint is *name*'s, by the index, or by Python for rows SQLite reads no project from (NaN)."""
+    # A duplicate project_name key would read differently in SQLite (first) and Python (last); no writer makes one.
+    unindexed = [i for i, text in session.exec(
+        select(CalculationEntrypoint.id, CalculationEntrypoint.request_metadata)
+        .where(entry_project_column().is_(None))).all() if metadata_project(text) == name]
+    match = entry_project_column() == name
+    return or_(match, col(CalculationEntrypoint.id).in_(unindexed)) if unindexed else match
+
+
+def metadata_project(text: Optional[str], default: Optional[str] = None) -> Optional[str]:
+    """entry_project() of an entrypoint's ``request_metadata`` text."""
+    metadata = _metadata(text)
     name = metadata.get("project_name", default) if isinstance(metadata, dict) else None
     return name if isinstance(name, str) else None
 

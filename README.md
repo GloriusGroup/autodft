@@ -62,7 +62,7 @@ versions (the controller's frozen list is below). Fastest path is `uv`:
 ```bash
 # from the project root
 uv venv .venv
-uv pip install -e ".[dev]"   # dev extras bring pytest + httpx
+uv pip install -e ".[dev]"   # dev extras bring webapp, pytest + httpx
 source .venv/bin/activate
 ```
 
@@ -76,9 +76,15 @@ Without `uv`:
 ```bash
 python3 -m venv .venv         # Python 3.10 or newer
 source .venv/bin/activate
-pip install -e .             # uses pyproject.toml
+pip install -e ".[webapp]"   # uses pyproject.toml
 # optional: pip install -e ".[dev]" for pytest etc.
 ```
+
+The `webapp` extra (FastAPI, Starlette, uvicorn, python-multipart) serves
+the dashboard and REST API. The library (`autodft.service`, the engine, the
+parsers, the analyses) and every CLI command import without it; `autodft admin run`
+refuses to start without it while `[api] enabled = true`, so a controller
+without the dashboard sets `enabled = false`.
 
 **Required on the controller** (declared in `pyproject.toml`):
 
@@ -104,19 +110,25 @@ pip install -e .             # uses pyproject.toml
 
 ## Configure
 
-The loader merges three layers, highest-priority last:
+The loader merges two layers, highest-priority last:
 
 1. `config/default.toml` — framework defaults (shipped, don't edit)
 2. the file you pass via `--config`. Every command that writes or serves the
-   database requires it: `run`, `submit submit`/`submit-batch` and every
-   `admin` command but `progress`. Without it they exit before loading
-   anything. The read-only `status *` and `admin progress` default to
+   database requires it: `submit`, `export`, `rerun`, `cancel` and every
+   `admin` command. Without it they exit before loading anything. The
+   read-only `status`, `search` and `results` default to
    `config/reaction.toml` of the checkout they run from (beside the `autodft`
-   package), whatever the current directory. Every command but `run` exits 1,
-   naming the host, before opening the database when
+   package), whatever the current directory. Every command but `admin run`
+   exits 1, naming the host, before opening the database when
    `<data_path>/controller.lock` names another host (SQLite on NFS: one host
-   only); without a lock file it proceeds. `run` refuses through the lock itself
-3. environment variables (`AUTODFT_*`)
+   only); without a lock file it proceeds. `admin run` refuses through the lock itself.
+
+There are no environment overrides: a set `AUTODFT_DATA_PATH` (or any other
+of the removed `AUTODFT_*` settings variables) stops every command with an
+error naming it. To change a few values, copy `config/reaction.toml`, edit
+the copy and pass it with `--config`. The database is always
+`<data_path>/autodft.db`, the directory `controller.lock` guards; a
+`[database]` table is refused.
 
 Loading is strict: a `--config` path that does not exist, a key or section
 the loader does not know (e.g. `stall_minute`, `[pipeline.optimisation]`) and a
@@ -130,8 +142,7 @@ with their defaults, and `config/reaction.toml` is the production config
 
 | Key | Default | What it sets |
 | --- | --- | --- |
-| `[database] url` | unset | SQLAlchemy URL; unset means `sqlite:///<data_path>/autodft.db` |
-| `[storage] data_path` | `/data/autodft` | root of the database, `comp_data/` and `export_data/`; must be on a filesystem the compute nodes share |
+| `[storage] data_path` | `/data/autodft` | root of the database (`autodft.db`), `comp_data/` and `export_data/`; must be on a filesystem the compute nodes share |
 | `[storage] comp_data_path`, `export_data_path` | unset | override `<data_path>/comp_data`, `<data_path>/export_data` |
 | `[pipeline] max_simultaneous_entrypoints` | 40 | entrypoints expanded into molecules at once |
 | `[pipeline] queue_slots_per_priority` | 10 | waiting SLURM jobs allowed per unit of priority (see Backpressure) |
@@ -179,23 +190,6 @@ stages, see [docs/PHOTOPHYSICS.md](docs/PHOTOPHYSICS.md)):
 
 `[advanced.*]` cores × MB: `confsearch` 32 × 500, `optimization` 12 × 2000,
 `singlepoint` 8 × 1500.
-
-Override individual values without editing the file:
-
-| Variable                | What it sets                              |
-| ----------------------- | ----------------------------------------- |
-| `AUTODFT_DATA_PATH`     | `storage.data_path`                       |
-| `AUTODFT_COMP_DATA`     | `storage.comp_data_path`                  |
-| `AUTODFT_EXPORT_DATA`   | `storage.export_data_path`                |
-| `AUTODFT_DB_URL`        | `database.url` (skip data_path derivation) |
-| `AUTODFT_PARTITION`     | `slurm.partition`                         |
-| `AUTODFT_API_PORT`      | `api.port`                                |
-| `AUTODFT_LOOP_INTERVAL` | `pipeline.loop_interval_seconds`          |
-| `AUTODFT_ORCA_VERSION`  | `orca.default_version`                    |
-| `AUTODFT_ORCA_EXTRA`    | `orca.extra_args`                         |
-| `AUTODFT_NBO_EXE`       | `orca.nbo_exe`                            |
-| `AUTODFT_TMP_DIR`       | `orca.tmp_dir`                            |
-| `AUTODFT_SESSION_SECRET` | `security.session_secret`                |
 
 ### ORCA versions
 
@@ -327,7 +321,7 @@ controller host while the controller keeps going, and safe to repeat.
 ## Run the controller
 
 ```bash
-autodft run --config config/reaction.toml
+autodft admin run --config config/reaction.toml
 ```
 
 That starts the worker loop (one tick every `loop_interval_seconds`)
@@ -335,11 +329,14 @@ and, if `api.enabled = true`, boots the FastAPI dashboard at
 `http://<host>:<port>/`. Press Ctrl-C to stop. The standard way to leave
 it running on this cluster is inside a `screen` session. The log also
 goes to `<data_path>/logs/controller.log` (rotated at 10 MB, five kept).
+Each tick logs one line with its duration and each step's
+(`Tick 0.84 s: 1 0.02, 2 0.31, …`, steps numbered as in `engine/pipeline.py`),
+at INFO when the tick took a tenth of `loop_interval_seconds` or more, else DEBUG.
 Production always starts it as
-`.venv/bin/python -m autodft run --config config/reaction.toml` from the repo root.
+`.venv/bin/python -m autodft admin run --config config/reaction.toml` from the repo root.
 
-Before any scheduler or database work, `run` takes `<data_path>/controller.lock`,
-which records the host, pid and start time. A second `run` exits 1 and names
+Before any scheduler or database work, `admin run` takes `<data_path>/controller.lock`,
+which records the host, pid and start time. A second `admin run` exits 1 and names
 the holder while the lock names a live pid on this host or names another host;
 the message says to delete the lock if no controller is running. A lock left on
 this host by a dead pid (a killed controller) is taken over, and one naming this
@@ -350,7 +347,7 @@ there first, or delete a lock whose controller is gone for certain.
 For local testing without SLURM:
 
 ```bash
-autodft run --config test.toml --scheduler local --once   # single tick, then exit
+autodft admin run --config test.toml --scheduler local --once   # single tick, then exit
 ```
 
 Never run `--once` against the live controller's database: two submitters
@@ -692,13 +689,13 @@ lands in, and defaults to `admin`.
 
 ```bash
 # minimal — defaults all the way (project becomes admin/alcohols)
-autodft submit submit --config config/reaction.toml --smiles CCO --project alcohols
+autodft submit --config config/reaction.toml --smiles CCO --project alcohols
 
 # submit on someone's behalf — project becomes alice/phenols
-autodft submit submit --config config/reaction.toml --smiles CCO --project phenols --user alice
+autodft submit --config config/reaction.toml --smiles CCO --project phenols --user alice
 
 # full coverage of all options
-autodft submit submit --config config/reaction.toml \
+autodft submit --config config/reaction.toml \
     --smiles "c1ccc(O)cc1" \
     --project phenols \
     --priority 20 \
@@ -714,23 +711,31 @@ autodft submit submit --config config/reaction.toml \
     --sp-grid DEFGRID2 --opt-nprocs 16 --sp-solvation SMD --sp-solvent water
 
 # batch from CSV — same flags accepted, same defaults
-autodft submit submit-batch --config config/reaction.toml --file batch.csv --project phenols --priority 20
+autodft submit --config config/reaction.toml --file batch.csv --project phenols --priority 20
 
 # skip-confsearch path (RDKit geometry → optimization directly)
-autodft submit submit --config config/reaction.toml --smiles CC --project quick --skip-confsearch
+autodft submit --config config/reaction.toml --smiles CC --project quick --skip-confsearch
+
+# Extend: add UV/Vis and T1 to every molecule of a project (or only --smiles/--file)
+autodft submit --config config/reaction.toml --extend --project phenols --uvvis --request-t1
 ```
 
-`submit` and `submit-batch` refuse an invalid SMILES, a priority outside
-1-1000 and a negative conformer limit before anything is queued;
-`submit-batch` queues the whole file or nothing.
+`submit` refuses an invalid SMILES, a priority outside 1-1000 and a
+negative conformer limit before anything is queued, and queues the whole
+`--file` or nothing. `--dry-run` checks everything and queues nothing.
+`--extend` runs at the project's own headers and Advanced settings and
+skips molecules that already have what is asked; unlike the dashboard's
+Extend, it queues all of the rest or nothing. TS reactions go through the same command
+(`--reactions` or `--reactants`/`--products`, see
+[docs/TRANSITION_STATES.md](docs/TRANSITION_STATES.md)).
 
-Every `submit submit` flag (`submit-batch` takes the same with `--file`
-instead of `--smiles`); each maps to the body field of the same name in
+Every molecule flag of `submit`; each maps to the body field of the same name in
 [`docs/API.md`](docs/API.md#post-apisubmit):
 
 | Flags | Meaning |
 | --- | --- |
-| `--smiles`, `--project`, `--user` (admin), `--priority` (10) | what, where, whose, how urgent |
+| `--smiles` or `--file`, `--project`, `--user` (admin), `--priority` (10) | what, where, whose, how urgent |
+| `--extend` | add the requested categories and states to existing molecules |
 | `--request-t1`, `--request-ox`, `--request-red` | extra states beyond S0 |
 | `--skip-confsearch`, `--seed-from-s0`, `--verticals-lowest-s0` | conformer-search shortcuts (see the list above) |
 | `--max-conformers-s0/-t1/-ox/-red` (1), `--conformer-diversity-window` | conformers kept per state |
@@ -747,30 +752,34 @@ instead of `--smiles`); each maps to the body field of the same name in
 | `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset ones take `[advanced.*]` |
 | `--config` | required |
 
-The other commands (each also takes `--config`; global `autodft -v` /
-`--verbose` logs at debug level):
+The top level is the seven verbs of `autodft.service` (see [Python](#python));
+`admin` holds the controller and the operator's commands. Each also takes
+`--config`; the global `autodft -v` / `--verbose` logs at debug level.
 
 | Command | Flags |
 | --- | --- |
-| `run` | `--scheduler slurm\|local`, `--once` |
-| `status overview`, `status molecule <id>` | — |
-| `status queue` | `--limit` |
-| `status molecules` | `--project`, `--limit` |
-| `status tasks` | `--status`, `--type`, `--limit` |
-| `status jobs` | `--status`, `--task-id`, `--limit` |
+| `submit` | above; `--reactions`, `--reactants`, `--products`, `--mult`, `--mapped-smiles` for TS, `--dry-run` |
+| `status` | none (overview), `--project` (progress), `--molecule <id>`, `--reaction <id>`, `--operation <id>`, `--view summary\|molecules\|extend` |
+| `search <kind>` | kind `projects`, `molecules`, `tasks`, `jobs`, `queue`, `failed_submissions`, `operations`, `reactions` or `headers`; `--project`, `--status`, `--type`, `--task` (jobs), `--limit` (20), `--offset` |
+| `results` | `--project`, `--view conformers\|energies\|densities\|state_analysis\|photophysics\|methods\|file`, `--molecule`, `--task`, `--file out\|xyz\|eldens\|spindens` |
+| `export` | `--project`, `--format csv\|json\|files\|xlsx\|photophysics\|reactivity`, `--output`/`-o` (csv, json: the file; files: the root), `--all-conformers`, `--keep-gbw` (files) |
+| `rerun` | `--task <id>` [`--force`], `--project`, `--reaction <id>` or `--all`; `--dry-run` |
+| `cancel` | `--molecule <id>`, `--project` or `--reaction <id>`; `--confirm`, `--delete-exports` |
+| `admin run` | `--scheduler slurm\|local`, `--once` |
 | `admin init-db`, `admin list-users`, `admin rotate-key <user>` | — |
-| `admin reset-task <task_id>` | `--force` |
-| `admin requeue-failed`, `admin backfill-results` | `--project` |
+| `admin backfill-results` | `--project` |
 | `admin cleanup` | `--days` (30) |
-| `admin export` | `--project`, `--format csv\|json`, `--output`/`-o`, `--all-conformers` |
-| `admin export-files` | `--project`, `--output-dir`/`-o`, `--all-conformers`, `--keep-gbw` |
-| `admin progress` | `--project` |
 
-`--project` of `status molecules`, `admin requeue-failed`,
-`admin backfill-results`, `admin export`, `admin export-files` and
-`admin progress` takes the qualified `owner/project`; a bare name that
-matches no project exits 1 instead of silently matching nothing.
-`status queue` lists only the waiting entrypoints, most urgent first.
+`--project` takes the qualified `owner/project`; a bare name that matches no
+project exits 1 instead of silently matching nothing (`submit` alone puts a
+bare name in `--user`'s namespace). `search queue` lists only the waiting
+entrypoints, most urgent first. `cancel` without `--confirm` only shows what
+would be deleted and the confirmation to type (the SMILES, the project name or
+the reaction SMILES, as on the dashboard).
+
+`--json` prints exactly what the verb returns, as one JSON object; a refusal
+prints `{"detail", "code", "status"}` and exits 1. Without `--json`, `results`,
+`status --reaction`, `status --operation` and `status --view` print the same object indented.
 
 ### REST API
 
@@ -972,28 +981,41 @@ Field-level reference for each endpoint, including every option of
 
 ### Python
 
-For embedded use, write directly to the database from Python, on the
-controller host only — see `examples/01_submit_via_python.py`, which opens
-the database through `examples/_database.py`: like the CLI, it exits when
-`controller.lock` names another host. The package exposes:
+For embedded use, call the verbs of `autodft.service` that the REST routes
+and the CLI call, on the controller host only — see
+`examples/01_submit_via_python.py`, which opens the database through
+`examples/_database.py`: like the CLI, it exits when `controller.lock`
+names another host. Register the settings first: every verb reads them, and
+with none registered it raises instead of guessing a database.
 
 ```python
-from autodft.db import get_session, init_db
-from autodft.engine.entrypoint_processor import validate_smiles
-from autodft.models.entrypoint import CalculationEntrypoint
-from autodft.qm.orca.defaults import (
-    DEFAULT_HEADER_CONFSEARCH,        # GOAT g-xTB
-    DEFAULT_HEADER_OPTIMIZATION,      # wB97X-D3 / def2-SVP, method only
-    DEFAULT_HEADER_SINGLEPOINT,       # wB97X-D3 / def2-TZVP, method only
-    GFN2_HEADER_CONFSEARCH,           # GOAT GFN2-xTB alternate
-    QZVPD_HEADER_SINGLEPOINT,         # larger-basis alternate
-)
-from autodft.qm.orca.advanced import for_submission  # resolves `advanced`
+from autodft import service
+from autodft.api.identity import Identity, local_admin
+from autodft.config import load_settings, set_active_settings
+
+set_active_settings(load_settings("config/reaction.toml"))
+alice = Identity(username="alice", is_admin=False, user_id=2)
+service.submit(alice, service.Submission(smiles_list=["CCO", "CCN"], project="alcohols"), dry_run=True)
+service.submit(alice, service.Submission(project="alice/alcohols", extend=True, request_t1=True))
+service.status(local_admin(), project="alice/alcohols")
+service.export(local_admin(), "alice/alcohols", "csv", wait=True)        # in this process
+service.rerun(local_admin(), task_id=42, force=True, dry_run=True)
+service.cancel(local_admin(), molecule_id=7)                              # a preview; confirm= deletes
 ```
 
-An entrypoint inserted without `advanced` runs its headers as they are,
-so the controller refuses one whose optimization header is method only;
-`for_submission` fills `advanced` from the config defaults.
+| Verb | Does |
+| --- | --- |
+| `submit(caller, spec, dry_run=False, atomic=False)` | molecules (`smiles`/`smiles_list`), an Extend (`extend`) or TS reactions (`reactions`); `atomic` refuses the whole batch when any line is refused |
+| `status(caller, project=, molecule_id=, reaction_id=, operation_id=, view=)` | overview, project detail (`view` `molecules`, `extend`), molecule, reaction, background export |
+| `search(caller, kind, ...)` | projects, molecules, tasks, jobs, queue, failed_submissions, operations, reactions, headers |
+| `results(caller, project, view, ...)` | conformers, energies, densities, state_analysis, photophysics, methods, file |
+| `export(caller, project, format, archive=, confirm=, wait=, output=)` | a background export or Export and Delete; `wait` runs it here, and it and `output` are admin's |
+| `rerun(caller, task_id=, project=, reaction_id=, force=, dry_run=)` | reset a task, requeue failed tasks, retry a reaction |
+| `cancel(caller, molecule_id=, project=, reaction_id=, confirm=, dry_run=True)` | wipe a molecule or project, delete a reaction |
+
+Each returns JSON-serialisable data and raises `autodft.refusals.Refused`
+(`detail`, `code`, `status`) for a request it declines. `results(view="file")` may
+also raise `densities.CubeError` (a 500 over REST) when `orca_plot` cannot build a cube.
 
 ---
 
@@ -1001,7 +1023,7 @@ so the controller refuses one whose optimization header is method only;
 
 Pick one or two finished species of a project as reactants and one or two as
 products (Project Overview → Transition states, `POST /api/projects/{name}/ts`
-or `autodft ts create`); the controller maps the atoms, builds the endpoint
+or `autodft submit --reactants … --products …`); the controller maps the atoms, builds the endpoint
 complexes, runs NEB-TS at g-xTB (GFN2-xTB as fallback), OptTS + Freq and IRC
 at the species' own opt header, TS conformers by constrained GOAT and their
 singlepoints, and reports forward and reverse ΔE‡/ΔG‡ (with the 1 atm → 1 M
@@ -1017,19 +1039,20 @@ The CLI talks to the database directly, with no account behind it, so
 `--project` wants the **qualified** name (`admin/phenols`, not
 `phenols`) — that is the string stored on every molecule. Each command
 reads the database of `--config`, by default the checkout's
-`config/reaction.toml`. They, and every `submit` and `admin` command, exit 1,
+`config/reaction.toml`. They, and every writing command, exit 1,
 naming the host, when `<data_path>/controller.lock` says the controller runs on
 another host: the SQLite database on NFS may be opened from one host only.
 Without a lock file they proceed:
 
 ```bash
-autodft status overview                          # totals
-autodft status queue                             # waiting entrypoints, most urgent first
-autodft status molecules --project admin/phenols
-autodft status molecule 42                       # one molecule's full tree
-autodft status tasks --status pending
-autodft status jobs --status RUNNING
-autodft admin progress --project admin/phenols   # submission / success rate
+autodft status                                   # totals
+autodft search queue                             # waiting entrypoints, most urgent first
+autodft search molecules --project admin/phenols
+autodft status --molecule 42                     # one molecule's full tree
+autodft search tasks --status pending
+autodft search jobs --status RUNNING
+autodft status --project admin/phenols           # submission / success rate
+autodft results --project admin/phenols --view energies --json
 ```
 
 Or hit the same data over HTTP (`/api/overview`, `/api/tasks?status=…`,
@@ -1046,10 +1069,10 @@ Energy summary:
 
 ```bash
 # CSV — default destination is <export_data>/admin/phenols/phenols.csv
-autodft admin export --project admin/phenols --config config/reaction.toml
+autodft export --project admin/phenols --config config/reaction.toml
 
 # JSON, all conformers, custom path
-autodft admin export \
+autodft export \
     --project admin/phenols --format json --all-conformers \
     --output /tmp/phenols.json --config config/reaction.toml
 ```
@@ -1057,14 +1080,14 @@ autodft admin export \
 A CSV or JSON export with no results to write prints "Nothing to export" and
 removes the old file at the target path; the API job answers the same, with no
 download. The command refuses an archived project, whose kept files are the
-only copy. It and `export-files` exit 1 while the project has an archive or
+only copy. Every `export` exits 1 while the project has an archive or
 export job running: both write its export directory.
 
 The export tree (summary files and `molecules/<id>/<state>/conf<N>/…`, as
 "Export Project" writes it):
 
 ```bash
-autodft admin export-files \
+autodft export --format files \
     --project admin/phenols --config config/reaction.toml [--all-conformers] [--keep-gbw]
 # -> /mnt/share/dft_calculations/autodft_data/export_data/admin/phenols/
 ```
@@ -1076,12 +1099,12 @@ Or click **Project Overview → Export Project** in the dashboard, which calls
 Programmatically (see `examples/04_export_results.py`):
 
 ```python
-from autodft.extraction.extractor import PipelineExtractor
+from autodft import service
+from autodft.api.identity import local_admin
 
-# The qualified name, exactly as it is stored on the molecules.
-ext = PipelineExtractor("admin/phenols")
-ext.export_summary_csv("phenols.csv")
-ext.export_tree("./export_data", all_conformers=False, keep_gbw=False)  # -> ./export_data/admin/phenols/
+# In this process; returns the finished Operation, its result the written path.
+service.export(local_admin(), "admin/phenols", "csv", wait=True)
+service.export(local_admin(), "admin/phenols", "files", keep_gbw=True, wait=True)  # -> <export_data>/admin/phenols/
 ```
 
 ---
@@ -1179,13 +1202,19 @@ the last attempt's final geometry is displaced
 `pipeline.optimization.displacement` Å (0.1) along its lowest imaginary mode.
 An output with several frequency blocks is judged on the last.
 
+Each retried job records which strategies changed its `input.inp` or
+`submit.cmd`, and the lines they changed, in `computation_jobs.retry_actions`;
+the molecule detail, the exports' `retry_actions` column and `molecule.json`
+and the Methods page (retries per strategy) show it.
+
 Recovering:
 
 ```bash
 # each with --config config/reaction.toml
-autodft admin reset-task 17                          # failed task to 'created'
-autodft admin reset-task 17 --force                  # re-run in any status
-autodft admin requeue-failed --project admin/phenols # bulk requeue
+autodft rerun --task 17                              # failed task to 'created'
+autodft rerun --task 17 --force                      # re-run in any status
+autodft rerun --project admin/phenols                # bulk requeue (--all: every project)
+autodft rerun --reaction 5                           # failed TS reaction, from its failed stage
 autodft admin cleanup --days 30                      # purge old completed entrypoints
 ```
 
@@ -1194,7 +1223,7 @@ earlier attempts stay in the job history but no longer count towards failing
 it again, and a success among them no longer counts either. A job of the old
 run that was built but never sent is marked `superseded by a reset`.
 
-`reset-task` refuses a task that is not `failed`. With `--force` it takes any
+`rerun --task` refuses a task that is not `failed`. With `--force` it takes any
 status, e.g. an optimisation to redo with an imaginary mode, and deletes the
 task's jobs and every task built on its results: its singlepoints, category
 singlepoints and ESD rate tasks, recursively, with their jobs, results,
@@ -1204,7 +1233,7 @@ conformer's optimisation does not pick S0* again, even if the new energy
 would make that conformer the lowest. Once the new job succeeds, the
 follow-ups are created again from its geometry.
 
-`reset-task` refuses, and `requeue-failed` skips, a task with a job that
+`rerun --task` refuses, and `rerun --project`/`--all` skips, a task with a job that
 SLURM may be running: pending or running, claimed for sbatch (`SUBMITTING`),
 or left by an sbatch that reported failure but may have been accepted. Both
 also wait for a job that finished in SLURM but has not been judged yet
@@ -1215,7 +1244,7 @@ between. A `SUBMITTING` claim left by a crash blocks a reset or requeue of
 its task, and an archive of its project, until the controller runs again and
 releases it.
 
-`reset-task` (with or without `--force`) refuses, and `requeue-failed` skips
+`rerun --task` (with or without `--force`) refuses, and a bulk rerun skips
 and counts, a task of an archived project, which nothing can re-run, and of a
 project with an archive or export job running.
 
@@ -1237,10 +1266,10 @@ points for your own scripts.
 
 | File                          | What it shows                                                    |
 | ----------------------------- | ---------------------------------------------------------------- |
-| `01_submit_via_python.py`     | `submit()`, `make_metadata()`, `header_by_description()`, `validate_smiles()`. Direct DB submission covering every `request_metadata` option. |
+| `01_submit_via_python.py`     | `submit()` and `header_by_description()` over `service.submit` and `service.search`; every option of `POST /api/submit`, with its checks; a dry-run pre-flight. |
 | `02_submit_via_rest_api.py`   | `submit()`, `validate_smiles()`, `list_headers()`, `overview()`, `queue()`, `failed_entrypoints()`. Stdlib-only HTTP client. |
-| `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. SQLModel and HTTP backends with the same return shape. |
-| `04_export_results.py`        | `project_progress()`, `export_summary()`, `export_files()`, `archive()` — built on `PipelineExtractor`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
+| `03_monitor_progress.py`      | `snapshot_via_db()`, `snapshot_via_api()`, `watch()`. The `autodft.service` read verbs in-process, and the REST routes that call them. |
+| `04_export_results.py`        | `project_progress()` (`service.status`), `export_summary()`, `export_files()`, `archive()` — `service.export(wait=True)`. `archive()` refuses while a controller holds the lock or anything of the project is in flight; use 05 then. |
 | `05_export_via_rest_api.py`   | `list_projects()`, `inspect_project()`, `export_project()`, `archive_project()` — same operations over the REST API. |
 
 Each script is documented. 01, 03 (`snapshot_via_db()`) and 04 open the

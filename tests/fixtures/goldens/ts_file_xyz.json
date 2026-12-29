@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "content_type": "text/plain; charset=utf-8",
+ "headers": {
+  "content-disposition": "attachment; filename=\"ts1_conf0.xyz\""
+ },
+ "body": "3\nCoordinates from ORCA-job input E -93.225730442692\n  C           0.02029146396646      0.05161129637852      0.00000000000000\n  N           1.20418602674564     -0.05282877559207      0.00000000000000\n  H           0.49552250928789      1.15121747921355      0.00000000000000\n"
+}

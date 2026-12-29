@@ -161,12 +161,12 @@ def test_an_archived_project_keeps_its_families_apart(db):
 
 # Written by the code before method families, from _standard(ox=True) with every conformer.
 _CSV_HEAD = ("molecule_id,smiles,state,conformer_index,opt_task_id,e_singlepoint,e_correction,e_combined,"
-             "e_vert_spin_change,e_vert_ox,e_vert_red,note,orca_version\n")
-# The test outputs print no ORCA release: orca_version stays empty.
+             "e_vert_spin_change,e_vert_ox,e_vert_red,note,orca_version,retry_actions\n")
+# The test outputs print no ORCA release: orca_version stays empty; no job was retried.
 BEFORE = {
-    "p.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,\n",
-    "p_all_conformers.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,\n"
-                            "1,c1ccccc1,S0,2,6,-1.0,0.1,-0.9,,-0.8,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,\n",
+    "p.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,,\n",
+    "p_all_conformers.csv": _CSV_HEAD + "1,c1ccccc1,S0,1,2,-2.0,0.1,-1.9,,-1.8,,,,\n"
+                            "1,c1ccccc1,S0,2,6,-1.0,0.1,-0.9,,-0.8,,,,\n1,c1ccccc1,ox,1,10,-1.5,0.1,-1.4,,,,,,\n",
 }
 BEFORE_TREE = {"molecule.json", "S0/confsearch.out", "ox/conf1/opt.inp", "ox/conf1/opt.out", "ox/conf1/opt.xyz",
                "ox/conf1/sp.inp", "ox/conf1/sp.out"} | {

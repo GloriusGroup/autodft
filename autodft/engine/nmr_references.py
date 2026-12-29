@@ -216,7 +216,7 @@ def _reference_entrypoint(
     }
     return CalculationEntrypoint(
         smiles=smiles,
-        request_metadata=json.dumps(metadata),
+        request_metadata=json.dumps(metadata, allow_nan=False),
         priority=requester.priority,
         header_confsearch=None,
         header_optimization=requester.header_optimization,

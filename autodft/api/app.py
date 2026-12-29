@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
@@ -15,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from autodft import __version__
 from autodft.api.routes import public_router, router
 from autodft.config import Settings, get_active_settings, set_active_settings
+from autodft.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -33,35 +33,22 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "X-Requested-With"
 
 
-def create_app(settings: Optional[Settings] = None) -> FastAPI:
-    """Build and return a configured FastAPI application.
+def _refusal(exc: Refused) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.body())
 
-    Args:
-        settings: The Settings used by the running controller. When
-                  provided, route handlers reach it through
-                  ``autodft.config.get_active_settings()`` so that
-                  ``[storage].data_path`` and friends are honoured even
-                  when env vars / a CLI ``--config`` aren't in scope.
-    """
-    if settings is not None:
-        set_active_settings(settings)
 
-        # Bind the database engine to these settings too. Routes and the
-        # auth middleware open sessions with a bare get_session(), which
-        # resolves through the module-level engine singleton -- and if
-        # nothing has created it yet, that falls back to the *default*
-        # data_path. In the controller init_db() runs first and hides
-        # this, so it only shows up when the app is built on its own:
-        # every request then reads a different database than the one
-        # configured, and every API key is rejected as unknown.
-        from autodft.db import get_engine
+def create_app(settings: Settings) -> FastAPI:
+    """The dashboard app over *settings*, which it registers and binds the database engine to."""
+    set_active_settings(settings)
+    # Routes and the auth middleware open sessions with a bare get_session(), through the engine singleton.
+    from autodft.db import get_engine
 
-        get_engine(settings)
+    get_engine(settings)
 
-        # Bind the signing key now rather than on the first login, so a
-        # data path that cannot be written announces itself at startup
-        # instead of silently logging everyone out on the next restart.
-        settings.session_secret()
+    # Bind the signing key now rather than on the first login, so a
+    # data path that cannot be written announces itself at startup
+    # instead of silently logging everyone out on the next restart.
+    settings.session_secret()
 
     app = FastAPI(
         title="AutoDFT Dashboard",
@@ -82,9 +69,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIX):
             return await call_next(request)
 
-        # Resolve settings lazily so test setups that call create_app()
-        # without a settings argument still work.
-        from autodft.api.identity import has_key, resolve_identity
+        from autodft.api.identity import ADMIN_ONLY, has_key, resolve_identity
         from autodft.db import get_session
 
         settings = get_active_settings()
@@ -101,16 +86,15 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             # 401 is for bad credentials only: a lookup error must not sign the user out.
             logger.exception("Could not resolve the caller's identity")
             if path.startswith("/api/"):
-                return JSONResponse(status_code=503, content={
-                    "detail": "Could not check your session; try again shortly."})
+                return _refusal(Refused("Could not check your session; try again shortly.", 503))
             return HTMLResponse(status_code=503, content=_SESSION_CHECK_FAILED_HTML)
 
         if identity is not None:
             # A page on another port of this host is same-site, so SameSite=Lax lets it post with the
             # cookie; a custom header it cannot send without a CORS preflight.
             if request.method not in _SAFE_METHODS and not has_key(request) and not request.headers.get(CSRF_HEADER):
-                return JSONResponse(status_code=403, content={
-                    "detail": f"Cookie-authenticated requests that change data need the {CSRF_HEADER} header."})
+                return _refusal(Refused(
+                    f"Cookie-authenticated requests that change data need the {CSRF_HEADER} header.", 403))
 
             # Stashed here so handlers reach it through a dependency
             # instead of re-parsing headers.
@@ -121,20 +105,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             # missing check is unrecoverable, so they are refused at a
             # single choke point as well as at the handler.
             if path.startswith("/api/admin/") and not identity.is_admin:
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "This operation requires the admin account."},
-                )
+                return _refusal(Refused(ADMIN_ONLY, 403))
             return await call_next(request)
 
         if path.startswith("/api/"):
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required. Send your API key via "
-                                   "the X-AutoDFT-API-Key header, or sign in at "
-                                   "/login first."},
-            )
+            return _refusal(Refused("Authentication required. Send your API key via the X-AutoDFT-API-Key "
+                                    "header, or sign in at /login first.", 401))
         return RedirectResponse(url=f"/login?next={quote(path)}", status_code=303)
+
+    # Refusals render as {detail, code, ...} with their status.
+    @app.exception_handler(Refused)
+    async def _refused(request: Request, exc: Refused):
+        return _refusal(exc)
 
     # ------------------------------------------------------------------
     # Global exception handler. Without this, any unhandled exception

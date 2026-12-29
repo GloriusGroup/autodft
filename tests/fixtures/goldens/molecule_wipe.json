@@ -1,0 +1,23 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "molecule_id": 2,
+  "smiles": "CCC(C)=O",
+  "project": "eve/fail",
+  "wiped": true,
+  "rows": {
+   "molecules": 1,
+   "states": 1,
+   "tasks": 1,
+   "geometries": 1,
+   "jobs": 3,
+   "job_results": 0
+  },
+  "comp_data_removed": true,
+  "jobs_cancelled": 0,
+  "scancel_warning": null,
+  "bytes_freed": "<bytes_freed>",
+  "freed_human": "<freed_human>"
+ }
+}

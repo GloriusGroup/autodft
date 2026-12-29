@@ -1,0 +1,391 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "id": 1,
+  "smiles": "CCC(C)=O",
+  "project_name": "nho/p",
+  "created_at": "<datetime>",
+  "states": [
+   {
+    "id": 1,
+    "description": "S0",
+    "multiplicity": 1,
+    "charge": 0,
+    "tasks": [
+     {
+      "id": 1,
+      "task_type": "confsearch",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 1,
+        "attempt": 1,
+        "slurm_jobid": 1,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 6,
+      "task_type": "optimization",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 7,
+        "attempt": 1,
+        "slurm_jobid": 7,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ],
+      "connectivity": {
+       "ok": true,
+       "lost": false,
+       "fragments": 1,
+       "detail": ""
+      }
+     },
+     {
+      "id": 10,
+      "task_type": "singlepoint",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 12,
+        "attempt": 1,
+        "slurm_jobid": 12,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 11,
+      "task_type": "singlepoint_vert_ox",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 13,
+        "attempt": 1,
+        "slurm_jobid": 13,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 12,
+      "task_type": "singlepoint_vert_red",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 14,
+        "attempt": 1,
+        "slurm_jobid": 14,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 13,
+      "task_type": "singlepoint_vert_spin_change",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 15,
+        "attempt": 1,
+        "slurm_jobid": 15,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 14,
+      "task_type": "singlepoint_uvvis",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 16,
+        "attempt": 1,
+        "slurm_jobid": 16,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "description": "T1",
+    "multiplicity": 3,
+    "charge": 0,
+    "tasks": [
+     {
+      "id": 2,
+      "task_type": "confsearch",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 2,
+        "attempt": 1,
+        "slurm_jobid": 2,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 7,
+      "task_type": "optimization",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 8,
+        "attempt": 1,
+        "slurm_jobid": 8,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ],
+      "connectivity": {
+       "ok": true,
+       "lost": false,
+       "fragments": 1,
+       "detail": ""
+      }
+     },
+     {
+      "id": 15,
+      "task_type": "singlepoint",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 17,
+        "attempt": 1,
+        "slurm_jobid": 17,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 16,
+      "task_type": "singlepoint_vert_spin_change",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 18,
+        "attempt": 1,
+        "slurm_jobid": 18,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "description": "ox",
+    "multiplicity": 2,
+    "charge": 1,
+    "tasks": [
+     {
+      "id": 3,
+      "task_type": "confsearch",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 3,
+        "attempt": 1,
+        "slurm_jobid": 3,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 8,
+      "task_type": "optimization",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 9,
+        "attempt": 1,
+        "slurm_jobid": 9,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ],
+      "connectivity": {
+       "ok": true,
+       "lost": false,
+       "fragments": 1,
+       "detail": ""
+      }
+     },
+     {
+      "id": 17,
+      "task_type": "singlepoint",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 19,
+        "attempt": 1,
+        "slurm_jobid": 19,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 18,
+      "task_type": "singlepoint_vert_red",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 20,
+        "attempt": 1,
+        "slurm_jobid": 20,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "description": "red",
+    "multiplicity": 2,
+    "charge": -1,
+    "tasks": [
+     {
+      "id": 4,
+      "task_type": "confsearch",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 4,
+        "attempt": 1,
+        "slurm_jobid": 4,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 9,
+      "task_type": "optimization",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 10,
+        "attempt": 1,
+        "slurm_jobid": 10,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ],
+      "connectivity": {
+       "ok": true,
+       "lost": false,
+       "fragments": 1,
+       "detail": ""
+      }
+     },
+     {
+      "id": 19,
+      "task_type": "singlepoint",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 21,
+        "attempt": 1,
+        "slurm_jobid": 21,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     },
+     {
+      "id": 20,
+      "task_type": "singlepoint_vert_ox",
+      "status": "successful",
+      "created_at": "<datetime>",
+      "jobs": [
+       {
+        "id": 22,
+        "attempt": 1,
+        "slurm_jobid": 22,
+        "slurm_status": "COMPLETED",
+        "success": true,
+        "fail_reason": null,
+        "retry_actions": []
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

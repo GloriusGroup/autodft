@@ -471,3 +471,20 @@ def test_methods_cards_escape_text_and_fold_each_input():
     assert "7.0 (default) <code>/o7/orca</code>" in out and "unknown" in out
     assert "3 retried" in out
     assert "singlepoint · charge -1 · multiplicity 2" in out
+
+
+def test_an_input_lists_its_retries_per_strategy():
+    payload = {"groups": [{
+        "molecules": 1, "states": {"S0": 1}, "orca_version": "7.0",
+        "headers": {"confsearch": None, "optimization": "!x", "singlepoint": "!y"}, "settings": {},
+        "imag_cutoff": {}, "categories": {},
+        "inputs": [{"task_type": "singlepoint", "multiplicity": 1, "charge": 0, "input": "!y\n", "retried_jobs": 3,
+                    "retry_strategies": {"IncreaseResources": 1, "RecoverSinglepointSCF": 2}},
+                   {"task_type": "optimization", "multiplicity": 1, "charge": 0, "input": "!x\n", "retried_jobs": 1,
+                    "retry_strategies": {}}],
+    }]}
+    script = (_functions("escHtml", "methodsValue", "methodsGroupCard")
+              + f"\nprocess.stdout.write(methodsGroupCard({json.dumps(payload['groups'][0])}, 0));\n")
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert "3 retried (IncreaseResources 1, RecoverSinglepointSCF 2)</summary>" in out
+    assert "1 retried</summary>" in out

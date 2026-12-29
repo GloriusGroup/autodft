@@ -1293,13 +1293,14 @@ class TestRequeueFreshAttemptBudget:
     ):
         import contextlib
 
-        from autodft.cli import admin as cli_admin
+        from autodft import service
+        from autodft.api.identity import local_admin
 
         task = sample_task
         self._exhaust(session, task)
 
-        monkeypatch.setattr(cli_admin, "get_session", lambda *a, **k: contextlib.nullcontext(session))
-        cli_admin.requeue_failed(project=None, config=None)
+        monkeypatch.setattr(service, "get_session", lambda *a, **k: contextlib.nullcontext(session))
+        service.rerun(local_admin(), all_projects=True)
         session.refresh(task)
         assert task.status == TaskStatus.created
         assert task.retry_base == 3
@@ -1351,15 +1352,16 @@ class TestRequeueFreshAttemptBudget:
     def test_reset_task_without_jobs_leaves_retry_base_none(self, session, sample_task, monkeypatch):
         import contextlib
 
-        from autodft.cli import admin as cli_admin
+        from autodft import service
+        from autodft.api.identity import local_admin
 
-        monkeypatch.setattr(cli_admin, "get_session", lambda *a, **k: contextlib.nullcontext(session))
+        monkeypatch.setattr(service, "get_session", lambda *a, **k: contextlib.nullcontext(session))
         task = sample_task
         task.status = TaskStatus.failed
         session.add(task)
         session.commit()
         assert task.retry_base is None
-        cli_admin.reset_task(task.id, force=False, config=None)
+        service.rerun(local_admin(), task_id=task.id)
         session.refresh(task)
         assert task.status == TaskStatus.created
         assert task.retry_base is None

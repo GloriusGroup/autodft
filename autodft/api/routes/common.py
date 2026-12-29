@@ -5,40 +5,32 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import Depends, Request
 from fastapi.templating import Jinja2Templates
 
-from autodft import paths
-from autodft.api.identity import Identity, current_identity, resolve_project
-from autodft.db import get_session
+from autodft import service
+from autodft.api.identity import Identity
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
 
-def project_param(name: str, identity: Identity = Depends(current_identity)) -> str:
-    """The ``{name}`` path parameter, validated and resolved to a project the caller may use.
 
-    Starlette's ``[^/]+`` matches ``..``, and several routes build a filesystem path from it.
+def current_identity(request: Request) -> Identity:
+    """The caller, as resolved by the auth middleware.
+
+    The middleware rejects unauthenticated requests before any handler
+    runs, so reaching a handler without an identity is a wiring bug
+    rather than an authentication failure -- hence 500, not 401.
     """
-    try:
-        paths.validate_qualified_project_name(name)
-    except paths.InvalidProjectName as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-    with get_session() as session:
-        return resolve_project(session, identity, name)
+    identity = getattr(request.state, "identity", None)
+    if identity is None:
+        raise RuntimeError("No identity on the request; the auth middleware did not run.")
+    return identity
+
+
+def project_param(name: str, identity: Identity = Depends(current_identity)) -> str:
+    """The ``{name}`` path parameter, validated (Starlette's ``[^/]+`` matches ``..``) and resolved."""
+    return service.project_name(identity, name)
 
 
 # A route's ``{name}``, as the qualified project name.
 ProjectName = Annotated[str, Depends(project_param)]
-
-
-def confirmation_error(expected: str, got: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=400,
-        content={
-            "detail": (
-                f"Confirmation mismatch. Type exactly {expected!r} to proceed "
-                f"(received {got!r}). Nothing was deleted."
-            )
-        },
-    )

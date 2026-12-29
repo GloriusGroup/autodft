@@ -1,4 +1,4 @@
-"""Main Typer app that brings together all subcommands."""
+"""Main Typer app: the seven verbs, and admin."""
 
 from __future__ import annotations
 
@@ -6,11 +6,7 @@ import logging
 
 import typer
 
-from autodft.cli.admin import app as admin_app
-from autodft.cli.run import app as run_app
-from autodft.cli.status import app as status_app
-from autodft.cli.submit import app as submit_app
-from autodft.cli.ts import app as ts_app
+from autodft.cli import admin, status, submit, write
 
 # Configure root logger for the CLI
 logging.basicConfig(
@@ -25,11 +21,9 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
-app.add_typer(submit_app, name="submit")
-app.add_typer(run_app, name="run")
-app.add_typer(status_app, name="status")
-app.add_typer(admin_app, name="admin")
-app.add_typer(ts_app, name="ts")
+for verb in (submit.submit, status.status, status.search, status.results, write.export, write.rerun, write.cancel):
+    app.command()(verb)
+app.add_typer(admin.app, name="admin")
 
 
 @app.callback()

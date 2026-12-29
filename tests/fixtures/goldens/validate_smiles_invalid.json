@@ -1,0 +1,18 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "valid": false,
+  "canonical": null,
+  "atoms": null,
+  "heavy_atoms": null,
+  "charge": null,
+  "multiplicity": null,
+  "radical_centers": null,
+  "diradical": false,
+  "max_atomic_number": null,
+  "single_atom": false,
+  "error": "RDKit could not parse 'C1CC'.",
+  "warning": null
+ }
+}

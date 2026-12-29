@@ -13,8 +13,6 @@ from autodft.cli.options import required_config_option
 logger = logging.getLogger(__name__)
 console = Console()
 
-app = typer.Typer(name="run", help="Start the pipeline worker.")
-
 
 def _log_to_file(settings) -> None:
     """Also log to <data_path>/logs/controller.log (10 MB x 5), which outlives the screen scrollback."""
@@ -29,7 +27,6 @@ def _log_to_file(settings) -> None:
     logging.getLogger().addHandler(handler)
 
 
-@app.callback(invoke_without_command=True)
 def run(
     config: str = required_config_option(),
     scheduler: str = typer.Option("slurm", "--scheduler", help="Scheduler backend: slurm or local"),
@@ -37,9 +34,14 @@ def run(
 ) -> None:
     """Start the pipeline worker loop. Refused while <data_path>/controller.lock names a live controller."""
     from autodft import controller_lock
-    from autodft.config import load_settings
+    from autodft.config import load_settings, set_active_settings
 
     settings = load_settings(config)
+    set_active_settings(settings)
+    if settings.api.enabled and not _webapp_installed():
+        console.print("[red]Not starting:[/red] the dashboard ([api] enabled) needs the webapp extra: "
+                      "install autodft[webapp], or set [api] enabled = false.")
+        raise typer.Exit(code=1)
     try:
         lock = controller_lock.acquire(settings)
     except controller_lock.LockHeld as exc:
@@ -49,6 +51,17 @@ def run(
         _run(settings, scheduler, once)
     finally:
         controller_lock.release(lock)
+
+
+def _webapp_installed() -> bool:
+    """Whether the webapp extra's modules import."""
+    from importlib.util import find_spec
+
+    try:
+        multipart = find_spec("python_multipart") is not None or find_spec("multipart") is not None
+        return multipart and all(find_spec(name) is not None for name in ("fastapi", "uvicorn"))
+    except ImportError:
+        return False
 
 
 def _run(settings, scheduler: str, once: bool) -> None:  # noqa: ANN001
@@ -119,7 +132,7 @@ def _start_api_server(settings) -> None:  # noqa: ANN001
     try:
         import uvicorn
 
-        from autodft.api.app import create_app  # type: ignore[import-untyped]
+        from autodft.api.app import create_app
 
         api_app = create_app(settings)
 
@@ -136,7 +149,5 @@ def _start_api_server(settings) -> None:  # noqa: ANN001
         console.print(
             f"[cyan]API dashboard started at http://{settings.api.host}:{settings.api.port}[/cyan]"
         )
-    except ImportError:
-        logger.warning("uvicorn or autodft.api not available; skipping API dashboard")
     except Exception:
         logger.exception("Failed to start API dashboard")

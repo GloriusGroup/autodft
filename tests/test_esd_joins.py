@@ -188,7 +188,7 @@ def test_a_settled_molecule_is_not_looked_at_again(session, esd, monkeypatch):
 
 def test_a_recovered_input_gets_its_rates_after_the_latch_would_have_fired(session, esd):
     """I1: esd_done only latches once every rate type exists, so a prerequisite
-    recovered later (requeue, reset-task) still gets its rates created."""
+    recovered later (rerun) still gets its rates created."""
     soc = esd["tasks"]["S0"][1]
     soc.status = TaskStatus.failed
     session.add(soc)

@@ -1,0 +1,33 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 33,
+   "task_type": "ts_neb",
+   "status": "failed",
+   "state_id": 9,
+   "smiles": "[C-]#[NH+]>>C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 26,
+   "task_type": "ts_neb",
+   "status": "failed",
+   "state_id": 9,
+   "smiles": "[C-]#[NH+]>>C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 5,
+   "task_type": "optimization",
+   "status": "failed",
+   "state_id": 5,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  }
+ ]
+}

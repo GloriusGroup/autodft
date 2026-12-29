@@ -41,8 +41,11 @@ def _db_template(tmp_path_factory):
 
 
 def init_test_db(settings) -> None:
-    """init_db on a copy of the template: the same rows as a first boot without its schema DDL."""
+    """init_db on a copy of the template (the same rows as a first boot without its schema DDL), registered."""
+    from autodft.config import set_active_settings
     from autodft.db import init_db
+
+    set_active_settings(settings)
 
     target = settings.data_path / "autodft.db"
     if settings.database_url == f"sqlite:///{target}" and not target.exists():
@@ -117,6 +120,18 @@ def _no_repo_config(empty_config, monkeypatch):
     import autodft.config
 
     monkeypatch.setattr(autodft.config, "REPO_CONFIG", empty_config)
+    monkeypatch.setattr(autodft.config, "_active_settings", autodft.config._active_settings)
+
+
+@pytest.fixture()
+def site_config(tmp_path, monkeypatch):
+    """A config with data_path *tmp_path*, also the CLI's default --config."""
+    import autodft.config
+
+    path = tmp_path / "autodft-test.toml"
+    path.write_text(f'[storage]\ndata_path = "{tmp_path}"\n')
+    monkeypatch.setattr(autodft.config, "REPO_CONFIG", path)
+    return path
 
 
 @pytest.fixture()

@@ -1,0 +1,8 @@
+{
+ "status": 400,
+ "content_type": "application/json",
+ "body": {
+  "detail": "Confirmation mismatch. Type exactly 'nho/p' to proceed (received 'p'). Nothing was deleted.",
+  "code": "confirmation_required"
+ }
+}

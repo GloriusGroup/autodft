@@ -569,7 +569,7 @@ def _followups_were_expected(
     creating nothing is the correct outcome rather than a dead end.
     """
     if task.task_type == TaskType.confsearch:
-        if not metadata.get("request_optimization", True):
+        if not categories.request_flag(metadata, "request_optimization"):
             return False
         # Asking for zero conformers legitimately produces zero followups.
         for key, value in metadata.items():
@@ -577,7 +577,8 @@ def _followups_were_expected(
                 return False
         return True
     if task.task_type == TaskType.optimization:
-        return bool(metadata.get("request_singlepoint", True) or category_followups(description, metadata))
+        return bool(categories.request_flag(metadata, "request_singlepoint")
+                    or category_followups(description, metadata))
     return False
 
 
@@ -590,7 +591,7 @@ def _followup_confsearch(
     """After a successful confsearch: create optimization tasks for each
     conformer geometry (up to ``max_conformers``)."""
 
-    if not metadata.get("request_optimization", True):
+    if not categories.request_flag(metadata, "request_optimization"):
         logger.info("Skipping optimization follow-up for task %d (not requested)", task.id)
         return
 
@@ -660,7 +661,7 @@ def _followup_optimization(
         logger.error("No singlepoint header for state %d", state.id)
         return
 
-    if not metadata.get("request_singlepoint", True):
+    if not categories.request_flag(metadata, "request_singlepoint"):
         logger.info("Skipping singlepoint follow-up for task %d", task.id)
         return
 
@@ -671,7 +672,7 @@ def _followup_optimization(
     )
 
     # Vertical excitation variants
-    if not metadata.get("request_singlepoint_vertical_excitations", True):
+    if not categories.request_flag(metadata, "request_singlepoint_vertical_excitations"):
         return
     # verticals_lowest_s0: S0's go on its lowest conformer alone, once S0 is finished (engine.s0_seed).
     if state.description == "S0" and metadata.get("verticals_lowest_s0"):
@@ -968,7 +969,7 @@ def submit_pending_jobs(
     since_poll = 0
     sbatch_calls = sbatch_failures = 0
     rejected: list[tuple[ComputationJob, str]] = []
-    # Ids now: a commit below expires the rows, and a reset-task may delete one.
+    # Ids now: a commit below expires the rows, and a rerun --task may delete one.
     job_ids = [job.id for job, _ in rows]
 
     for index, ((job, priority), job_id) in enumerate(zip(rows, job_ids)):
@@ -997,7 +998,7 @@ def submit_pending_jobs(
             break
 
         if not _claim(session, job_id):
-            continue  # deleted or judged since the tick began (admin reset-task)
+            continue  # deleted or judged since the tick began (rerun --task)
 
         result, called = _submit_job(session, scheduler, settings, job)
         sbatch_calls += called
@@ -1643,10 +1644,12 @@ def _generate_job_files(
         (job_path / name).write_text(text, encoding="utf-8")
 
     if attempt > 1 and previous_failed_job is not None:
-        _apply_retry_modifications(
+        actions = _apply_retry_modifications(
             session, job_path, task, previous_failed_job, attempt,
             rendered.charge, rendered.multiplicity, settings, default_maxcore=rendered.mem_per_core,
         )
+        job.retry_actions = json.dumps(actions)
+        session.add(job)
 
 
 def _fail_job(session: Session, job: ComputationJob, reason: str) -> None:
@@ -1755,10 +1758,11 @@ def _apply_retry_modifications(
     multiplicity: int,
     settings: Settings,
     default_maxcore: int = 1000,
-) -> None:
+) -> list[dict]:
     """Rewrite the job's generated input/submit files with the retry strategies of its run's failures.
 
     *default_maxcore* is the %maxcore that sized --mem for an input without one.
+    Returns what each strategy changed, in order ([] when nothing did or the files are missing).
     Raises :class:`TaskCannotRun` when the result would rerun a failure unchanged again.
     """
     from autodft.qm.orca.retry import FailureInfo, PerturbImaginaryMode, apply_retry_strategies, build_strategies
@@ -1766,7 +1770,7 @@ def _apply_retry_modifications(
     input_file, submit_file = job_path / "input.inp", job_path / "submit.cmd"
     if not input_file.exists() or not submit_file.exists():
         logger.warning("Cannot apply retry strategies: files missing in %s", job_path)
-        return
+        return []
     input_content = input_file.read_text(encoding="utf-8")
     submit_content = submit_file.read_text(encoding="utf-8")
 
@@ -1783,7 +1787,7 @@ def _apply_retry_modifications(
     # Missing cubes are a plotting hiccup: rerun unchanged, never escalate.
     prior_failures = [p for p in prior_failures if failed_checks(p.fail_reason) != {DENSITY_CUBES}]
     if not prior_failures:
-        return
+        return []
 
     def failure(job: ComputationJob) -> FailureInfo:
         return FailureInfo(
@@ -1797,10 +1801,11 @@ def _apply_retry_modifications(
     replayable = [s for s in strategies if not isinstance(s, PerturbImaginaryMode)]
     perturbations = [s for s in strategies if isinstance(s, PerturbImaginaryMode)]
     task_type = task.task_type.value
+    actions: list[dict] = []
     for prior in prior_failures:
         unchanged = (input_content, submit_content)
         input_content, submit_content = apply_retry_strategies(
-            task_type, failure(prior), input_content, submit_content, strategies=replayable,
+            task_type, failure(prior), input_content, submit_content, strategies=replayable, actions=actions,
         )
     latest = prior_failures[-1]
     # At its cap the MP2 response retry would rerun the failed job's resources;
@@ -1812,7 +1817,7 @@ def _apply_retry_modifications(
             raise TaskCannotRun(MP2_CAP_REACHED)
     if perturbations:
         input_content, submit_content = apply_retry_strategies(
-            task_type, failure(latest), input_content, submit_content, strategies=perturbations,
+            task_type, failure(latest), input_content, submit_content, strategies=perturbations, actions=actions,
         )
 
     # No strategy for this failure: one unchanged rerun, then the task fails.
@@ -1833,6 +1838,7 @@ def _apply_retry_modifications(
         "Applied retry strategies for job in %s (attempt %d) accumulating %s", job_path, attempt,
         [f"attempt {p.attempt}: {p.fail_reason}" for p in prior_failures],
     )
+    return actions
 
 
 def esd_role(state: MoleculeState) -> Optional[str]:

@@ -8,10 +8,10 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft import accounts, categories
+from autodft import accounts, categories, service
 from autodft.analysis import methods, reactivity, spectroscopy, state_analysis
 from autodft.api import project_jobs
-from autodft.api.routes import submit
+from autodft.api.identity import local_admin
 from autodft.cli.main import app as cli_app
 from autodft.config import Settings, set_active_settings
 from autodft.db import get_session, reset_engine
@@ -143,6 +143,8 @@ def _cli(env, *args: str) -> str:
     return result.output
 
 
+ADMIN = local_admin()
+
 READERS = {
     "state analysis": lambda env: _dump(state_analysis.analyze_project(PROJECT, use_cache=False)),
     "state analysis cache": lambda env: _dump(state_analysis.cache_signature(PROJECT)),
@@ -152,7 +154,7 @@ READERS = {
     "photophysics freeze": lambda env: _dump(spectroscopy.freeze(PROJECT, env["settings"])),
     "reactivity": lambda env: _dump([reactivity.has_reactivity(PROJECT), reactivity.reactivity_rows(PROJECT)]),
     "conformers": lambda env: _dump(PipelineExtractor(PROJECT).extract_results(all_conformers=True)),
-    "success rate": lambda env: _dump(PipelineExtractor(PROJECT).get_success_rate()),
+    "conformer results": lambda env: _dump(service.results(ADMIN, PROJECT, "conformers")),
     "summary rows": lambda env: _dump(PipelineExtractor(PROJECT)._summary_rows(True)),
     "export tree": lambda env: _export_files(env),
     "releases": lambda env: _in_session(lambda session: results.project_releases(session, PROJECT)),
@@ -167,10 +169,10 @@ READERS = {
     "api molecules": lambda env: _api(env, "/api/molecules"),
     "api project molecules": lambda env: _api(env, f"/api/molecules?project={PROJECT}"),
     "api users": lambda env: _api(env, "/api/admin/users"),
-    "cli molecules": lambda env: _cli(env, "status", "molecules", "--project", PROJECT),
-    "cli all molecules": lambda env: _cli(env, "status", "molecules"),
-    "cli overview": lambda env: _cli(env, "status", "overview"),
-    "cli progress": lambda env: _cli(env, "admin", "progress", "--project", PROJECT),
+    "cli molecules": lambda env: _cli(env, "search", "molecules", "--project", PROJECT),
+    "cli all molecules": lambda env: _cli(env, "search", "molecules"),
+    "cli overview": lambda env: _cli(env, "status"),
+    "cli progress": lambda env: _cli(env, "status", "--project", PROJECT),
 }
 
 
@@ -225,7 +227,7 @@ def test_a_host_never_answers_a_lookup_by_smiles(env):
     with get_session() as session:
         assert categories.present(session, PROJECT, "C") == set()
         assert categories.existing_conflict(session, PROJECT, "C", {categories.NMR}) is None
-        assert submit._state_descriptions(session, PROJECT, "C") == set()
+        assert service._state_descriptions(session, PROJECT, "C") == set()
         molecule = entrypoint_processor._get_or_create_molecule(session, "C", {"project_name": PROJECT}, "{}")
         assert molecule.id != host.id and molecule.kind is None
 

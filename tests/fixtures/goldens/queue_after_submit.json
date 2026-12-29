@@ -1,0 +1,13 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 5,
+   "smiles": "CCO",
+   "priority": 10,
+   "time_created": "<datetime>",
+   "processing_error": null
+  }
+ ]
+}

@@ -9,7 +9,6 @@ from sqlmodel import select
 
 from autodft import accounts
 from autodft.api import admin_ops, project_jobs
-from autodft.api.routes import admin as admin_routes
 from autodft.config import Settings
 from autodft.db import get_session
 from autodft.engine import transition_states as ts
@@ -89,7 +88,7 @@ def env(tmp_path, monkeypatch):
         ids["hnc_61"] = _species(session, "hnc", "[C-]#[NH+]", version="6.1")
         _species(session, "hcn", "C#N", project="eve/p")
 
-    monkeypatch.setattr(admin_routes, "_admin_scheduler", lambda settings: _Scheduler())
+    monkeypatch.setattr(admin_ops, "admin_scheduler", lambda settings: _Scheduler())
     with api_client(tmp_path, user="nho", project="p", seed=seed) as (client, owner, settings):
         keys["nho"] = owner
         yield client, keys, settings, ids
@@ -111,6 +110,21 @@ def _create(client, keys, ids, r=("hcn",), p=("hnc",), who="nho", **extra):
 def _count(model) -> int:
     with get_session() as session:
         return len(session.exec(select(model)).all())
+
+
+def test_a_dry_run_checks_the_reactions_and_creates_none(env):
+    from autodft import service
+    from autodft.api.identity import Identity
+
+    client, keys, _, ids = env
+    with get_session() as session:
+        nho = Identity(username="nho", is_admin=False, user_id=accounts.get_user_by_username(session, "nho").id)
+    spec = service.Submission(project="nho/p", reactions=[{"reactants": [ids["hcn"]], "products": [ids["hnc"]]}])
+    assert service.submit(nho, spec, dry_run=True)["reactions"] == []
+    assert _count(TsReaction) == 0
+    [reaction_id] = service.submit(nho, spec)["reactions"]
+    assert service.status(nho, reaction_id=reaction_id)["id"] == reaction_id
+    assert service.cancel(nho, reaction_id=reaction_id)["confirmation_required"] == "C#N>>[C-]#[NH+]"
 
 
 # -- access (C4) ---------------------------------------------------------------

@@ -8,7 +8,8 @@ import pytest
 from sqlmodel import select
 from typer.testing import CliRunner
 
-from autodft.cli.submit import _read_smiles, app
+from autodft.cli.main import app
+from autodft.cli.submit import _read_smiles
 from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.models.entrypoint import CalculationEntrypoint
@@ -19,10 +20,7 @@ runner = CliRunner()
 
 
 @pytest.fixture()
-def db(tmp_path, monkeypatch):
-    # submit's own init_db(load_settings(config)) must land on this same
-    # database even without --config, since AUTODFT_DATA_PATH outranks it.
-    monkeypatch.setenv("AUTODFT_DATA_PATH", str(tmp_path))
+def db(tmp_path, monkeypatch, site_config):
     settings = Settings()
     settings.storage.data_path = str(tmp_path)
     reset_engine()
@@ -31,8 +29,8 @@ def db(tmp_path, monkeypatch):
     reset_engine()
 
 
-def test_submit_uses_the_package_default_headers(db, empty_config):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p"])
+def test_submit_uses_the_package_default_headers(db, site_config):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p"])
     assert result.exit_code == 0, result.output
     with get_session() as session:
         entry = session.exec(select(CalculationEntrypoint)).one()
@@ -40,9 +38,9 @@ def test_submit_uses_the_package_default_headers(db, empty_config):
         assert entry.header_singlepoint == DEFAULT_HEADER_SINGLEPOINT
 
 
-def test_densities_flags_reach_the_entrypoint(db, empty_config):
+def test_densities_flags_reach_the_entrypoint(db, site_config):
     result = runner.invoke(app, [
-        "submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p",
+        "submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
         "--densities", "--no-spindens", "--density-grid", "50", "--eldens-file", "e.cube",
     ])
     assert result.exit_code == 0, result.output
@@ -54,21 +52,21 @@ def test_densities_flags_reach_the_entrypoint(db, empty_config):
     assert meta["density_eldens_file"] == "e.cube"
 
 
-def test_nbo_flag_needs_a_configured_executable(db, empty_config):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", "--nbo"])
+def test_nbo_flag_needs_a_configured_executable(db, site_config):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", "--nbo"])
     assert result.exit_code == 1
     assert "nbo_exe" in result.output
 
 
-def test_nbo_is_refused_before_the_smiles_as_in_a_batch(db, empty_config):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "C1CC", "--project", "p", "--nbo"])
+def test_nbo_is_refused_before_the_smiles_as_in_a_batch(db, site_config):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "C1CC", "--project", "p", "--nbo"])
     assert result.exit_code == 1
     assert "nbo_exe" in result.output
 
 
-def test_nbo_flag_reaches_the_entrypoint_when_configured(db, tmp_path):
+def test_nbo_flag_reaches_the_entrypoint_when_configured(db, tmp_path, site_config):
     config = tmp_path / "config.toml"
-    config.write_text('[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n')
+    config.write_text(site_config.read_text() + '[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n')
     result = runner.invoke(app, [
         "submit", "--smiles", "CCO", "--project", "p",
         "--nbo", "--nbo-keywords", "BNDIDX", "--config", str(config),
@@ -97,13 +95,13 @@ def test_config_selects_the_database_too(tmp_path):
     reset_engine()
 
 
-def test_submit_batch_densities_and_nbo_flags(db, tmp_path):
+def test_submit_batch_densities_and_nbo_flags(db, tmp_path, site_config):
     config = tmp_path / "config.toml"
-    config.write_text('[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n')
+    config.write_text(site_config.read_text() + '[orca]\nnbo_exe = "/path/to/nbo7.i8.exe"\n')
     csv_file = tmp_path / "mols.csv"
     csv_file.write_text("CCO\nCCN\n")
     result = runner.invoke(app, [
-        "submit-batch", "--file", str(csv_file), "--project", "p",
+        "submit", "--file", str(csv_file), "--project", "p",
         "--densities", "--nbo", "--config", str(config),
     ])
     assert result.exit_code == 0, result.output
@@ -117,20 +115,17 @@ def test_submit_batch_densities_and_nbo_flags(db, tmp_path):
 
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])
-def test_export_of_an_empty_project_says_nothing_to_export(db, tmp_path, fmt, empty_config):
-    from autodft.cli.admin import app as admin_app
-
+def test_export_of_an_empty_project_says_nothing_to_export(db, tmp_path, fmt, site_config):
     out = tmp_path / f"old.{fmt}"
     out.write_text("old\n", encoding="utf-8")
-    result = runner.invoke(admin_app, ["export", "--config", str(empty_config), "--project", "nho/none", "--format", fmt, "-o", str(out)])
+    result = runner.invoke(app, ["export", "--config", str(site_config), "--project", "nho/none", "--format", fmt, "-o", str(out)])
     assert result.exit_code == 0, result.output
     assert "Nothing to export" in result.output and "Exported to" not in result.output
     assert not out.exists()
 
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])
-def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, empty_config):
-    from autodft.cli.admin import app as admin_app
+def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, site_config):
     from autodft.models.molecule import Molecule
 
     with get_session() as session:
@@ -138,15 +133,14 @@ def test_export_of_an_archived_project_keeps_its_file(db, tmp_path, fmt, empty_c
         session.commit()
     out = tmp_path / f"kept.{fmt}"
     out.write_text("kept\n", encoding="utf-8")
-    result = runner.invoke(admin_app, ["export", "--config", str(empty_config), "--project", "nho/arch", "--format", fmt, "-o", str(out)])
+    result = runner.invoke(app, ["export", "--config", str(site_config), "--project", "nho/arch", "--format", fmt, "-o", str(out)])
     assert result.exit_code == 1
     assert "archived" in result.output
     assert out.read_text(encoding="utf-8") == "kept\n"
 
 
 @pytest.mark.parametrize("kind", ["archive", "export_files"])
-def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, empty_config):
-    from autodft.cli.admin import app as admin_app
+def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, site_config):
     from autodft.models import Molecule, ProjectJob, ProjectJobKind, ProjectJobStatus
 
     with get_session() as session:
@@ -157,11 +151,11 @@ def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, empty_config
         job_id = job.id
     out = tmp_path / "kept.csv"
     out.write_text("kept\n", encoding="utf-8")
-    config = ["--config", str(empty_config)]
+    config = ["--config", str(site_config)]
     commands = [["export", *config, "--project", "nho/busy", "-o", str(out)],
-                ["export-files", *config, "--project", "nho/busy", "-o", str(tmp_path / "tree")]]
+                ["export", *config, "--project", "nho/busy", "--format", "files", "-o", str(tmp_path / "tree")]]
     for args in commands:
-        result = runner.invoke(admin_app, args)
+        result = runner.invoke(app, args)
         assert result.exit_code == 1, result.output
         assert ("Export and Delete is running" if kind == "archive" else "export_files job") in result.output
     assert out.read_text(encoding="utf-8") == "kept\n" and not (tmp_path / "tree").exists()
@@ -170,7 +164,7 @@ def test_exports_wait_for_a_running_project_job(db, tmp_path, kind, empty_config
         session.get(ProjectJob, job_id).status = ProjectJobStatus.failed
         session.commit()
     for args in commands:
-        assert runner.invoke(admin_app, args).exit_code == 0
+        assert runner.invoke(app, args).exit_code == 0
 
 
 def _entries():
@@ -186,8 +180,8 @@ def _project(name):
 
 
 @pytest.mark.parametrize("smiles", ["not-a-smiles", "C" * 600])
-def test_submit_refuses_a_smiles_the_api_refuses(db, empty_config, smiles):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", smiles, "--project", "p"])
+def test_submit_refuses_a_smiles_the_api_refuses(db, site_config, smiles):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", smiles, "--project", "p"])
     assert result.exit_code == 1, result.output
     assert _entries() == [] and _project("admin/p") is None
 
@@ -204,10 +198,10 @@ def test_a_smiles_header_is_read_as_one(tmp_path, text, expected):
     assert _read_smiles(csv_file) == expected
 
 
-def test_submit_batch_queues_nothing_when_one_line_is_refused(db, empty_config, tmp_path):
+def test_submit_batch_queues_nothing_when_one_line_is_refused(db, site_config, tmp_path):
     csv_file = tmp_path / "m.csv"
     csv_file.write_text("CCO\nnot-a-smiles\nCCN\n")
-    result = runner.invoke(app, ["submit-batch", "--config", str(empty_config), "--file", str(csv_file),
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--file", str(csv_file),
                                  "--project", "p"])
     assert result.exit_code == 1
     assert "not-a-smiles" in result.output
@@ -215,49 +209,49 @@ def test_submit_batch_queues_nothing_when_one_line_is_refused(db, empty_config, 
 
 
 @pytest.mark.parametrize("args", [["--priority", "0"], ["--priority", "1001"], ["--max-conformers-s0", "-1"]])
-def test_submit_bounds_priority_and_conformers(db, empty_config, args):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p", *args])
+def test_submit_bounds_priority_and_conformers(db, site_config, args):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
     assert result.exit_code == 1, result.output
     assert _entries() == []
 
 
-def test_submit_waits_for_a_running_project_job(db, empty_config):
+def test_submit_waits_for_a_running_project_job(db, site_config):
     from autodft.models import ProjectJob, ProjectJobKind, ProjectJobStatus
 
     with get_session() as session:
         session.add(ProjectJob(qualified_name="admin/p", kind=ProjectJobKind.archive, status=ProjectJobStatus.running))
         session.commit()
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p"])
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p"])
     assert result.exit_code == 1
     assert "Export and Delete is running" in result.output
     assert _entries() == []
 
 
-def test_a_refused_header_file_creates_no_project(db, empty_config, tmp_path):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO", "--project", "p",
+def test_a_refused_header_file_creates_no_project(db, site_config, tmp_path):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p",
                                  "--header-opt", str(tmp_path / "missing.inp")])
     assert result.exit_code == 1
     assert _project("admin/p") is None
 
 
-def test_submit_refuses_a_conflict_with_an_existing_molecule(db, empty_config):
+def test_submit_refuses_a_conflict_with_an_existing_molecule(db, site_config):
     from autodft.models import Molecule
 
     with get_session() as session:
         session.add(Molecule(smiles="c1ccccc1", project_name="admin/p"))
         session.commit()
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "c1ccccc1", "--project", "p",
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "c1ccccc1", "--project", "p",
                                  "--uvvis"])
     assert result.exit_code == 1, result.output
     assert _entries() == []
 
 
-def test_it_lands_in_the_named_users_namespace(db, empty_config):
+def test_it_lands_in_the_named_users_namespace(db, site_config):
     from autodft import accounts
 
     with get_session() as session:
         accounts.create_user(session, "mhoffmann")
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO",
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO",
                                  "--project", "screening", "--user", "mhoffmann"])
     assert result.exit_code == 0, result.output
     meta = json.loads(_entries()[0].request_metadata)
@@ -265,8 +259,8 @@ def test_it_lands_in_the_named_users_namespace(db, empty_config):
     assert _project("mhoffmann/screening") is not None
 
 
-def test_an_unknown_user_is_refused(db, empty_config):
-    result = runner.invoke(app, ["submit", "--config", str(empty_config), "--smiles", "CCO",
+def test_an_unknown_user_is_refused(db, site_config):
+    result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO",
                                  "--project", "screening", "--user", "nobody"])
     assert result.exit_code == 1
     assert "No user named" in result.output and _entries() == []

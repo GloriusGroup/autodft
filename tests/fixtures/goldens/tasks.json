@@ -1,0 +1,321 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 35,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 10,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 34,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 10,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 33,
+   "task_type": "ts_neb",
+   "status": "failed",
+   "state_id": 9,
+   "smiles": "[C-]#[NH+]>>C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 32,
+   "task_type": "ts_singlepoint",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 31,
+   "task_type": "ts_singlepoint",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 30,
+   "task_type": "ts_opt",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 29,
+   "task_type": "ts_confsearch",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 28,
+   "task_type": "ts_irc",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 27,
+   "task_type": "ts_opt",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 26,
+   "task_type": "ts_neb",
+   "status": "failed",
+   "state_id": 9,
+   "smiles": "[C-]#[NH+]>>C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 25,
+   "task_type": "ts_neb",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 24,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 7,
+   "smiles": "[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 23,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 7,
+   "smiles": "[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 22,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 6,
+   "smiles": "C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 21,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 6,
+   "smiles": "C#N",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 20,
+   "task_type": "singlepoint_vert_ox",
+   "status": "successful",
+   "state_id": 4,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 19,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 4,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 18,
+   "task_type": "singlepoint_vert_red",
+   "status": "successful",
+   "state_id": 3,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 17,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 3,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 16,
+   "task_type": "singlepoint_vert_spin_change",
+   "status": "successful",
+   "state_id": 2,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 15,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 2,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 14,
+   "task_type": "singlepoint_uvvis",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 13,
+   "task_type": "singlepoint_vert_spin_change",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 12,
+   "task_type": "singlepoint_vert_red",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 11,
+   "task_type": "singlepoint_vert_ox",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 10,
+   "task_type": "singlepoint",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 5,
+   "task_type": "optimization",
+   "status": "failed",
+   "state_id": 5,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 9,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 4,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 8,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 3,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 7,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 2,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 6,
+   "task_type": "optimization",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 4,
+   "task_type": "confsearch",
+   "status": "successful",
+   "state_id": 4,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 3,
+   "task_type": "confsearch",
+   "status": "successful",
+   "state_id": 3,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 2,
+   "task_type": "confsearch",
+   "status": "successful",
+   "state_id": 2,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 1,
+   "task_type": "confsearch",
+   "status": "successful",
+   "state_id": 1,
+   "smiles": "CCC(C)=O",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  }
+ ]
+}

@@ -162,11 +162,11 @@ class TestLifecycle:
         monkeypatch.setattr(extractor.PipelineExtractor, "export_summary_csv",
                             lambda self, target, all_conformers=False: seen.append(self.settings))
         settings = env["settings"]
-        project_jobs._execute(ProjectJobKind.export_csv, PROJECT, {}, settings)
-        project_jobs._execute(ProjectJobKind.export_xlsx, PROJECT, {}, settings)
-        project_jobs._execute(ProjectJobKind.export_photophysics, PROJECT, {}, settings)
+        project_jobs.execute(ProjectJobKind.export_csv, PROJECT, {}, settings)
+        project_jobs.execute(ProjectJobKind.export_xlsx, PROJECT, {}, settings)
+        project_jobs.execute(ProjectJobKind.export_photophysics, PROJECT, {}, settings)
         with pytest.raises(ValueError, match="TMS"):
-            project_jobs._execute(ProjectJobKind.archive, PROJECT, {}, settings)
+            project_jobs.execute(ProjectJobKind.archive, PROJECT, {}, settings)
         assert seen == [settings] * 4
 
 

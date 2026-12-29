@@ -389,7 +389,7 @@ def test_archiving_a_project_with_reactions_archives_its_hosts(db, monkeypatch):
 
     reaction = _reaction(db)
     monkeypatch.setattr(project_jobs, "_wait_for_quiescence", lambda name: None)
-    summary = project_jobs._execute(ProjectJobKind.archive, PROJECT, {}, db)
+    summary = project_jobs.execute(ProjectJobKind.archive, PROJECT, {}, db)
     with get_session() as session:
         assert project_is_archived(session, PROJECT) is True
         host = session.get(Molecule, reaction.host_molecule_id)

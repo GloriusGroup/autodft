@@ -13,6 +13,14 @@ if TYPE_CHECKING:
     from autodft.models.task import ComputationTask
 
 
+# How states list: ground, excited, then ions; others after, by name.
+STATE_ORDER = {"S0": 0, "S1": 1, "T1": 2, "T1_esd": 3, "ox": 4, "red": 5}
+
+
+def state_order(state: "MoleculeState") -> tuple[int, str]:
+    return (STATE_ORDER.get(state.description, 99), state.description)
+
+
 class MoleculeState(SQLModel, table=True):
     __tablename__ = "molecule_states"
 

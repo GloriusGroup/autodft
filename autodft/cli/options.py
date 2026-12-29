@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import json
+from typing import Annotated, Optional
 
 import typer
 from rich.console import Console
@@ -24,8 +25,8 @@ def required_config_option():
 
 
 def cli_settings(config: Optional[str]):
-    """Settings of *config*; exit 1 when controller.lock names another host (SQLite on NFS: one host only)."""
-    from autodft.config import load_cli_settings
+    """Settings of *config*, registered; exit 1 when controller.lock names another host (SQLite on NFS: one host only)."""
+    from autodft.config import load_cli_settings, set_active_settings
     from autodft.controller_lock import describe, other_host
 
     settings = load_cli_settings(config)
@@ -36,6 +37,16 @@ def cli_settings(config: Optional[str]):
             "run this there, as the database may be opened from one host only."
         )
         raise typer.Exit(code=1)
+    set_active_settings(settings)  # the library's verbs read these
+    return settings
+
+
+def cli_database(config: Optional[str]):
+    """:func:`cli_settings` with the database bound to them, for the library's verbs."""
+    from autodft.db import get_engine
+
+    settings = cli_settings(config)
+    get_engine(settings)
     return settings
 
 
@@ -61,3 +72,30 @@ def require_known_project(project: Optional[str]) -> None:
     if known is None:
         console.print(f"[red]No project {project!r}.[/red] Name it as owner/project, e.g. admin/{project}.")
         raise typer.Exit(code=1)
+
+
+# --json prints exactly what the verb returns; Annotated, so a direct call defaults to False.
+JsonFlag = Annotated[bool, typer.Option("--json", help="Print the result as JSON")]
+DryRunFlag = Annotated[bool, typer.Option("--dry-run", help="Check and plan only; write nothing")]
+
+
+def call(verb, *args, as_json: bool = False, refused: str = "", **kwargs):
+    """``verb(*args, **kwargs)``, printed as JSON with *as_json*; a refusal is printed (its body and ``status``
+    with *as_json*, else its rejected lines and *refused* + detail) and exits 1."""
+    from rich.markup import escape
+
+    from autodft.refusals import Refused
+
+    try:
+        result = verb(*args, **kwargs)
+    except Refused as exc:
+        if as_json:
+            typer.echo(json.dumps({**exc.body(), "status": exc.status}))
+        else:
+            for line in exc.extra.get("rejected", []):
+                console.print(f"[red]{escape(line['detail'] + ' — ' + line['smiles'])}[/red]")
+            console.print(f"[red]{escape(refused + exc.detail)}[/red]")
+        raise typer.Exit(code=1)
+    if as_json:
+        typer.echo(json.dumps(result))
+    return result

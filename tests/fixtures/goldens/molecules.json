@@ -1,0 +1,41 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "id": 7,
+   "smiles": "CCC(C)=O",
+   "project_name": "nho/dens",
+   "created_at": "<datetime>",
+   "state_count": 1
+  },
+  {
+   "id": 4,
+   "smiles": "[C-]#[NH+]",
+   "project_name": "nho/ts",
+   "created_at": "<datetime>",
+   "state_count": 1
+  },
+  {
+   "id": 3,
+   "smiles": "C#N",
+   "project_name": "nho/ts",
+   "created_at": "<datetime>",
+   "state_count": 1
+  },
+  {
+   "id": 2,
+   "smiles": "CCC(C)=O",
+   "project_name": "nho/fail",
+   "created_at": "<datetime>",
+   "state_count": 1
+  },
+  {
+   "id": 1,
+   "smiles": "CCC(C)=O",
+   "project_name": "nho/p",
+   "created_at": "<datetime>",
+   "state_count": 4
+  }
+ ]
+}

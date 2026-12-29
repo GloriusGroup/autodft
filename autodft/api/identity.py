@@ -2,7 +2,7 @@
 
 Resolution happens once, in the auth middleware, and is stashed on
 ``request.state.identity``. Handlers reach it through the
-:func:`current_identity` dependency rather than re-parsing headers.
+``routes.common.current_identity`` dependency rather than re-parsing headers.
 
 Two credentials resolve to an identity, and both name a person:
 
@@ -27,9 +27,8 @@ from __future__ import annotations
 import hmac
 import logging
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from fastapi import HTTPException, Request
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
@@ -43,10 +42,15 @@ from autodft.models.molecule import Molecule
 from autodft.models.state import MoleculeState
 from autodft.models.task import ComputationTask
 from autodft.models.user import Project, User
+from autodft.refusals import Refused
+
+if TYPE_CHECKING:
+    from fastapi import Request
 
 logger = logging.getLogger(__name__)
 
 API_KEY_HEADER = "X-AutoDFT-API-Key"
+ADMIN_ONLY = "This operation requires the admin account."
 
 # How long a "last seen" write may wait for the write lock before it is skipped.
 TOUCH_BUSY_TIMEOUT_MS = 1000
@@ -59,6 +63,11 @@ class Identity:
     username: str
     is_admin: bool
     user_id: Optional[int] = None
+
+
+def local_admin() -> Identity:
+    """The admin, for a caller with a shell on the controller (CLI, examples)."""
+    return Identity(username=accounts.ADMIN_USERNAME, is_admin=True)
 
 
 def _bearer_key(request: Request) -> str:
@@ -127,34 +136,10 @@ def _record_seen(session: Session, user: User) -> None:
         logger.info("Skipped the last-seen update for user %s: %s", user_id, exc)
 
 
-# ----------------------------------------------------------------------
-# Dependencies
-# ----------------------------------------------------------------------
-
-
-def current_identity(request: Request) -> Identity:
-    """The caller, as resolved by the auth middleware.
-
-    The middleware rejects unauthenticated requests before any handler
-    runs, so reaching a handler without an identity is a wiring bug
-    rather than an authentication failure -- hence 500, not 401.
-    """
-    identity = getattr(request.state, "identity", None)
-    if identity is None:
-        raise HTTPException(
-            status_code=500,
-            detail="No identity on the request; the auth middleware did not run.",
-        )
-    return identity
-
-
 def require_admin(identity: Identity) -> None:
     """Refuse a non-admin caller."""
     if not identity.is_admin:
-        raise HTTPException(
-            status_code=403,
-            detail="This operation requires the admin account.",
-        )
+        raise Refused(ADMIN_ONLY, 403)
 
 
 # ----------------------------------------------------------------------
@@ -229,13 +214,13 @@ def resolve_project(session: Session, identity: Identity, name: str) -> str:
     that bare name.
 
     Raises:
-        HTTPException: 404 when it does not resolve to something visible.
+        Refused: 404 when it does not resolve to something visible.
             Deliberately 404 and not 403: a 403 would confirm that someone
             else's project exists.
     """
     qualified = _candidate(session, identity, name)
     if qualified is None or not may_see_project(session, identity, qualified):
-        raise HTTPException(status_code=404, detail=f"No project named {name!r}.")
+        raise Refused(f"No project named {name!r}.", 404)
     return qualified
 
 
@@ -267,14 +252,8 @@ def _candidate(session: Session, identity: Identity, name: str) -> Optional[str]
     if len(matches) == 1:
         return matches[0].qualified_name
     if len(matches) > 1:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"{name!r} is ambiguous -- "
-                + ", ".join(sorted(m.qualified_name for m in matches))
-                + ". Address it as 'owner/project'."
-            ),
-        )
+        raise Refused(f"{name!r} is ambiguous -- {', '.join(sorted(m.qualified_name for m in matches))}. "
+                      "Address it as 'owner/project'.", 409)
     # No project row: it may still be a legacy name that never migrated.
     return name
 
@@ -283,5 +262,5 @@ def require_molecule(session: Session, identity: Identity, molecule_id: int) -> 
     """Fetch a molecule the caller may see, or raise 404."""
     molecule = session.get(Molecule, molecule_id)
     if molecule is None or not may_see_project(session, identity, molecule.project_name):
-        raise HTTPException(status_code=404, detail=f"Molecule {molecule_id} not found")
+        raise Refused(f"Molecule {molecule_id} not found", 404)
     return molecule

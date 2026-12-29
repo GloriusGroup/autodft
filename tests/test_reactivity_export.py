@@ -209,7 +209,7 @@ def test_no_workbook_without_a_reactivity_molecule(db):
 
 def test_export_reactivity_job(db):
     _standard(db)
-    result = project_jobs._execute(ProjectJobKind.export_reactivity, PROJECT, {"all_conformers": True}, db)
+    result = project_jobs.execute(ProjectJobKind.export_reactivity, PROJECT, {"all_conformers": True}, db)
     assert (result["format"], result["downloadable"]) == ("reactivity", True)
     assert Path(result["path"]) == _root(db) / "p_reactivity.xlsx"
     data = json.loads(Path(result["json_path"]).read_text())

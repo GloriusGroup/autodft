@@ -1,0 +1,33 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": [
+  {
+   "name": "nho/dens",
+   "molecules": 1,
+   "tasks_total": 2,
+   "tasks_failed": 0,
+   "tasks_successful": 2,
+   "archived": false,
+   "protected": false
+  },
+  {
+   "name": "nho/p",
+   "molecules": 1,
+   "tasks_total": 19,
+   "tasks_failed": 0,
+   "tasks_successful": 19,
+   "archived": true,
+   "protected": false
+  },
+  {
+   "name": "nho/ts",
+   "molecules": 2,
+   "tasks_total": 11,
+   "tasks_failed": 0,
+   "tasks_successful": 11,
+   "archived": false,
+   "protected": false
+  }
+ ]
+}

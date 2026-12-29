@@ -1,0 +1,21 @@
+{
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "molecules": 5,
+  "tasks": {
+   "created": 0,
+   "pending": 0,
+   "successful": 32,
+   "failed": 3
+  },
+  "jobs": {
+   "COMPLETED": 33
+  },
+  "job_groups": {
+   "running": 0,
+   "pending": 0
+  },
+  "queue_length": 0
+ }
+}

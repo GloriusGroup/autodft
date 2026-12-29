@@ -32,7 +32,7 @@ def settings(project):
 
 def _archive(settings, monkeypatch):
     monkeypatch.setattr(project_jobs, "_wait_for_quiescence", lambda name: None)
-    return project_jobs._execute(ProjectJobKind.archive, "nho/p", {}, settings)
+    return project_jobs.execute(ProjectJobKind.archive, "nho/p", {}, settings)
 
 
 def _without_archived(payload):

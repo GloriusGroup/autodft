@@ -10,8 +10,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from autodft import accounts
 from autodft.api.auth import COOKIE_NAME, issue_token
-from autodft.api.identity import Identity, current_identity
-from autodft.api.routes.common import templates
+from autodft.api.identity import Identity
+from autodft.api.routes.common import current_identity, templates
 from autodft.config import get_active_settings
 from autodft.db import get_session
 
