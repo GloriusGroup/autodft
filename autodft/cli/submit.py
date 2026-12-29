@@ -301,6 +301,27 @@ def _read_reactions(path: Path) -> list[dict]:
     return specs
 
 
+def _submitted(username: str, spec: Submission, dry_run: bool) -> dict:
+    """``service.submit`` as the operator, who may set priority and header text as admin may; an Extend or
+    TS reaction reaches only *username*'s own projects."""
+    if spec.extend or spec.reactions:
+        _project_of_user(username, spec.project)
+    return service.submit(Identity(username=username, is_admin=True), spec, dry_run=dry_run, atomic=True)
+
+
+def _project_of_user(username: str, project: str) -> str:
+    """*project* as account *username* may use it; Refused 404 for another user's project or no such account."""
+    from autodft import accounts
+    from autodft.db import get_session
+    from autodft.refusals import Refused
+
+    with get_session() as session:
+        user = accounts.get_user_by_username(session, username)
+    if user is None:
+        raise Refused(f"No user named {username!r}.", 404)
+    return service.project_name(Identity(username=user.username, is_admin=user.is_admin, user_id=user.id), project)
+
+
 @_with_shared_options
 def submit(
     options: dict,
@@ -346,10 +367,8 @@ def submit(
     if (ts or extend) and "/" not in project:
         project = f"{options['user']}/{project}"
     init_db(settings)
-    # The operator on the controller may set priority and header text, as admin may.
-    found = call(service.submit, Identity(username=options["user"], is_admin=True),
-                 submit_request(options, project, **fields), dry_run=dry_run, atomic=True, as_json=as_json,
-                 refused="Nothing created: " if ts else "")
+    found = call(_submitted, options["user"], submit_request(options, project, **fields), dry_run=dry_run,
+                 as_json=as_json, refused="Nothing created: " if ts else "")
     if as_json:
         return
     for check in found["validation"].values():

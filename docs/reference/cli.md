@@ -39,7 +39,7 @@ See [Submitting](../guide/submitting.md).
 | `--extend` | add the requested states and categories to the project's molecules (all, or `--smiles`/`--file`) |
 | `--reactions` | TS reactions CSV: `reactants`, `products`, optional `multiplicity`, `mapped_smiles` |
 | `--reactants`, `--products`, `--mult`, `--mapped-smiles` | one TS reaction from state IDs |
-| `--user` | account to submit as (default `admin`) |
+| `--user` | account to submit as (default `admin`); `--extend` and TS reactions reach only its own projects (else 404 `not_found`), admin reaches every one |
 | `--priority` | 1–1000, higher first (default 10) |
 | `--request-t1`, `--request-ox`, `--request-red` | extra states |
 | `--skip-confsearch`, `--seed-from-s0`, `--verticals-lowest-s0` | conformer-search shortcuts |

@@ -26,6 +26,8 @@ def ids(tmp_path, monkeypatch, site_config):
     reset_engine()
     init_test_db(settings)
     with get_session() as session:
+        user, _ = accounts.create_user(session, "nho")
+        accounts.get_or_create_project(session, user, "p")
         out = {name: _species(session, name, smiles) for name, smiles in (
             ("hcn", "C#N"), ("hnc", "[C-]#[NH+]"), ("butadiene", "C=CC=C"), ("ethylene", "C=C"),
             ("cyclohexene", "C1=CCCCC1"))}
