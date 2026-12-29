@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 import time
@@ -19,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 from autodft import service  # noqa: E402
 from autodft.analysis import densities  # noqa: E402
 from autodft.api.identity import Identity  # noqa: E402
-from autodft.api.mcp_server import MAX_BYTES, build_server  # noqa: E402
+from autodft.api.mcp_server import build_server  # noqa: E402
 from autodft.schemas import Operation  # noqa: E402
 from tests.test_rest_goldens import _seed  # noqa: E402
 
@@ -144,8 +143,7 @@ def test_the_seven_verbs_are_the_tools_with_their_hints_and_no_caller():
     assert {"failed", "COMPLETED", "running", "all"} <= set(status["enum"])
     assert {"optimization", "ts_neb", "singlepoint"} <= set(kind["enum"])
     assert set(Operation.model_fields) <= set(tools["export"].output_schema["properties"])
-    [max_bytes] = [s for s in tools["results"].input_schema["properties"]["max_bytes"]["anyOf"] if "maximum" in s]
-    assert max_bytes["maximum"] == MAX_BYTES
+    assert {"offset", "max_bytes"}.isdisjoint(tools["results"].input_schema["properties"])
 
 
 def _properties(schema, where):
@@ -165,8 +163,22 @@ def test_every_tool_argument_and_spec_field_is_described_and_descriptions_are_de
                    if not (prop.get("description") or "").strip()]
     assert undescribed == []
     for tool in tools:
-        assert tool.description.startswith("Use to "), tool.name
-        assert not [line for line in tool.description.splitlines() if line[:1].isspace()], tool.name
+        lines = tool.description.splitlines()
+        assert lines[0].startswith("Use to ") and lines[1].startswith("Next: "), tool.name
+        assert not [line for line in lines if line[:1].isspace()], tool.name
+
+
+def test_the_instructions_are_a_short_playbook_ending_in_the_docs():
+    async def main():
+        async with Client(build_server()) as client:
+            return client.instructions
+    lines = anyio.run(main).splitlines()
+    assert len(lines) <= 10 and sum(map(len, lines)) <= 1200 and max(map(len, lines)) <= 120
+    assert "autodft://docs/" in lines[-1] and "https://niklashoelter.github.io/autodft/" in lines[-1]
+    text = " ".join(lines)
+    for step in ("dry_run=True", "rejected", "status(project)", "results(", "spec.reactions", "status(reaction_id)",
+                 "confirm", "export", "detail="):
+        assert step in text, step
 
 
 # -- each tool round-trips ---------------------------------------------------------
@@ -174,15 +186,16 @@ def test_every_tool_argument_and_spec_field_is_described_and_descriptions_are_de
 
 @pytest.mark.parametrize("name, args, verb", [
     ("status", {"project": "nho:p"}, lambda who, ids: service.status(who, project="nho:p")),
-    ("status", {"molecule_id": "molecule_id"}, lambda who, ids: service.status(who, molecule_id=ids["molecule_id"])),
-    ("status", {"project": "nho:ts", "reaction_id": "reaction_id"},
+    ("status", {"molecule_id": "molecule_id", "detail": "detailed"},
+     lambda who, ids: service.status(who, molecule_id=ids["molecule_id"])),
+    ("status", {"project": "nho:ts", "reaction_id": "reaction_id", "detail": "detailed"},
      lambda who, ids: service.status(who, project="nho:ts", reaction_id=ids["reaction_id"])),
     ("search", {"kind": "tasks", "project": "nho:p", "status": "successful", "limit": 5},
      lambda who, ids: service.search(who, "tasks", project="nho:p", status="successful", limit=5)),
     ("search", {"kind": "reactions", "project": "nho:ts"},
      lambda who, ids: service.search(who, "reactions", project="nho:ts")),
     ("results", {"project": "nho:p", "view": "energies"}, lambda who, ids: service.results(who, "nho:p", "energies")),
-    ("results", {"project": "nho:p", "view": "conformers", "molecule_id": "molecule_id"},
+    ("results", {"project": "nho:p", "view": "conformers", "molecule_id": "molecule_id", "detail": "detailed"},
      lambda who, ids: service.results(who, "nho:p", "conformers", molecule_id=ids["molecule_id"])),
     ("rerun", {"project": "nho:ts", "reaction_id": "failed_reaction", "dry_run": True},
      lambda who, ids: service.rerun(who, project="nho:ts", reaction_id=ids["failed_reaction"], dry_run=True)),
@@ -205,17 +218,19 @@ def test_submit_plans_and_queues(seeded, nho):
     assert [q["id"] for q in found["items"]] == [queued["queued"][0]["id"]]
 
 
-def test_an_export_runs_in_the_background_and_its_file_is_fetched(seeded, nho):
+def test_an_export_runs_in_the_background_and_names_its_download(seeded, nho):
     started = _ok(_one(nho, "export", {"project": "nho:p", "format": "csv"}))
     Operation.model_validate(started)
     assert started["id"] is not None and started["kind"] == "export_csv"
     op = _poll(nho, started["id"])
     assert op["status"] == "successful", op
+    route = f"/api/jobs/{started['id']}/download"
+    assert op["download"] == {"method": "GET", "path": route, "url": None}
     got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "operation_id": started["id"]}))
     with open(op["result"]["path"], "rb") as fh:
-        assert got["content"].encode() == fh.read()
-    assert got["encoding"] == "utf-8" and not got["truncated"] and got["filename"].endswith(".csv")
-    assert "path" not in got
+        size = len(fh.read())
+    assert got == {"filename": op["result"]["path"].rsplit("/", 1)[1], "bytes": size,
+                   "download": {"method": "GET", "path": route, "url": None}}
 
 
 def _poll(identity, operation_id: int, timeout: float = 60) -> dict:
@@ -227,70 +242,44 @@ def _poll(identity, operation_id: int, timeout: float = 60) -> dict:
         time.sleep(0.2)
 
 
-def test_a_workbook_export_comes_base64(seeded, nho):
-    started = _ok(_one(nho, "export", {"project": "nho:p", "format": "xlsx"}))
-    assert _poll(nho, started["id"])["status"] == "successful"
-    got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "operation_id": started["id"]}))
-    assert got["encoding"] == "base64" and base64.b64decode(got["content"])[:2] == b"PK"
+def test_a_files_export_names_no_download(seeded, nho):
+    started = _ok(_one(nho, "export", {"project": "nho:p", "format": "files"}))
+    op = _poll(nho, started["id"])
+    assert op["status"] == "successful" and "download" not in op
 
 
 # -- files -------------------------------------------------------------------------
 
 
-def test_file_content_is_capped_and_pages(seeded, nho):
-    args = {"project": "nho:p", "view": "file", "task_id": seeded.ids["s0_optimization"], "file": "out"}
-    path = service.results(nho, "nho:p", "file", task_id=seeded.ids["s0_optimization"], file="out")["path"]
-    with open(path, "rb") as fh:
-        whole = fh.read()
-    first, rest, past = _inproc(nho, ("results", {**args, "max_bytes": 10}),
-                                ("results", {**args, "offset": 10, "max_bytes": MAX_BYTES}),
-                                ("results", {**args, "offset": len(whole)}))
-    first, rest, past = _ok(first), _ok(rest), _ok(past)
-    assert (first["length"], first["truncated"], first["bytes"]) == (10, True, len(whole))
-    assert not rest["truncated"] and (first["content"] + rest["content"]).encode() == whole
-    assert (past["length"], past["content"], past["truncated"]) == (0, "", False)
-    assert _one(nho, "results", {**args, "max_bytes": MAX_BYTES + 1}).is_error
+@pytest.mark.parametrize("project, target, method, route", [
+    ("nho:p", {"task_id": "s0_optimization", "file": "out"}, "GET", "/api/projects/nho:p/tasks/{task_id}/files/out"),
+    ("nho:p", {"task_id": "s0_optimization", "file": "xyz"}, "GET", "/api/projects/nho:p/tasks/{task_id}/files/xyz"),
+    ("nho:dens", {"task_id": "dens_singlepoint", "file": "eldens"}, "POST",
+     "/api/projects/nho:dens/densities/{task_id}/eldens"),
+    ("nho:ts", {"reaction_id": "reaction_id", "file": "mep"}, "GET", "/api/projects/nho:ts/ts/{reaction_id}/files/mep"),
+])
+def test_a_file_is_named_with_its_download_never_its_content(seeded, nho, project, target, method, route):
+    args = {k: seeded.ids[v] if k.endswith("_id") else v for k, v in target.items()}
+    got = _ok(_one(nho, "results", {"project": project, "view": "file", **args}))
+    found = service.results(nho, project, "file", **args)
+    assert got == {"filename": found["filename"], "bytes": found["bytes"],
+                   "download": {"method": method, "path": route.format(**args), "url": None}}
 
 
-def test_a_text_page_ends_on_a_whole_character(seeded, nho, tmp_path, monkeypatch):
-    path = tmp_path / "output.out"
-    path.write_bytes("aé€😀b".encode())  # 1 + 2 + 3 + 4 + 1 bytes
-    found = {"path": str(path), "filename": "x.out", "bytes": path.stat().st_size}
-    monkeypatch.setattr(service, "results", lambda *args, **kwargs: found)
-    args = {"project": "nho:p", "view": "file", "task_id": seeded.ids["s0_optimization"], "file": "out"}
-    text, offset = "", 0
-    while True:
-        page = _ok(_one(nho, "results", {**args, "offset": offset, "max_bytes": 4}))
-        text, offset = text + page["content"], offset + page["length"]
-        if not page["truncated"]:
-            break
-    assert text == "aé€😀b"
-    first = _ok(_one(nho, "results", {**args, "max_bytes": 2}))
-    assert (first["content"], first["length"]) == ("a", 1)
-
-
-def test_a_file_gone_before_it_is_read_is_not_found(seeded, nho, tmp_path, monkeypatch):
-    gone = {"path": str(tmp_path / "gone" / "output.out"), "filename": "x.out", "bytes": 5}
-    monkeypatch.setattr(service, "results", lambda *args, **kwargs: gone)
-    body = _refused(_one(nho, "results", {"project": "nho:p", "view": "file", "task_id": 1, "file": "out"}),
-                    404, "not_found")
-    assert body["detail"] == "The file is no longer on disk." and str(tmp_path) not in json.dumps(body)
-
-
-def test_paging_is_for_the_file_view(seeded, nho):
+def test_the_file_view_takes_no_paging(seeded, nho):
     for extra in ({"offset": 0}, {"max_bytes": 10}):
-        _refused(_one(nho, "results", {"project": "nho:p", "view": "energies", **extra}), 400, "invalid_request")
+        body = _refused(_one(nho, "results", {"project": "nho:p", "view": "file", "file": "out",
+                                              "task_id": seeded.ids["s0_optimization"], **extra}),
+                        400, "invalid_request")
+        assert "Unknown argument" in body["detail"]
 
 
-def test_a_reaction_file_is_reachable(seeded, nho):
-    got = _ok(_one(nho, "results", {"project": "nho:ts", "view": "file", "reaction_id": seeded.ids["reaction_id"],
-                                    "file": "mep"}))
-    assert got["content"] == "MEP\n" and got["filename"].startswith(f"ts{seeded.ids['reaction_id']}_task")
+def test_a_missing_reaction_file_is_not_found(seeded, nho):
     _refused(_one(nho, "results", {"project": "nho:ts", "view": "file", "reaction_id": seeded.ids["failed_reaction"],
                                    "file": "irc"}), 404, "not_found")
 
 
-def test_a_file_read_holds_the_project_for_its_archive(seeded, nho, monkeypatch):
+def test_a_file_lookup_holds_the_project_for_its_archive(seeded, nho, monkeypatch):
     from autodft.api import project_jobs
 
     seen = []
@@ -514,3 +503,138 @@ def test_an_archive_runs_in_the_background_and_is_polled(seeded, nho):
     assert op["status"] == "successful", op
     projects = {p["name"]: p for p in _ok(_one(nho, "search", {"kind": "projects"}))["items"]}
     assert projects["nho/dens"]["archived"]
+
+
+# -- refusals say what to do next ----------------------------------------------------
+
+
+def test_an_invalid_smiles_points_at_the_smiles_rules(seeded, nho):
+    body = _refused(_one(nho, "submit", {"spec": {"project": "hints", "smiles": "C1CC"}}), 400, "invalid_smiles")
+    assert body["detail"].endswith("See docs/guide/submitting.md#smiles-rules.")
+
+
+def test_a_not_found_id_points_at_search(seeded, nho):
+    for args, kind in (({"molecule_id": 10 ** 6}, "molecules"), ({"project": "nho:nope"}, "projects"),
+                       ({"reaction_id": 10 ** 6}, "reactions"), ({"operation_id": 10 ** 6}, "operations")):
+        assert f"search kind {kind}" in _refused(_one(nho, "status", args), 404, "not_found")["detail"], args
+    body = _refused(_one(_identity("admin"), "rerun", {"task_id": 10 ** 6, "dry_run": True}), 404, "not_found")
+    assert "search kind tasks" in body["detail"]
+
+
+def test_a_missing_confirm_names_the_exact_value(seeded, nho):
+    for name, args in (("cancel", {"project": "nho:p", "dry_run": False}),
+                       ("export", {"project": "nho:p", "archive": True})):
+        body = _refused(_one(nho, name, args), 400, "confirmation_required")
+        assert body["detail"].startswith("Confirmation required: send confirm 'nho/p'"), name
+
+
+def test_a_reaction_of_a_foreign_state_says_to_submit_its_molecule_first(seeded, nho):
+    molecule = service.status(nho, molecule_id=seeded.ids["molecule_id"])["molecule"]
+    states = {s["label"]: s["id"] for s in molecule["states"]}
+    spec = {"project": "nho/ts", "reactions": [{"reactants": [states["S0"]], "products": [states["T1"]]}]}
+    detail = _refused(_one(nho, "submit", {"spec": spec}), 400, "invalid_request")["detail"]
+    assert "submit its molecule to the project first" in detail
+    assert detail.endswith("See docs/guide/transition-states.md#species-and-what-may-be-combined.")
+
+
+def test_extend_refusals_say_what_to_submit_instead(seeded, nho):
+    from autodft import accounts
+    from autodft.db import get_session
+
+    with get_session() as session:
+        accounts.get_or_create_project(session, accounts.get_user_by_username(session, "nho"), "empty")
+        session.commit()
+    body = _refused(_one(nho, "submit", {"spec": {"project": "nho/empty", "extend": True, "request_t1": True}}),
+                    400, "conflict")
+    assert "Submit the molecules without extend instead." in body["detail"]
+    assert body["detail"].endswith("See docs/guide/submitting.md#extend-a-project.")
+    out = _ok(_one(nho, "submit", {"spec": {"project": "nho/p", "extend": True, "smiles_list": ["CCO"],
+                                            "request_t1": True}, "dry_run": True}))
+    assert out["rejected"][0]["detail"].endswith("submit it without extend first.")
+
+
+# -- concise and detailed ------------------------------------------------------------
+
+
+def _both(identity, name, args):
+    concise, detailed = _inproc(identity, (name, args), (name, {**args, "detail": "detailed"}))
+    concise, detailed = _ok(concise), _ok(detailed)
+    assert len(json.dumps(concise)) < len(json.dumps(detailed)), (name, args)
+    return concise, detailed
+
+
+def test_concise_status_keeps_counts_and_ids(seeded, nho):
+    concise, detailed = _both(nho, "status", {"project": "nho:p", "view": "molecules"})
+    [molecule] = concise["molecules"]
+    assert {s["description"] for s in molecule["states"]} == {"S0", "T1", "ox", "red"}
+    for state in molecule["states"]:
+        assert set(state) == {"id", "description", "charge", "multiplicity", "confsearch", "conformers", "tasks",
+                              "failed_task_ids", "lost_bonds"}
+    concise, detailed = _both(nho, "status", {"molecule_id": seeded.ids["molecule_id"]})
+    assert [t["id"] for t in concise["tasks"]] == [t["id"] for t in detailed["tasks"]]
+    assert all(set(t) <= {"id", "state_id", "type", "status", "fail_reason"} for t in concise["tasks"])
+    concise, _ = _both(nho, "status", {"project": "nho:ts", "reaction_id": seeded.ids["reaction_id"]})
+    assert concise["results"]["conformers"] and all(
+        "xyz" not in c and "mode" not in c for c in concise["results"]["conformers"])
+
+
+def test_concise_results_keep_energies_and_compact_observables(seeded, nho):
+    concise, detailed = _both(nho, "results", {"project": "nho:p", "view": "conformers",
+                                                "molecule_id": seeded.ids["molecule_id"]})
+    for row, full in zip(concise["results"], detailed["results"]):
+        assert (row["task_id"], row["energy_eh"]) == (full["task_id"], full["energy_eh"])
+        assert set(row["observables"]) | set(row["omitted"]) == set(full["observables"])
+    assert any("transitions" in row["omitted"] for row in concise["results"])
+    concise, _ = _both(nho, "results", {"project": "nho:p", "view": "state_analysis"})
+    assert all("modes" not in m and "picks" in m for m in concise["molecules"])
+
+
+def test_concise_submit_keeps_only_warned_checks(seeded, nho):
+    args = {"spec": {"project": "hints", "smiles_list": ["CCO", "[CH2]C[CH2]C[CH2]"]}, "dry_run": True}
+    concise, detailed = _both(nho, "submit", args)
+    assert set(detailed["validation"]) == {"CCO", "[CH2]C[CH2]C[CH2]"}
+    assert set(concise["validation"]) == {s for s, c in detailed["validation"].items() if c.get("warning")}
+
+
+# -- docs resources ------------------------------------------------------------------
+
+
+def _resources(server):
+    async def main():
+        async with Client(server) as client:
+            listed = (await client.list_resources()).resources
+            return listed, {str(r.uri): (await client.read_resource(str(r.uri))).contents[0].text for r in listed}
+    return anyio.run(main)
+
+
+def test_the_docs_pages_are_resources_read_at_request_time(tmp_path, monkeypatch):
+    from autodft.api import mcp_server
+
+    listed, read = _resources(build_server())
+    assert {str(r.uri) for r in listed} == {f"autodft://docs/{p}" for p in mcp_server.DOC_PAGES}
+    assert all(r.mime_type == "text/markdown" and r.description for r in listed)
+    for uri, text in read.items():
+        assert text == (mcp_server.DOCS / f"{uri.removeprefix('autodft://docs/')}.md").read_text(encoding="utf-8")
+    (tmp_path / "guide").mkdir()
+    page = tmp_path / "guide" / "submitting.md"
+    page.write_text("# before\n")
+    monkeypatch.setattr(mcp_server, "DOCS", tmp_path)
+    server = build_server()
+    page.write_text("# after\n")
+    listed, read = _resources(server)
+    assert read == {"autodft://docs/guide/submitting": "# after\n"}
+
+
+def test_without_a_docs_directory_there_are_no_resources(tmp_path, monkeypatch):
+    from autodft.api import mcp_server
+
+    monkeypatch.setattr(mcp_server, "DOCS", tmp_path / "missing")
+    listed, read = _resources(build_server())
+    assert listed == [] and read == {}
+
+
+def test_over_http_a_download_names_its_url_on_this_server(seeded, app):
+    [got] = _http(app, (seeded.keys["nho"], "results", {"project": "nho:p", "view": "file", "file": "out",
+                                                         "task_id": seeded.ids["s0_optimization"]}))
+    route = f"/api/projects/nho:p/tasks/{seeded.ids['s0_optimization']}/files/out"
+    assert _ok(got)["download"] == {"method": "GET", "path": route, "url": f"http://testserver{route}"}
