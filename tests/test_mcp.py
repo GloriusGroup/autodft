@@ -20,7 +20,7 @@ from autodft import service  # noqa: E402
 from autodft.analysis import densities  # noqa: E402
 from autodft.analysis.units import HARTREE_TO_KCAL  # noqa: E402
 from autodft.api.identity import Identity  # noqa: E402
-from autodft.api.mcp_server import _server_paths, build_server  # noqa: E402
+from autodft.api.mcp_server import _AUTH, _server_paths, build_server  # noqa: E402
 from autodft.schemas import Operation  # noqa: E402
 from tests.test_rest_goldens import _seed  # noqa: E402
 
@@ -228,12 +228,12 @@ def test_an_export_runs_in_the_background_and_names_its_download(seeded, nho):
     op = _poll(nho, started["id"])
     assert op["status"] == "successful", op
     route = f"/api/jobs/{started['id']}/download"
-    assert op["download"] == {"method": "GET", "path": route, "url": None}
+    assert op["download"] == {"method": "GET", "path": route, "url": None, "auth": _AUTH}
     got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "operation_id": started["id"]}))
     with open(op["result"]["server_path"], "rb") as fh:
         size = len(fh.read())
     assert got == {"filename": op["result"]["server_path"].rsplit("/", 1)[1], "bytes": size,
-                   "download": {"method": "GET", "path": route, "url": None}}
+                   "download": {"method": "GET", "path": route, "url": None, "auth": _AUTH}}
 
 
 def _poll(identity, operation_id: int, timeout: float = 60) -> dict:
@@ -260,7 +260,7 @@ def test_a_file_is_named_with_its_download_never_its_content(seeded, nho, projec
     got = _ok(_one(nho, "results", {"project": project, "view": "file", **args}))
     found = service.results(nho, project, "file", **args)
     assert got == {"filename": found["filename"], "bytes": found["bytes"],
-                   "download": {"method": method, "path": route.format(**args), "url": None}}
+                   "download": {"method": method, "path": route.format(**args), "url": None, "auth": _AUTH}}
 
 
 def test_the_file_view_takes_no_paging(seeded, nho):
@@ -635,7 +635,7 @@ def test_over_http_a_download_names_its_url_on_this_server(seeded, app):
     [got] = _http(app, (seeded.keys["nho"], "results", {"project": "nho:p", "view": "file", "file": "out",
                                                          "task_id": seeded.ids["s0_optimization"]}))
     route = f"/api/projects/nho:p/tasks/{seeded.ids['s0_optimization']}/files/out"
-    assert _ok(got)["download"] == {"method": "GET", "path": route, "url": f"http://testserver{route}"}
+    assert _ok(got)["download"] == {"method": "GET", "path": route, "url": f"http://testserver{route}", "auth": _AUTH}
 
 
 # -- evaluation round 1 ----------------------------------------------------------------
@@ -878,3 +878,61 @@ def test_the_overview_has_time_open_tasks_and_typical_runtimes(seeded, nho):
 def test_a_reaction_names_when_its_stage_began(seeded, nho):
     for reaction in _ok(_one(nho, "search", {"kind": "reactions"}))["items"]:
         assert _RFC3339.match(reaction["stage_started_at"]), reaction
+
+
+# -- evaluation round 3 ----------------------------------------------------------------
+
+
+def test_every_download_names_the_auth_header(seeded, nho):
+    got = _ok(_one(nho, "results", {"project": "nho:p", "view": "file", "file": "out",
+                                    "task_id": seeded.ids["s0_optimization"]}))
+    assert got["download"]["auth"] == "Authorization: Bearer <your API key> (or X-AutoDFT-API-Key: <your API key>)"
+
+
+def test_the_input_error_hint_follows_every_failed_task_and_job():
+    from autodft.api.mcp_server import _INPUT_ERROR_NEXT, _with_next
+
+    job = {"id": 1, "success": False, "orca_error": "INPUT ERROR / UNRECOGNIZED"}
+    found = {"items": [{"id": 5, "status": "failed", "orca_error": "INPUT ERROR / X"}, {"id": 6, "orca_error": None}],
+             "tasks": [{"id": 7, "jobs": [job]}]}
+    hinted = _with_next(found)
+    assert hinted["items"][0]["next"] == _INPUT_ERROR_NEXT and "next" not in hinted["items"][1]
+    assert hinted["tasks"][0]["jobs"][0]["next"] == _INPUT_ERROR_NEXT
+    assert "re-run their own optimisation" in _INPUT_ERROR_NEXT and "admin-only" in _INPUT_ERROR_NEXT
+
+
+def test_a_failed_task_row_names_its_orca_error(seeded, nho):
+    [row] = [t for t in _ok(_one(nho, "search", {"kind": "tasks", "status": "failed"}))["items"]
+             if t["smiles"] == "CCC(C)=O"]
+    assert "orca_error" in row
+
+
+def test_the_overview_names_the_molecules_with_open_work(seeded, nho):
+    from autodft.db import get_session
+    from autodft.models import ComputationTask, Molecule, MoleculeState, TaskStatus
+    from sqlmodel import select
+
+    with get_session() as session:
+        task = session.exec(select(ComputationTask).join(MoleculeState).join(Molecule)
+                            .where(Molecule.project_name == "nho/p")).first()
+        task_id, before, task.status = task.id, task.status, TaskStatus.pending
+        session.add(task)
+        session.commit()
+    try:
+        open_work = _ok(_one(nho, "status", {}))["open_molecules"]
+        assert open_work["nho/p"] == {"count": 1, "molecules": [{"id": seeded.ids["molecule_id"],
+                                                                 "smiles": "CCC(C)=O"}]}
+    finally:
+        with get_session() as session:
+            task = session.get(ComputationTask, task_id)
+            task.status = before
+            session.add(task)
+            session.commit()
+
+
+
+def test_concise_methods_drop_the_input_templates(seeded, nho):
+    concise, detailed = _both(nho, "results", {"project": "nho:p", "view": "methods"})
+    assert all("input" in i for g in detailed["groups"] for i in g["inputs"])
+    assert all("input" not in i and i["task_type"] for g in concise["groups"] for i in g["inputs"])
+    assert concise["groups"][0]["headers"] == detailed["groups"][0]["headers"]

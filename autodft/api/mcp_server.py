@@ -106,6 +106,7 @@ class Download(BaseModel):
     path: str = Field(description="The REST route; the user fetches it with their API key as "
                                   "'Authorization: Bearer <key>' or 'X-AutoDFT-API-Key: <key>'")
     url: Optional[str] = Field(None, description="path on this server, when the request names its host")
+    auth: str = Field(description="The header that carries the user's API key")
 
 
 class Results(Payload):
@@ -151,10 +152,22 @@ def _server_paths(value, key: Optional[str] = None):
     return value
 
 
+def _with_next(value):
+    """*value* with ``next`` beside every ``orca_error`` that is an input error."""
+    if isinstance(value, dict):
+        out = {k: _with_next(v) for k, v in value.items()}
+        if str(out.get("orca_error") or "").startswith("INPUT ERROR"):
+            out["next"] = _INPUT_ERROR_NEXT
+        return out
+    if isinstance(value, list):
+        return [_with_next(v) for v in value]
+    return value
+
+
 def _call(verb: Callable[[], dict]) -> CallToolResult:
     """*verb*'s return, or its refusal as an error result; anything else is logged and code "internal"."""
     try:
-        return _result(_server_paths(verb()))
+        return _result(_with_next(_server_paths(verb())))
     except Refused as exc:
         # The shared refusal texts name the verbs; here they are tools.
         body = {**exc.body(), "detail": exc.detail.replace("search kind", "autodft_search kind")}
@@ -166,10 +179,14 @@ def _call(verb: Callable[[], dict]) -> CallToolResult:
         return _result({"detail": f"{type(exc).__name__}: {exc}", "code": "internal", "status": 500}, error=True)
 
 
+# How the user sends their key to a download route.
+_AUTH = "Authorization: Bearer <your API key> (or X-AutoDFT-API-Key: <your API key>)"
+
+
 def _download(ctx: Context, method: str, path: str) -> dict:
     request = ctx.request_context.request
     base = str(request.base_url).rstrip("/") if request is not None else None
-    return {"method": method, "path": path, "url": f"{base}{path}" if base else None}
+    return {"method": method, "path": path, "url": f"{base}{path}" if base else None, "auth": _AUTH}
 
 
 def _file_route(name: str, file: Optional[str], task_id: Optional[int], reaction_id: Optional[int],
@@ -272,10 +289,18 @@ def _concise_reaction(found: dict) -> dict:
 
 
 # What to do about a task ORCA refused to read.
-_INPUT_ERROR_NEXT = ("resubmit with a different header (header_*_id); a rerun repeats the same input, and task "
-                     "reruns are admin-only")
+_INPUT_ERROR_NEXT = ("resubmit with a different header (header_*_id): that makes new states, which re-run their own "
+                     "optimisation too, not only the singlepoint; a rerun repeats the same input, and task reruns "
+                     "are admin-only")
 
-_CONCISE_RESULTS = {"conformers": _concise_conformers, "state_analysis": _concise_state_analysis}
+def _concise_methods(found: dict) -> dict:
+    """The methods without the generated ORCA inputs: headers, settings and categories stay."""
+    return {**found, "groups": [{**g, "inputs": [{k: v for k, v in i.items() if k != "input"}
+                                                 for i in g.get("inputs", [])]} for g in found.get("groups", [])]}
+
+
+_CONCISE_RESULTS = {"conformers": _concise_conformers, "state_analysis": _concise_state_analysis,
+                    "methods": _concise_methods}
 
 
 class _StrictServer(MCPServer):
@@ -443,7 +468,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         ensemble), eldens or spindens (a density cube is built first if needed), of reaction
         reaction_id's out, mep, irc or interp (of host task task_id if given), or of the export operation_id.
         concise trims conformers to energies and compact observables (omitted names the rest) and
-        state_analysis to the lowest-energy values.
+        state_analysis to the lowest-energy values, methods without the generated ORCA inputs.
         """
         def run() -> dict:
             identity = who(ctx)

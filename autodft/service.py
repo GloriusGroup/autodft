@@ -351,6 +351,15 @@ def _overview(caller: Identity) -> dict:
             .where(col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
             .group_by(Molecule.project_name)).all())
         runtimes = _typical_runtimes(session, caller)
+        open_molecules: dict = {}
+        for project, molecule_id, smiles in session.exec(_with_projects(
+            select(Molecule.project_name, Molecule.id, Molecule.smiles).select_from(ComputationTask), session, caller)
+            .where(col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
+            .distinct().order_by(Molecule.project_name, Molecule.id)).all():
+            entry = open_molecules.setdefault(project, {"count": 0, "molecules": []})
+            entry["count"] += 1
+            if len(entry["molecules"]) < _OPEN_MOLECULES_SHOWN:
+                entry["molecules"].append({"id": molecule_id, "smiles": smiles})
     data_path = get_active_settings().data_path
     if caller.is_admin:
         tripped = bool(circuit_breaker.tripped_owners(data_path))
@@ -364,6 +373,7 @@ def _overview(caller: Identity) -> dict:
         "queue_length": queue_length,
         "server_time": _rfc3339(datetime.now(timezone.utc)),
         "open_tasks": open_tasks,
+        "open_molecules": open_molecules,
         "typical_runtime_minutes": runtimes,
         "reactions": {"total": sum(reactions.values()), **{s: reactions.get(s, 0) for s in REACTION_STATUSES}},
         "cluster": {"breaker_tripped": tripped,
@@ -372,6 +382,8 @@ def _overview(caller: Identity) -> dict:
     }
 
 
+# Molecules with open work the overview names per project.
+_OPEN_MOLECULES_SHOWN = 10
 # The latest finished jobs a typical runtime is the median of.
 _RUNTIME_JOBS = 2000
 
@@ -730,7 +742,16 @@ def _tasks(session, caller, name, status, type, limit, offset):
         "id": t.id, "task_type": t.task_type.value, "status": t.status.value, "state_id": t.state_id,
         "smiles": t.state.molecule.smiles if t.state and t.state.molecule else None,
         "created_at": _iso(t.created_at), "updated_at": _iso(t.updated_at),
+        **({"orca_error": _task_orca_error(session, t.id)} if t.status == TaskStatus.failed else {}),
     } for t in tasks], total
+
+
+def _task_orca_error(session, task_id: int) -> Optional[str]:
+    """The ORCA error of a failed task's latest job that ran."""
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task_id,
+                                                    col(ComputationJob.job_path).is_not(None))
+                       .order_by(col(ComputationJob.attempt).desc(), col(ComputationJob.id).desc())).first()
+    return _orca_error(job) if job is not None else None
 
 
 def _jobs(session, caller, name, status, type, limit, offset, task_id=None):
