@@ -1010,8 +1010,9 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic:
     ``smiles_list``) or TS reactions (``reactions``, all or none); *dry_run* checks and plans, writing nothing.
 
     ``{"project", "dry_run", "queued": [{"id", "smiles", "time_created"}], "rejected": [{"smiles", "detail",
-    "code"}], "skipped": [smiles], "reactions": [ids], "validation": {smiles: SMILES check}}``; ``validation`` is
-    keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
+    "code"}], "skipped": [{"smiles", "reason"}] (Extend), "reactions": [ids], "validation": {smiles: SMILES
+    check}}``; a TS dry run's ``reactions`` are the planned ``{"id": None, "reaction", "multiplicity", "reactants",
+    "products"}``. ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
     *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is. Priority other than 10
     is admin's.
     """
