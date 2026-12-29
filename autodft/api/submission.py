@@ -308,21 +308,22 @@ def rejection_code(check: dict) -> str:
 
 
 def conflict_reason(session, body: SubmitRequest, project: str, canonical: str, headers,
-                    advanced: Optional[dict], orca_version: str) -> Optional[str]:
-    """Why *canonical* already in *project* conflicts with *body*'s categories or settings, or None."""
+                    advanced: Optional[dict], orca_version: str, queue: Optional[dict] = None) -> Optional[str]:
+    """Why *canonical* already in (or queued for) *project* conflicts with *body*'s categories or settings, or None."""
     return categories.existing_conflict(
         session, project, canonical, categories.requested(category_flags(body)),
-        requested_options(body), advanced, headers, orca_version,
+        requested_options(body), advanced, headers, orca_version, queued=queue,
     )
 
 
 def check_molecule(session, body: SubmitRequest, smiles: str, project: str, headers,
-                   advanced: Optional[dict], orca_version: str) -> dict:
-    """The SMILES check of *smiles*, or SubmissionRefused when it cannot join *project* under *body*."""
+                   advanced: Optional[dict], orca_version: str, queue: Optional[dict] = None) -> dict:
+    """The SMILES check of *smiles*, or SubmissionRefused when it cannot join *project* under *body* or the
+    project's *queue* (``categories.queued_by_smiles``)."""
     detail, check = reject_reason(body, smiles, headers, advanced)
     if detail is not None:
         raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
-    detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version)
+    detail = conflict_reason(session, body, project, check["canonical"], headers, advanced, orca_version, queue)
     if detail is not None:
         raise SubmissionRefused(detail, code="conflict", validation=check)
     return check

@@ -112,6 +112,30 @@ def _count(model) -> int:
         return len(session.exec(select(model)).all())
 
 
+def test_a_dry_run_logs_no_creation(env, caplog):
+    from autodft import service
+    from autodft.api.identity import local_admin
+
+    _, _, _, ids = env
+    spec = service.Submission(project="nho/p", reactions=[{"reactants": [ids["hcn"]], "products": [ids["hnc"]]}])
+    with caplog.at_level("INFO"):
+        service.submit(local_admin(), spec, dry_run=True)
+    assert "created" not in caplog.text
+    with caplog.at_level("INFO"):
+        service.submit(local_admin(), spec)
+    assert "Reaction 1 created in nho/p" in caplog.text
+
+
+def test_the_same_reaction_twice_is_refused_as_a_conflict(env):
+    client, keys, _, ids = env
+    [row] = _create(client, keys, ids).json()["created"]
+    response = _create(client, keys, ids)
+    assert response.status_code == 409 and response.json()["code"] == "conflict"
+    assert f"reaction {row['id']}" in response.json()["detail"]
+    assert _create(client, keys, ids, ("hnc",), ("hcn",)).status_code == 200  # the reverse is its own request
+    assert _count(TsReaction) == 2
+
+
 def test_a_dry_run_checks_the_reactions_and_creates_none(env):
     from autodft import service
     from autodft.api.identity import Identity
@@ -120,7 +144,9 @@ def test_a_dry_run_checks_the_reactions_and_creates_none(env):
     with get_session() as session:
         nho = Identity(username="nho", is_admin=False, user_id=accounts.get_user_by_username(session, "nho").id)
     spec = service.Submission(project="nho/p", reactions=[{"reactants": [ids["hcn"]], "products": [ids["hnc"]]}])
-    assert service.submit(nho, spec, dry_run=True)["reactions"] == []
+    assert service.submit(nho, spec, dry_run=True)["reactions"] == [
+        {"id": None, "reaction": "C#N>>[C-]#[NH+]", "multiplicity": 1, "reactants": [ids["hcn"]],
+         "products": [ids["hnc"]]}]
     assert _count(TsReaction) == 0
     [reaction_id] = service.submit(nho, spec)["reactions"]
     assert service.status(nho, reaction_id=reaction_id)["id"] == reaction_id
@@ -284,10 +310,21 @@ def test_a_list_is_created_all_or_nothing(env):
     assert response.json()["detail"].startswith("reaction 2: ") and "none was created" in response.json()["detail"]
     assert "all-or-nothing" in response.json()["policy"]
     assert (_count(TsReaction), _count(Molecule)) == (0, 7)
-    response = client.post(URL, json={"reactions": [good, {**good, "products": [ids["hnc"]], "multiplicity": 1}]},
-                           headers=keys["nho"])
+    diels_alder = {"reactants": [ids["butadiene"], ids["ethylene"]], "products": [ids["cyclohexene"]]}
+    response = client.post(URL, json={"reactions": [good, diels_alder]}, headers=keys["nho"])
     assert response.status_code == 200 and len(response.json()["created"]) == 2
     assert "all-or-nothing" in response.json()["policy"]
+
+
+def test_a_batch_naming_one_reaction_twice_creates_none(env):
+    client, keys, _, ids = env
+    good = {"reactants": [ids["hcn"]], "products": [ids["hnc"]]}
+    response = client.post(URL, json={"reactions": [good, {**good, "multiplicity": 1}]}, headers=keys["nho"])
+    detail = response.json()["detail"]
+    assert response.status_code == 409 and detail.startswith("reaction 2: ")
+    # The first was never created: the refusal names the species, not an id.
+    assert "listed earlier in this batch" in detail and f"[{ids['hcn']}]" in detail and "reaction 1" not in detail
+    assert _count(TsReaction) == 0
 
 
 def test_writes_are_refused_while_archived(env):

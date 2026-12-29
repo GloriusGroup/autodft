@@ -26,7 +26,8 @@ E vs SCE = ΔG (eV) − 4.42 V (absolute SCE in MeCN).
 ## Command line
 
 `autodft status`, `search` and `results` show the same data in the terminal;
-`--json` prints the raw payload. See the [CLI reference](../reference/cli.md)
+`--json` prints the raw payload. `results --view file` prints the file's path
+and size rather than its content. See the [CLI reference](../reference/cli.md)
 for their options. For example:
 
 ```bash
@@ -45,8 +46,8 @@ Files go to `<export_data>/<owner>/<project>/` unless you pass `--output`.
 
 | Format | Writes |
 | --- | --- |
-| `csv` | `<project>.csv`: energies of the reported (lowest) conformer per state |
-| `json` | `<project>.json`: the same as JSON |
+| `csv` | `<project>.csv`: energies of the reported (lowest) conformer per state; `<project>_all_conformers.csv` with `--all-conformers` |
+| `json` | `<project>.json`: the same as JSON; `<project>_all_conformers.json` with `--all-conformers` |
 | `xlsx` | `<project>_state_analysis.xlsx` |
 | `photophysics` | `<project>_photophysics.xlsx` and `.json` |
 | `reactivity` | `<project>_reactivity.xlsx` and `.json`: sheets `molecular`, `atomic`, `wiberg` |

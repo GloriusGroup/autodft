@@ -100,6 +100,8 @@ sync_output_minutes = 10
 enabled = true
 host = "0.0.0.0"
 port = 8085
+# MCP for agents at /mcp, behind the same API keys (needs the mcp extra).
+mcp = true
 
 [security]
 # There is no shared password. Access is a username plus that account's

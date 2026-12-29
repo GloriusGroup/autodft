@@ -2261,7 +2261,8 @@ _EXTEND_FORM = """
         field('smiles', 'textarea', ''), field('project', 'text', 'mine'), field('skipConfsearch', 'checkbox', 'on'),
         select('headerConfsearch', ['id:5'], 'id:5'), select('headerOptimization', ['id:7', 'id:8'], 'id:8'),
         select('headerSinglepoint', ['id:3'], 'id:3'), field('imagFreqTolerance', 'number', '0'),
-        field('requestUvvis', 'checkbox', 'on'), select('orcaVersion', ['6.1', '7.0'], '7.0')];
+        field('requestUvvis', 'checkbox', 'on'), field('requestVertEx', 'checkbox', 'on'),
+        select('orcaVersion', ['6.1', '7.0'], '7.0')];
 """
 
 
@@ -2339,6 +2340,8 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
     assert ("-10 cm" in out["note"]) is (tolerance is not None)
     assert ("differs between molecules" in out["note"]) is (tolerance is None)
     assert "imag_freq_tolerance" not in out["body"] and "orca_version" not in out["body"]
+    # Locked to the first molecule's S0; each molecule keeps its own (service._extend).
+    assert "request_singlepoint_vertical_excitations" not in out["body"]
     assert [out["body"][f"header_{k}_id"] for k in ("confsearch", "optimization", "singlepoint")] == [None, 7, 9]
     assert out["after"] == out["before"]
 

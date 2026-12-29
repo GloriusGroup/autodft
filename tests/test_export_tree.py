@@ -839,6 +839,21 @@ def test_cli_export_files_writes_the_tree(db, monkeypatch):
     assert {"S0/conf2/sp.gbw", "S0/conf1/opt.xyz"} <= _tree(db, mol_id)
 
 
+@pytest.mark.parametrize("format", ["csv", "json"])
+def test_an_all_conformers_export_leaves_the_reported_file(db, monkeypatch, format):
+    import autodft.config
+    from autodft.cli import write
+
+    monkeypatch.setattr(autodft.config, "load_settings", lambda config=None: db)
+    _standard(db)
+    root = db.export_data_path / PROJECT
+    write.export(project=PROJECT, format=format, output=None, config=None, all_conformers=False, keep_gbw=False)
+    reported = (root / f"p.{format}").read_text()
+    write.export(project=PROJECT, format=format, output=None, config=None, all_conformers=True, keep_gbw=False)
+    assert (root / f"p.{format}").read_text() == reported
+    assert (root / f"p_all_conformers.{format}").read_text() != reported
+
+
 def test_admin_has_no_cleanup_files_command():
     from typer.testing import CliRunner
 

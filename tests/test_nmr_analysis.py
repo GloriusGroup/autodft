@@ -363,6 +363,19 @@ class TestReferenceMethod:
         ref = _detail()["reference"]["H"]
         assert (ref["status"], ref["method_matches"]) == ("ok", True)
 
+    def test_a_reference_at_the_same_texts_under_other_ids_is_found(self, db):
+        with get_session() as session:
+            _glyoxal(session, db)
+            _tms(session, db)
+            session.add(ComputationHeader(id=SP_HEADER_ID + 1, header_text=LEGACY_HEADERS["singlepoint"],
+                                          kind="optimization"))
+            for state in session.exec(select(MoleculeState).join(Molecule).where(
+                    Molecule.project_name == nmr_references.REFERENCE_QUALIFIED)).all():
+                state.singlepoint_header_id = SP_HEADER_ID + 1
+                session.add(state)
+            session.commit()
+        assert _detail()["reference"]["H"]["status"] == "ok"
+
     def test_a_reference_run_at_the_same_input_is_preferred(self, db):
         # An old molecule whose NMR ran in the plain singlepoint header.
         with get_session() as session:

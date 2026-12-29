@@ -80,8 +80,12 @@ The submit body fields are described in
 ```bash
 curl -s -X POST http://localhost:8085/api/submit-batch \
      -H "X-AutoDFT-API-Key: $AUTODFT_API_KEY" -H 'Content-Type: application/json' \
-     -d '{"smiles_list": ["CCO", "c1ccccc1"], "project": "alcohols", "request_spec_uvvis": true}'
+     -d '{"smiles_list": ["c1ccccc1", "Cc1ccccc1"], "project": "aromatics", "request_spec_uvvis": true}'
 ```
+
+A molecule already in the project, or still queued for it, without UV/Vis
+comes back in `rejected` with the reason (see
+[resubmitting](../guide/submitting.md#extend-a-project)).
 
 ### Projects and results
 
@@ -196,8 +200,10 @@ claude mcp add --transport http autodft http://<controller>:<port>/mcp \
 | `rerun(task_id, project, reaction_id, all_projects, force, dry_run)` | destructive | task reruns are admin's |
 | `cancel(molecule_id, project, reaction_id, confirm, dry_run, delete_exports)` | destructive | a preview unless `dry_run=false` with the confirmation |
 
-A refusal is an error result with `{"detail", "code", "status"}`. There is no
-stdio server.
+A refusal is an error result with `{"detail", "code", "status"}`; an argument
+a tool does not take is refused with `invalid_request`, naming it. There is no
+stdio server. Over REST, MCP and the CLI a refusal's `detail` is cut after
+1000 characters, so a huge input is not echoed back in full.
 
 ## Python
 
@@ -224,3 +230,15 @@ Each verb returns JSON-serialisable data and raises
 `autodft.refusals.Refused` (`detail`, `code`, `status`) when it declines. See
 `examples/01_submit_via_python.py`, which also refuses to run while the
 controller lock names another host.
+
+The examples that open the database (`01`, `03`, `04`) have no default
+config: set `AUTODFT_CONFIG` (read by the examples only) to the file you pass
+the CLI as `--config`, or pass `open_database(config_path)`:
+
+```bash
+AUTODFT_CONFIG=config/local.toml python examples/01_submit_via_python.py
+```
+
+The REST examples (`02`, `05`) take `BASE_URL` at the top and the key from
+`AUTODFT_API_KEY`; a user's key is enough, and `05` waits for each export
+job before starting the next.

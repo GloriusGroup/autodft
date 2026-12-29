@@ -2,7 +2,7 @@
 
 Needs the ``mcp`` extra. The caller is the API key's user, never a tool argument; a refusal is an error result
 whose structured content is ``{"detail", "code", "status", ...}``, any other failure one with code ``internal``;
-invalid arguments are the SDK's plain-text error results.
+an unknown argument is refused (``invalid_request``), other invalid arguments are the SDK's plain-text error results.
 The verbs are synchronous; the SDK runs a sync tool on a worker thread, off the event loop.
 """
 
@@ -24,7 +24,7 @@ from autodft.api.identity import Identity
 from autodft.api.submission import HEADER_SLOTS
 from autodft.models import SlurmStatus, TaskStatus, TaskType
 from autodft.models.enums import SLURM_STATUS_GROUPS, TERMINAL_SLURM_STATES, TRANSIENT_SLURM_STATES
-from autodft.refusals import Refused
+from autodft.refusals import Refused, id_overflow
 from autodft.schemas import Operation, Submission
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ class Submitted(BaseModel):
     queued: list[dict[str, Any]]
     rejected: list[Rejected]
     skipped: list[Any]
-    reactions: list[int]
+    reactions: list[Any] = Field(description="Created reaction ids; a dry run's planned reactions")
     validation: dict[str, Any]
 
 
@@ -113,6 +113,8 @@ def _call(verb: Callable[[], dict]) -> CallToolResult:
     except Refused as exc:
         return _result({**exc.body(), "status": exc.status}, error=True)
     except Exception as exc:  # noqa: BLE001 - CubeError and faults, as the REST handler renders them
+        if (refused := id_overflow(exc)) is not None:
+            return _result({**refused.body(), "status": refused.status}, error=True)
         logger.exception("MCP tool failed")
         return _result({"detail": f"{type(exc).__name__}: {exc}", "code": "internal", "status": 500}, error=True)
 
@@ -144,9 +146,23 @@ def _content(found: dict, offset: int, max_bytes: int) -> dict:
             "content": base64.b64encode(chunk).decode() if binary else chunk.decode("utf-8", errors="replace")}
 
 
+class _StrictServer(MCPServer):
+    """Refuses an argument its tool does not take, which the SDK would drop unseen."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Optional[Context] = None):
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            known = {f.alias or n for n, f in tool.fn_metadata.arg_model.model_fields.items()}
+            unknown = sorted(set(arguments) - known)
+            if unknown:
+                return _result({"detail": f"Unknown argument(s) for {name}: {', '.join(unknown)}.",
+                                "code": "invalid_request", "status": 400}, error=True)
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(caller: Optional[Identity] = None) -> MCPServer:
     """The seven tools; *caller* answers every call no HTTP request names (an in-process client)."""
-    server = MCPServer("autodft", version=__version__, instructions=(
+    server = _StrictServer("autodft", version=__version__, instructions=(
         "AutoDFT queues molecules for automated ORCA DFT workflows on a SLURM cluster and reports their results. "
         "Projects are owner/project; a bare name is your own. cancel and export(archive) preview or need confirm."))
 

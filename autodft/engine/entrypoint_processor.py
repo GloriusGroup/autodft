@@ -23,7 +23,7 @@ from autodft.engine import circuit_breaker, conformer_selection, nmr_references,
 from autodft.engine.state_machine import SINGLE_ATOM
 from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
 from autodft.models.geometry import MoleculeGeometry
-from autodft.models.header import ComputationHeader, header_ids_for
+from autodft.models.header import ComputationHeader, has_text
 from autodft.models.job import ComputationJob
 from autodft.models.molecule import Molecule, species
 from autodft.models.state import MoleculeState, state_metadata
@@ -130,17 +130,23 @@ def _process_entrypoint_body(
     )
 
     for_user = by_user and not metadata.get("extend")
-    cs_header = get_or_create_header(session, entrypoint.header_confsearch, live_first=for_user)
-    opt_header = get_or_create_header(session, entrypoint.header_optimization, live_first=for_user)
-    sp_header = get_or_create_header(session, entrypoint.header_singlepoint, live_first=for_user)
-    header_ids = {
+    cs_header = get_or_create_header(session, entrypoint.header_confsearch, kind="confsearch", live_first=for_user)
+    opt_header = get_or_create_header(session, entrypoint.header_optimization, kind="optimization",
+                                      live_first=for_user)
+    sp_header = get_or_create_header(session, entrypoint.header_singlepoint, kind="singlepoint", live_first=for_user)
+    header_ids = _project_header_ids(session, molecule.project_name, headers, for_user) or {
         "confsearch": cs_header.id if cs_header else None,
         "optimization": opt_header.id if opt_header else None,
         "singlepoint": sp_header.id if sp_header else None,
     }
 
     s0 = _check_extension(session, molecule, header_ids, added) if metadata.get("extend") else None
-    if s0 is not None and by_user and any(h is not None and h.deleted for h in (cs_header, opt_header, sp_header)):
+    without_singlepoints = [] if s0 is None or metadata.get("request_singlepoint") is not True else [
+        st for st in _molecule_states(session, molecule, header_ids)
+        if not categories.request_flag(state_metadata(st), "request_singlepoint")]
+    # The rows the project runs on, as the API checks them; a same-text row of another kind does not count.
+    if s0 is not None and by_user and any(
+            hid is not None and session.get(ComputationHeader, hid).deleted for hid in header_ids.values()):
         raise ValueError(f"{EXTEND_DELETED_HEADER} Nothing was submitted for this molecule.")
     if s0 is not None:
         initial_xyz = _initial_geometry(session, s0) or _generate_initial_xyz(smiles)
@@ -152,6 +158,7 @@ def _process_entrypoint_body(
     )
     if s0 is not None:
         _extend_s0(session, s0, metadata, added)
+        _add_singlepoints(session, without_singlepoints, metadata)
 
     # NMR shifts need reference shieldings at the same method.
     if categories.NMR in added:
@@ -204,7 +211,7 @@ def _checked_request(
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
 
     # A header admin deleted is revoked for users; Extend checks the project's own rows later.
-    by_user = _submitted_by_user(session, metadata)
+    by_user = submitted_by_user(session, metadata.get("project_author"))
     if by_user and not metadata.get("extend"):
         reason = _deleted_header_error(session, headers)
         if reason:
@@ -330,12 +337,19 @@ def _initial_geometry(session: Session, state: MoleculeState) -> Optional[str]:
     return geometry.xyz_data if geometry is not None else None
 
 
+# An Extend that names none of these takes S0's.
+EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitations")
+
+
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
-    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced`` and ORCA version in place of the request's."""
+    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version and every-state categories
+    (densities, NBO, Reactivity) in place of the request's, and S0's stage flags where it names none."""
     keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY)
     s0_metadata = state_metadata(s0)
+    stages = {k: categories.request_flag(s0_metadata, k) for k in EXTEND_STAGES if k not in metadata}
     return {**{k: v for k, v in metadata.items() if k not in keys},
-            **{k: s0_metadata[k] for k in keys if k in s0_metadata}}
+            **{k: s0_metadata[k] for k in keys if k in s0_metadata}, **stages,
+            categories.NBO: bool(s0_metadata.get(categories.NBO)), **categories.every_state_snapshot(s0_metadata)}
 
 
 def _check_extension(
@@ -395,6 +409,44 @@ def _extend_s0(session: Session, s0: MoleculeState, metadata: dict, added: set[s
                 create_singlepoint_task(session, s0.id, s0.singlepoint_header_id,
                                          opt.output_geometry_id, opt.id, task_type)
     logger.info("Extended S0 state %d with %s", s0.id, ", ".join(sorted(added)))
+
+
+def _molecule_states(session: Session, molecule: Molecule, header_ids: dict) -> list[MoleculeState]:
+    """*molecule*'s states with these headers, ESD's own excepted."""
+    return [st for st in session.exec(select(MoleculeState).where(
+        MoleculeState.molecule_id == molecule.id,
+        MoleculeState.confsearch_header_id == header_ids["confsearch"],
+        MoleculeState.optimization_header_id == header_ids["optimization"],
+        MoleculeState.singlepoint_header_id == header_ids["singlepoint"],
+    )).all() if not state_metadata(st).get("esd_role")]
+
+
+def _add_singlepoints(session: Session, states: list[MoleculeState], metadata: dict) -> None:
+    """Turn on the energy singlepoints of *states* (they ran without) and give finished conformers theirs,
+    with verticals as the state asks unless *metadata* names them; conformers still optimising get them from
+    their follow-ups."""
+    from autodft.engine.s0_seed import VERTICALS_LOWEST_S0
+    from autodft.engine.state_machine import create_singlepoint_task, create_verticals
+
+    for state in states:
+        state_meta = state_metadata(state)
+        state_meta["request_singlepoint"] = True
+        if "request_singlepoint_vertical_excitations" in metadata:
+            state_meta["request_singlepoint_vertical_excitations"] = metadata["request_singlepoint_vertical_excitations"]
+        verticals = categories.request_flag(state_meta, "request_singlepoint_vertical_excitations")
+        lowest = state.description == "S0" and state_meta.get(VERTICALS_LOWEST_S0)
+        if lowest and "error" in state_meta.get("s0_verticals", {}):
+            del state_meta["s0_verticals"]  # placed again once S0 is finished
+        state.metadata_json = json.dumps(state_meta)
+        session.add(state)
+        for opt in _finished_optimisations(session, state):
+            if opt.has_followups or opt.output_geometry_id is None:
+                continue
+            create_singlepoint_task(session, state.id, state.singlepoint_header_id, opt.output_geometry_id,
+                                    opt.id, TaskType.singlepoint)
+            if verticals and not lowest:
+                create_verticals(session, state, state.singlepoint_header_id, opt.output_geometry_id, opt.id)
+        logger.info("Added energy singlepoints to state %d", state.id)
 
 
 def _finished_optimisations(session: Session, state: MoleculeState) -> list[ComputationTask]:
@@ -805,25 +857,22 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     the optimisation one setting what Advanced owns."""
     if not (headers[1] and advanced.is_legacy_header(headers[1])):
         return False
-    ids = header_ids_for(session, headers)
-    if ids is None:
-        return False
     rows = session.exec(
         select(MoleculeState.metadata_json).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
             Molecule.project_name == project,
             species(),
             MoleculeState.description == "S0",
-            MoleculeState.confsearch_header_id == ids[0],
-            MoleculeState.optimization_header_id == ids[1],
-            MoleculeState.singlepoint_header_id == ids[2],
+            has_text(MoleculeState.confsearch_header_id, headers[0]),
+            has_text(MoleculeState.optimization_header_id, headers[1]),
+            has_text(MoleculeState.singlepoint_header_id, headers[2]),
         )
     ).all()
     return any("advanced" not in json.loads(m or "{}") for m in rows)
 
 
-def _submitted_by_user(session: Session, metadata: dict) -> bool:
-    """Whether the entrypoint's author is an account other than admin."""
-    user = accounts.get_user_by_username(session, metadata.get("project_author") or "")
+def submitted_by_user(session: Session, author: Optional[str]) -> bool:
+    """Whether *author* is an account other than admin."""
+    user = accounts.get_user_by_username(session, author or "")
     return user is not None and not user.is_admin
 
 
@@ -845,17 +894,18 @@ def _deleted_header_error(session: Session, headers) -> Optional[str]:
 
 
 def get_or_create_header(
-    session: Session, header_text: Optional[str], *, live_first: bool = False,
+    session: Session, header_text: Optional[str], *, kind: Optional[str] = None, live_first: bool = False,
 ) -> Optional[ComputationHeader]:
     """Find or create a ``ComputationHeader``.  Returns ``None`` if
-    *header_text* is ``None`` or empty. *live_first* prefers a row not deleted."""
+    *header_text* is ``None`` or empty. *live_first* prefers a row not deleted, then one of *kind*."""
     if not header_text:
         return None
 
     stmt = select(ComputationHeader).where(ComputationHeader.header_text == header_text)
+    order = [col(ComputationHeader.kind).is_not(kind)] if kind else []
     if live_first:
-        stmt = stmt.order_by(ComputationHeader.deleted, ComputationHeader.id)
-    existing = session.exec(stmt).first()
+        order.insert(0, col(ComputationHeader.deleted))
+    existing = session.exec(stmt.order_by(*order, col(ComputationHeader.id))).first()
     if existing is not None:
         return existing
 
@@ -864,6 +914,29 @@ def get_or_create_header(
     session.flush()
     logger.info("Created header id=%d", header.id)
     return header
+
+
+def _project_header_ids(session: Session, project: str, headers: tuple, for_user: bool) -> Optional[dict]:
+    """The header ids *project*'s S0 states already run *headers* (texts) under, so its molecules share them.
+
+    Rows from before kinds were matched may hold a same-text row of another kind; *for_user* skips deleted ones.
+    """
+    state = session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
+            Molecule.project_name == project,
+            species(),
+            MoleculeState.description == "S0",
+            has_text(MoleculeState.confsearch_header_id, headers[0]),
+            has_text(MoleculeState.optimization_header_id, headers[1]),
+            has_text(MoleculeState.singlepoint_header_id, headers[2]),
+        ).order_by(col(MoleculeState.id))
+    ).first()
+    if state is None:
+        return None
+    ids = (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
+    if for_user and any(hid is not None and session.get(ComputationHeader, hid).deleted for hid in ids):
+        return None
+    return dict(zip(("confsearch", "optimization", "singlepoint"), ids))
 
 
 def _create_state(

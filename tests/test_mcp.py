@@ -297,6 +297,26 @@ def test_a_refusal_is_an_error_result_with_its_envelope(seeded, nho):
              400, "confirmation_required")
 
 
+@pytest.mark.parametrize("name, args, unknown", [
+    ("export", {"project": "nho:p", "molecule_id": 1}, "molecule_id"),
+    ("status", {"project": "nho:p", "bogus": 1, "zzz": 2}, "bogus, zzz"),
+])
+def test_an_unknown_argument_is_refused_by_name(seeded, nho, name, args, unknown):
+    body = _refused(_one(nho, name, args), 400, "invalid_request")
+    assert body["detail"] == f"Unknown argument(s) for {name}: {unknown}."
+
+
+def test_a_huge_input_is_not_echoed_in_full(seeded, nho):
+    body = _refused(_one(nho, "status", {"project": "x/" + "a" * 200_000}), 400, "invalid_name")
+    assert len(body["detail"]) < 1100 and "more characters" in body["detail"]
+
+
+@pytest.mark.parametrize("name, args", [("status", {"molecule_id": 2**70}), ("cancel", {"molecule_id": 2**70}),
+                                        ("results", {"project": "nho:p", "view": "conformers", "task_id": 2**70})])
+def test_an_id_past_sqlite_range_is_not_found(seeded, nho, name, args):
+    _refused(_one(nho, name, args), 404, "not_found")
+
+
 @pytest.mark.parametrize("exc", [densities.CubeError("orca_plot failed"), RuntimeError("boom")])
 def test_a_cube_error_or_a_fault_is_internal(seeded, nho, monkeypatch, exc):
     def raises(*args, **kwargs):

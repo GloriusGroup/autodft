@@ -5,11 +5,16 @@ it), then the file you pass with `--config` on top. Your file only needs the
 keys you change. `config/reaction.toml` is the production config of the
 reference cluster.
 
-Loading is strict: a missing `--config` file, an unknown key or section, or a
-value of the wrong type stops the command with an error naming each problem.
-An integer is accepted where a float is expected. There are no environment
-overrides: a set `AUTODFT_DATA_PATH` or any other removed `AUTODFT_*` variable
-stops every command. (`AUTODFT_API_KEY` is read only by the example scripts.)
+Loading is strict: a missing `--config` file, invalid TOML, an unknown key or
+section, or a value of the wrong type stops the command with exit 1 and a
+one-line error naming each problem (no traceback). An integer is accepted
+where a float is expected. There are no environment overrides: any of the
+removed variables `AUTODFT_DB_URL`, `AUTODFT_DATA_PATH`, `AUTODFT_COMP_DATA`,
+`AUTODFT_EXPORT_DATA`, `AUTODFT_PARTITION`, `AUTODFT_API_PORT`,
+`AUTODFT_LOOP_INTERVAL`, `AUTODFT_ORCA_VERSION`, `AUTODFT_ORCA_EXTRA`,
+`AUTODFT_NBO_EXE`, `AUTODFT_TMP_DIR` and `AUTODFT_SESSION_SECRET`, when set,
+stops every command. Other `AUTODFT_*` names are ignored; `AUTODFT_API_KEY`
+and `AUTODFT_CONFIG` are read only by the example scripts.
 A `[database]` table and `[orca] path` are refused with what to do instead.
 
 ## [storage]

@@ -244,7 +244,7 @@ def test_an_extend_dry_run_plans_and_writes_nothing(config):
     assert ([q["smiles"] for q in out["queued"]], out["dry_run"]) == (["CCC(C)=O"], True)
     assert _count(CalculationEntrypoint) == before
     assert [q["smiles"] for q in service.submit(ADMIN, spec)["queued"]] == ["CCC(C)=O"]
-    assert service.submit(ADMIN, spec)["skipped"] == ["CCC(C)=O"]
+    assert [s["smiles"] for s in service.submit(ADMIN, spec)["skipped"]] == ["CCC(C)=O"]
 
 
 def test_a_lone_smiles_is_refused_whole_with_its_validation(config):

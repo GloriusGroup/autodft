@@ -217,7 +217,9 @@ async function submitExtend(body, btn, feedback) {
             var rejected = data.rejected || [];
             var skipped = (data.skipped || []).length;
             feedback.textContent = 'Extended ' + (data.queued || []).length + ' molecule(s) of ' + project
-                + (skipped ? ' (' + skipped + ' skipped: nothing new, already queued, or repeated)' : '')
+                + (skipped ? ' (' + skipped + ' skipped: ' + data.skipped.map(function (s) {
+                    return s.smiles + ', ' + s.reason;
+                }).join('; ') + ')' : '')
                 + (rejected.length ? ' — not extended: ' + rejected.map(function (r) {
                     return r.smiles + ' (' + r.detail + ')';
                 }).join('; ') : '');
@@ -366,6 +368,8 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     }
     if (extendMode) {
         delete commonBody.imag_freq_tolerance;  // S0's applies; the field only shows it
+        // Locked to the first S0's; left out, each molecule keeps its own.
+        delete commonBody.request_singlepoint_vertical_excitations;
         await submitExtend(commonBody, btn, feedback);
         return;
     }

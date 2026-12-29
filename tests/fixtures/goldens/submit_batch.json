@@ -11,7 +11,8 @@
   "rejected": [
    {
     "smiles": "not a smiles",
-    "detail": "RDKit could not parse 'not a smiles'."
+    "detail": "RDKit could not parse 'not a smiles'.",
+    "code": "invalid_smiles"
    }
   ],
   "project": "nho/p",
