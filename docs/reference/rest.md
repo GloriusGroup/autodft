@@ -113,7 +113,7 @@ comes back in `rejected` with the reason (see
 | POST | `/api/projects/{name}/archive` | Export and Delete; body `{"confirm": "<owner/project>", "all_conformers", "keep_gbw"}`; 202 |
 | GET | `/api/projects/{name}/jobs` | the project's background jobs, newest first |
 | GET | `/api/jobs/{id}` | one background job |
-| GET | `/api/jobs/{id}/download` | the file a finished export wrote |
+| GET | `/api/jobs/{id}/download` | the file a finished export wrote; a `files` export's tree as one zip, streamed |
 
 `format` is `csv`, `json`, `files`, `xlsx`, `photophysics` or `reactivity`
 (see [Exports](../guide/results.md#exports)).
