@@ -106,6 +106,29 @@ class TestBatch:
         assert body["rejected"][0]["smiles"] == "CCO"
         assert "already exists" in body["rejected"][0]["detail"]
 
+    def test_a_queued_molecule_conflicts_like_a_stored_one(self, api):
+        client, key = api
+        first = client.post("/api/submit", headers=key, json={"smiles": "CCCO", "project": "p"})
+        assert first.status_code == 200, first.text
+        r = client.post("/api/submit-batch", headers=key, json={
+            "smiles_list": ["OCCC", "c1ccccc1"], "project": "p", "request_spec_uvvis": True,
+        })
+        assert r.status_code == 200
+        body = r.json()
+        assert [q["smiles"] for q in body["queued"]] == ["c1ccccc1"]
+        assert f"entrypoint {first.json()['id']}" in body["rejected"][0]["detail"]
+        assert "UV/Vis" in body["rejected"][0]["detail"]
+        single = client.post("/api/submit", headers=key,
+                             json={"smiles": "OCCC", "project": "p", "request_spec_uvvis": True})
+        assert single.status_code == 400 and single.json()["code"] == "conflict"
+
+    def test_the_same_request_while_queued_is_accepted(self, api):
+        client, key = api
+        for _ in range(2):
+            r = client.post("/api/submit", headers=key,
+                            json={"smiles": "CCCO", "project": "p", "request_spec_uvvis": True})
+            assert r.status_code == 200, r.text
+
     def test_the_loop_does_not_hold_the_write_lock(self, api, tmp_path, monkeypatch):
         import sqlite3
 

@@ -309,10 +309,10 @@ def rejection_code(check: dict) -> str:
 
 def conflict_reason(session, body: SubmitRequest, project: str, canonical: str, headers,
                     advanced: Optional[dict], orca_version: str) -> Optional[str]:
-    """Why *canonical* already in *project* conflicts with *body*'s categories or settings, or None."""
+    """Why *canonical* already in (or queued for) *project* conflicts with *body*'s categories or settings, or None."""
     return categories.existing_conflict(
         session, project, canonical, categories.requested(category_flags(body)),
-        requested_options(body), advanced, headers, orca_version,
+        requested_options(body), advanced, headers, orca_version, queued=True,
     )
 
 

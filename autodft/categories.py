@@ -532,12 +532,13 @@ def present(session: Session, project_name: str, canonical_smiles: str) -> set[s
 def existing_conflict(
     session: Session, project_name: str, canonical_smiles: str, wanted: set[str],
     requested_options: Optional[dict] = None, advanced: Optional[dict] = None,
-    headers: tuple = (None, None, None), orca_version: Optional[str] = None,
+    headers: tuple = (None, None, None), orca_version: Optional[str] = None, queued: bool = False,
 ) -> Optional[str]:
     """Refuse categories for a molecule that already exists without them, or
     with different options for them, other Advanced method settings
     (*advanced* None is a legacy submission) at the same *headers* (texts),
     or another ORCA version (*orca_version* None is the legacy one) at any headers.
+    *queued* also checks submissions of it still in the queue when it does not exist yet.
 
     Categories are only added to new molecules: finished work is never
     extended, so a molecule computed before a category existed stays as it was.
@@ -545,7 +546,6 @@ def existing_conflict(
     from autodft.models.header import header_ids_for
     from autodft.models.molecule import Molecule, species
     from autodft.models.state import MoleculeState, state_metadata
-    from autodft.qm.orca import versions
 
     molecule = session.exec(
         select(Molecule).where(
@@ -554,40 +554,77 @@ def existing_conflict(
             species(),
         )
     ).first()
-    if molecule is None:
-        return None
+    if molecule is not None:
+        # Only states at these headers would be reused (and the new settings dropped).
+        header_ids = header_ids_for(session, headers)
+        rows = [(state_metadata(state), header_ids == (
+            state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id))
+            for state in session.exec(
+                select(MoleculeState).where(
+                    MoleculeState.molecule_id == molecule.id,
+                    MoleculeState.description == "S0",
+                )
+            ).all()]
+        return _conflict(f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id})",
+                         rows, wanted, requested_options, advanced, orca_version)
+    for entry, metadata in (_queued(session, project_name, canonical_smiles) if queued else ()):
+        same_headers = tuple(text or None for text in headers) == (
+            entry.header_confsearch or None, entry.header_optimization or None, entry.header_singlepoint or None)
+        reason = _conflict(f"{canonical_smiles} is already queued in {project_name} (entrypoint {entry.id})",
+                           [(metadata, same_headers)], wanted, requested_options, advanced, orca_version)
+        if reason:
+            return reason
+    return None
 
-    # Only states at these headers would be reused (and the new settings dropped).
-    header_ids = header_ids_for(session, headers)
+
+def _queued(session: Session, project_name: str, canonical_smiles: str) -> list:
+    """``(entrypoint, metadata)`` of the unprocessed new submissions of *canonical_smiles* to *project_name*."""
+    import json
+
+    from sqlmodel import col
+
+    from autodft.engine.entrypoint_processor import canonicalize_smiles
+    from autodft.models.entrypoint import CalculationEntrypoint, entry_project_column
+
+    found = []
+    for entry in session.exec(
+        select(CalculationEntrypoint).where(
+            entry_project_column() == project_name,
+            col(CalculationEntrypoint.time_started).is_(None),
+        ).order_by(col(CalculationEntrypoint.id))
+    ).all():
+        metadata = json.loads(entry.request_metadata or "{}")
+        if not metadata.get("extend") and canonicalize_smiles(entry.smiles) == canonical_smiles:
+            found.append((entry, metadata))
+    return found
+
+
+def _conflict(
+    subject: str, rows: list, wanted: set[str], requested_options: Optional[dict],
+    advanced: Optional[dict], orca_version: Optional[str],
+) -> Optional[str]:
+    """``existing_conflict`` against *rows*, ``(S0 metadata, at the requested headers)``, named *subject*."""
+    from autodft.qm.orca import versions
+
     have: set[str] = set()
     stored_metadata: dict = {}
     settings_conflict = None
     wanted_version = versions.of({versions.METADATA_KEY: orca_version})
-    for state in session.exec(
-        select(MoleculeState).where(
-            MoleculeState.molecule_id == molecule.id,
-            MoleculeState.description == "S0",
-        )
-    ).all():
-        metadata = state_metadata(state)
+    for metadata, same_headers in rows:
         if versions.of(metadata) != wanted_version:
             # Every state of a molecule runs one ORCA version.
             return (
-                f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id}) on ORCA "
-                f"{versions.of(metadata)}, {wanted_version} requested; a molecule runs one ORCA version, so "
-                f"submit it with orca_version {versions.of(metadata)!r} or into another project."
+                f"{subject} on ORCA {versions.of(metadata)}, {wanted_version} requested; a molecule runs one "
+                f"ORCA version, so submit it with orca_version {versions.of(metadata)!r} or into another project."
             )
         have |= requested(metadata)
         stored_metadata.update(metadata)
-        same_headers = header_ids == (
-            state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id)
         if same_headers and not settings_conflict:
             settings_conflict = _settings_difference(metadata, advanced)
     if settings_conflict:
         return (
-            f"{canonical_smiles} already exists in {project_name} (molecule {molecule.id}) at these "
-            f"headers: {settings_conflict}; its states there keep their settings, so submit it "
-            f"into another project or at other headers."
+            f"{subject} at these headers: {settings_conflict}; its states there keep their settings, so "
+            f"submit it into another project or at other headers."
         )
     if not wanted:
         return None
@@ -595,9 +632,8 @@ def existing_conflict(
     missing = sorted(LABELS[key] for key in wanted - have)
     if missing:
         return (
-            f"{canonical_smiles} already exists in {project_name} (molecule "
-            f"{molecule.id}) without {', '.join(missing)}. Add them with the project's "
-            f"Extend, or submit it into another project."
+            f"{subject} without {', '.join(missing)}. Add them with the project's Extend, or submit it "
+            f"into another project."
         )
 
     if requested_options is not None:
@@ -618,9 +654,8 @@ def existing_conflict(
                 new = value(name, requested_options, requested_options)
                 if old != new:
                     return (
-                        f"{canonical_smiles} already exists in {project_name} (molecule "
-                        f"{molecule.id}) with {name}={old!r}; category options apply to new "
-                        f"molecules only, so submit it into another project."
+                        f"{subject} with {name}={old!r}; category options apply to new molecules only, "
+                        f"so submit it into another project."
                     )
     return None
 

@@ -216,6 +216,43 @@ class TestExistingConflict:
         )
         assert reason is not None and "nbo_keywords='BNDIDX'" in reason
 
+    def _queued(self, session, metadata, smiles="C1=CC=CC=C1", **fields):
+        from autodft.models import CalculationEntrypoint
+
+        entry = CalculationEntrypoint(smiles=smiles, request_metadata=json.dumps(
+            {"project_name": "nho/p", **metadata}), **fields)
+        session.add(entry)
+        session.commit()
+        return entry
+
+    def test_a_queued_submission_without_the_category_is_refused(self, session):
+        entry = self._queued(session, {})
+        reason = categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}, queued=True)
+        assert f"entrypoint {entry.id}" in reason and "UV/Vis" in reason
+        assert categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}) is None
+
+    def test_a_queued_submission_with_other_options_is_refused(self, session):
+        self._queued(session, {categories.UVVIS: True, "uvvis_nroots": 20})
+        reason = categories.existing_conflict(
+            session, "nho/p", "c1ccccc1", {categories.UVVIS},
+            categories.options({categories.UVVIS: True, "uvvis_nroots": 30}), queued=True,
+        )
+        assert reason is not None and "uvvis_nroots=20" in reason
+
+    def test_a_queued_submission_on_another_orca_version_is_refused(self, session):
+        self._queued(session, {"orca_version": "6.1"})
+        reason = categories.existing_conflict(session, "nho/p", "c1ccccc1", set(), orca_version="7.0",
+                                              queued=True)
+        assert reason is not None and "6.1" in reason
+
+    def test_processed_and_other_projects_submissions_are_ignored(self, session):
+        from datetime import datetime, timezone
+
+        self._queued(session, {}, time_started=datetime.now(timezone.utc))
+        self._queued(session, {"project_name": "nho/other"})
+        self._queued(session, {"extend": True})
+        assert categories.existing_conflict(session, "nho/p", "c1ccccc1", {categories.UVVIS}, queued=True) is None
+
 
 class TestOptions:
     def test_no_category_no_options(self):
