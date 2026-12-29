@@ -112,7 +112,7 @@ def first_custom_header(kind: str, contains: str | None = None) -> int | None:
 def submit(smiles: str, project: str, **fields) -> dict:
     """``POST /api/submit``. Returns the server response on success.
 
-    ``fields`` are the same body fields documented in ``docs/API.md``.
+    ``fields`` are the body fields listed in ``docs/guide/submitting.md``.
 
     ``project`` stays a *bare* name: the server qualifies it with your
     namespace, so this ends up as ``<you>/<project>`` and never collides

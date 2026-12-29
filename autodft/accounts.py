@@ -446,7 +446,7 @@ def migrate_projects_to_admin(
 def adopt_ownerless_headers(session: Session, admin: User) -> int:
     """Give admin every header that has no owner.
 
-    The four seeded methods and anything created before accounts existed.
+    The seeded methods and anything created before accounts existed.
     Leaving them ownerless would mean nobody could edit them, since the
     permission check is "owner or admin" -- admin still could, but the
     intent is clearer written down than inferred.

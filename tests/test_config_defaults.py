@@ -1,4 +1,4 @@
-"""config/default.toml lists every key at the dataclass default, and the README names every key."""
+"""config/default.toml lists every key at the dataclass default, and the configuration reference names every key."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from autodft.config import _DEFAULT_CONFIG, Settings
 from autodft.qm.orca.advanced import STAGE_KEYS
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+REFERENCE = Path(__file__).resolve().parents[1] / "docs" / "reference" / "configuration.md"
 # Read from [pipeline.optimization] only.
 _OPTIMIZATION_ONLY = {"max_iter", "displacement"}
 
@@ -44,10 +44,8 @@ def test_default_toml_is_every_key_at_its_code_default():
         assert _flatten(tomllib.load(fh)) == _code_defaults()
 
 
-def test_the_readme_names_every_key():
-    text = README.read_text()
-    section = text[text.index("## Configure"):text.index("## Initialise")]
+def test_the_reference_names_every_key():
+    text = REFERENCE.read_text()
     keys = {k.split(".")[-1] for k in _flatten(dataclasses.asdict(Settings()))}
-    # The breaker's window and min_samples share a row as `_window`, `_min_samples`.
-    missing = sorted(k for k in keys if k not in section and k.removeprefix("failure_breaker") not in section)
+    missing = sorted(k for k in keys if k not in text)
     assert not missing, missing

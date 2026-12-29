@@ -9,7 +9,7 @@
 #   autodft submit        --config config/reaction.toml ...
 #
 # Keys not set here take config/default.toml, which lists every key with its
-# default; README.md "Configure" has the reference table.
+# default; docs/reference/configuration.md has the reference table.
 #
 # To change a few settings (another data_path, port or partition), copy this
 # file and edit the copy; there are no environment overrides.

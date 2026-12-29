@@ -39,6 +39,8 @@ mcp = [
 ]
 # Fallback 3-D embedding for SMILES RDKit cannot embed (e.g. SF5); needs libXrender on the host.
 openbabel = ["openbabel-wheel>=3.1.1"]
+# MkDocs Material, to build docs/ (mkdocs build --strict).
+docs = ["mkdocs-material>=9.5"]
 dev = [
     "autodft[webapp]",
     "pytest>=8.0",

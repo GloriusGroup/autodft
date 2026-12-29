@@ -403,7 +403,7 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
     found = [name for name in _REMOVED_ENV if name in os.environ]
     if found:
         raise ValueError(f"config: environment overrides were removed ({', '.join(found)}); unset them "
-                         "and put the settings in a TOML passed with --config (README, Configure)")
+                         "and put the settings in a TOML passed with --config (docs/reference/configuration.md)")
     with open(_DEFAULT_CONFIG, "rb") as f:
         data = tomllib.load(f)
 
