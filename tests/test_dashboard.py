@@ -2907,7 +2907,9 @@ def test_a_taken_multiplicity_is_never_picked_and_the_cards_follow_the_picks(key
     assert (value, re.findall(r"<option.*?</option>", html), mult_disabled, start_disabled) == (
         mult, options, disabled, start)
     assert ("Reaction #9 exists at M 1." in warn) == (key == "p0")
-    assert "C#N" in cards and "E(SP) -93.400000 Eh" in cards and "S0 · M1 · mol 1" in cards
+    assert "C#N" in cards and "S0 · M1 · mol 1" in cards
+    # One line per energy; no G here.
+    assert re.findall(r'ts-struct-energy">(.*?)</div>', cards)[0] == "E(SP) -93.400000 Eh"
     products = {"s1": ["C<b>"], "p0": ["[CH3]", "[H]"], "": []}[key]
     assert drawn == ["C#N"] + [escape(p) for p in products]
     assert ("→" in cards) == bool(key)

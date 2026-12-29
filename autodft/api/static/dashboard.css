@@ -786,7 +786,8 @@ tr:last-child td { border-bottom: none; }
 .ts-struct div.struct { background: #ffffff; border-radius: 6px; width: 180px; height: 130px; overflow: hidden; }
 .ts-struct div.struct svg { display: block; }
 .ts-struct-smiles { font-size: 0.78rem; word-break: break-all; text-align: center; }
-.ts-struct .sa-card-note { margin: 0; text-align: center; }
+.ts-struct .sa-card-note { margin: 0; padding: 0; text-align: center; }
+.ts-struct-energy { white-space: nowrap; }
 .ts-struct-sign { font-size: 1.4rem; color: var(--text-secondary); }
 .sp-extra:empty { display: none; }
 .sp-energy { font-family: 'SF Mono','Fira Code','Consolas',monospace; font-size: 0.7rem; color: var(--text-secondary); white-space: nowrap; }

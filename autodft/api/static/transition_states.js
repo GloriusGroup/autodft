@@ -193,11 +193,13 @@ function tsRenderProducts(c, text) {
 
 function tsStructCard(s) {
     var e = [['E(SP)', s.e_sp_eh], ['G', s.g_eh]].filter(function (x) { return x[1] != null; })
-        .map(function (x) { return x[0] + ' ' + fmtFixed(x[1], 6) + ' Eh'; }).join(' · ') || 'no energy';
+        .map(function (x) { return x[0] + ' ' + fmtFixed(x[1], 6) + ' Eh'; });
     return '<div class="ts-struct"><div class="struct" data-smiles="' + escHtml(s.smiles) + '"></div>' +
            '<div class="mono ts-struct-smiles">' + escHtml(s.smiles) + '</div>' +
            '<div class="sa-card-note">' + escHtml(s.description) + ' · M' + escHtml(s.multiplicity) + ' · mol ' +
-           escHtml(s.molecule_id) + '</div><div class="sa-card-note mono">' + escHtml(e) + '</div></div>';
+           escHtml(s.molecule_id) + '</div>' + (e.length ? e : ['no energy']).map(function (x) {
+               return '<div class="sa-card-note mono ts-struct-energy">' + escHtml(x) + '</div>';
+           }).join('') + '</div>';
 }
 
 // 2D cards of the picked reactants → products (RDKit.js, as on the Molecules page).
