@@ -201,6 +201,23 @@ def test_a_user_cannot_extend_a_project_whose_header_admin_deleted(api, who):
         assert len(r.json()["queued"]) == 2 and len(entries) == 2
 
 
+def test_the_operator_extending_for_a_user_is_refused_a_deleted_header_up_front(api):
+    from autodft import service
+    from autodft.api.identity import Identity
+    from autodft.refusals import Refused
+    from autodft.schemas import Submission
+
+    with get_session() as session:
+        s0 = session.exec(select(MoleculeState).where(MoleculeState.description == "S0")).first()
+        session.get(ComputationHeader, s0.optimization_header_id).deleted = True
+        session.commit()
+    with pytest.raises(Refused, match="deleted by admin"):
+        service.submit(Identity(username="nho", is_admin=True),
+                       Submission(project="p", extend=True, request_ox=True), atomic=True)
+    with get_session() as session:
+        assert session.exec(select(CalculationEntrypoint)).all() == []
+
+
 def test_the_extend_loop_does_not_hold_the_write_lock(api, tmp_path, monkeypatch):
     import sqlite3
 

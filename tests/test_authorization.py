@@ -146,6 +146,12 @@ def test_an_id_past_sqlite_range_is_not_found(app_env):
     assert response.status_code == 404 and response.json()["code"] == "not_found"
 
 
+def test_a_422_echoes_a_huge_input_cut(app_env):
+    response = app_env["client"].post("/api/submit", headers=app_env["admin"],
+                                      json={"smiles": "C", "project": "a/" + "b" * 200_000})
+    assert response.status_code == 422 and len(response.text) < 5000, len(response.text)
+
+
 def _api_paths() -> set[str]:
     """Every ``/api/*`` path the application serves.
 

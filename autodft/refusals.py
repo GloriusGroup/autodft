@@ -11,6 +11,11 @@ CODES = {400: "invalid_request", 401: "unauthenticated", 403: "forbidden", 404: 
 MAX_DETAIL = 1000
 
 
+def clip(text: str) -> str:
+    """*text* cut after MAX_DETAIL characters."""
+    return text if len(text) <= MAX_DETAIL else f"{text[:MAX_DETAIL]}… ({len(text) - MAX_DETAIL} more characters)"
+
+
 class Refused(Exception):
     """Rendered as ``{"detail", "code", **extra}`` with HTTP ``status``; subclasses set their own defaults."""
 
@@ -18,8 +23,7 @@ class Refused(Exception):
     code: Optional[str] = None
 
     def __init__(self, detail: str, status: Optional[int] = None, code: Optional[str] = None, **extra):
-        if len(detail) > MAX_DETAIL:
-            detail = f"{detail[:MAX_DETAIL]}… ({len(detail) - MAX_DETAIL} more characters)"
+        detail = clip(detail)
         super().__init__(detail)
         self.detail, self.extra = detail, extra
         self.status = status or self.status

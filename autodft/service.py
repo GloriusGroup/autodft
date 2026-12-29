@@ -1116,9 +1116,9 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
             raise SubmissionRefused(scope["reason"], code="conflict")
-        if not caller.is_admin and any(
-            h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()
-        ):
+        # A user, or the operator acting for one, as the processor judges the entrypoint's author.
+        by_user = not caller.is_admin or entrypoint_processor.submitted_by_user(session, caller.username)
+        if by_user and any(h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()):
             raise SubmissionRefused(entrypoint_processor.EXTEND_DELETED_HEADER)
         headers = tuple(h["text"] if h else None for h in (scope["headers"][k] for k in
                                                             ("confsearch", "optimization", "singlepoint")))

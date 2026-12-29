@@ -211,7 +211,7 @@ def _checked_request(
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
 
     # A header admin deleted is revoked for users; Extend checks the project's own rows later.
-    by_user = _submitted_by_user(session, metadata)
+    by_user = submitted_by_user(session, metadata.get("project_author"))
     if by_user and not metadata.get("extend"):
         reason = _deleted_header_error(session, headers)
         if reason:
@@ -870,9 +870,9 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     return any("advanced" not in json.loads(m or "{}") for m in rows)
 
 
-def _submitted_by_user(session: Session, metadata: dict) -> bool:
-    """Whether the entrypoint's author is an account other than admin."""
-    user = accounts.get_user_by_username(session, metadata.get("project_author") or "")
+def submitted_by_user(session: Session, author: Optional[str]) -> bool:
+    """Whether *author* is an account other than admin."""
+    user = accounts.get_user_by_username(session, author or "")
     return user is not None and not user.is_admin
 
 

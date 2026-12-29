@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from autodft import __version__
 from autodft.api.routes import public_router, router
 from autodft.config import Settings, get_active_settings, set_active_settings
-from autodft.refusals import Refused, id_overflow
+from autodft.refusals import Refused, clip, id_overflow
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,17 @@ CSRF_HEADER = "X-Requested-With"
 
 def _refusal(exc: Refused) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.body())
+
+
+def _clipped(value):
+    """*value* with every string cut as a refusal's detail is."""
+    if isinstance(value, str):
+        return clip(value)
+    if isinstance(value, dict):
+        return {k: _clipped(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clipped(v) for v in value]
+    return value
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -143,6 +156,11 @@ def create_app(settings: Settings) -> FastAPI:
     @app.exception_handler(Refused)
     async def _refused(request: Request, exc: Refused):
         return _refusal(exc)
+
+    # FastAPI's own 422, with the echoed input cut.
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(request: Request, exc: RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": _clipped(jsonable_encoder(exc.errors()))})
 
     @app.exception_handler(OverflowError)
     async def _overflow(request: Request, exc: OverflowError):
