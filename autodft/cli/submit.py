@@ -30,7 +30,7 @@ def _default(name: str):
     return SubmitRequest.model_fields[name].get_default(call_default_factory=True)
 
 
-_CONFIG_DEFAULT = "(default: config [advanced])"
+_CONFIG_DEFAULT = r"(default: config \[advanced])"
 
 
 def _shared_options(
@@ -134,7 +134,7 @@ def _shared_options(
     opt_maxcore: Optional[int] = typer.Option(None, "--opt-maxcore", help=f"Optimisation MB per core (250-16000) {_CONFIG_DEFAULT}"),
     sp_maxcore: Optional[int] = typer.Option(None, "--sp-maxcore", help=f"Singlepoint MB per core (250-16000) {_CONFIG_DEFAULT}"),
     orca_version: Optional[str] = typer.Option(
-        None, "--orca-version", help="ORCA version, a key of [orca.versions] (default: [orca] default_version)",
+        None, "--orca-version", help=r"ORCA version, a key of \[orca.versions] (default: \[orca] default_version)",
     ),
 ) -> None:
     """The molecule options of submit; a template for :func:`_with_shared_options`, never called."""
