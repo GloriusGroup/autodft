@@ -39,7 +39,6 @@
    "irc": null,
    "conformers": 0,
    "reported_conformer": null,
-   "neb_barrier_kcal": null,
    "no_barrier": "no TS conformer has a free energy yet",
    "warnings": [
     "The NEB ran at GFN2-xTB (g-xTB fallback): its guess and profile are GFN2-xTB."

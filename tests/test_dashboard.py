@@ -3205,11 +3205,11 @@ _TS_ROWS = [
     {"id": 4, "reaction": "C=C.[CH2]C>>[CH2]CCC", "status": "successful", "stage": "done",
      "tasks": {"total": 9, "successful": 9}, "error": None, "flag": None,
      "summary": {"dG_r_kcal": -21.234, "dG_fwd_kcal": 7.5, "dG_rev_kcal": 28.734, "no_barrier": None,
-                 "imaginary_cm": -512.0, "irc": "ok", "neb_barrier_kcal": 3.0}},
+                 "imaginary_cm": -512.0, "irc": "ok"}},
     {"id": 5, "reaction": "C=CO>>CC=O", "status": "running", "stage": "neb", "tasks": {"total": 1, "successful": 0},
      "error": None, "flag": None,
      "summary": {"dG_r_kcal": None, "dG_fwd_kcal": None, "dG_rev_kcal": None, "no_barrier": "IRC pending",
-                 "imaginary_cm": None, "irc": None, "neb_barrier_kcal": None}},
+                 "imaginary_cm": None, "irc": None}},
 ]
 
 

@@ -40,7 +40,6 @@
     "irc": "ok",
     "conformers": 2,
     "reported_conformer": 0,
-    "neb_barrier_kcal": null,
     "no_barrier": null,
     "warnings": []
    },

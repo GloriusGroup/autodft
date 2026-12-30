@@ -178,9 +178,7 @@ def _neb(session: Session, tasks: list) -> Optional[dict]:
     if profile is None:
         return None
     images = [[round(f, 4), round(e * HARTREE_TO_KCAL, 3)] for f, _, e in profile.images]
-    top = max(e for _, e in images)
-    return {"task_id": done[-1].id, "level": engine._inputs(done[-1]).get("level"),
-            "barrier_kcal": top, "reverse_kcal": top - images[-1][1], "images": images,
+    return {"task_id": done[-1].id, "level": engine._inputs(done[-1]).get("level"), "images": images,
             "interp": [[round(f, 4), round(e * HARTREE_TO_KCAL, 3)] for f, _, e in profile.interp]}
 
 
@@ -361,7 +359,7 @@ SHEETS = (
                    "orca_version", "charge", "multiplicity", "solvated", "reported_conformer", "imaginary_cm",
                    "ts_character", "irc_verdict", "dE_fwd_kcal", "dG_fwd_kcal", "dG_fwd_raw_kcal",
                    "dE_rev_kcal", "dG_rev_kcal", "dG_rev_raw_kcal", "dE_r_kcal", "dG_r_kcal", "dG_r_raw_kcal",
-                   "standard_state_kcal", "neb_barrier_kcal", "no_barrier", "warnings")),
+                   "standard_state_kcal", "no_barrier", "warnings")),
     ("Species", ("reaction_id", "side", "smiles", "description", "state_id", "multiplicity", "charge",
                  "conformer", "opt_task_id", "E_sp_Eh", "G_Eh")),
     ("TS conformers", ("reaction_id", "conformer", "status", "reported", "duplicate", "ts_opt_task_id",
@@ -379,7 +377,7 @@ def _rows(p: dict):
         p["reported_conformer"], _k(reported, "imaginary_cm"), _k(reported, "ts_character"),
         _k(p.get("irc"), "verdict"),
         *(_k(b.get(d), k) for d in ("forward", "reverse", "reaction") for k in ("dE_kcal", "dG_kcal", "dG_raw_kcal")),
-        b.get("standard_state_kcal"), _k(p.get("neb"), "barrier_kcal"), p["no_barrier"],
+        b.get("standard_state_kcal"), p["no_barrier"],
         " | ".join(p["warnings"]),
     )]
     yield "Species", [(p["reaction_id"], side[:-1], s["smiles"], s["description"], s["state_id"],

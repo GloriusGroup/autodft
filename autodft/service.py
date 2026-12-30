@@ -241,7 +241,6 @@ def reaction_row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -
             "irc": (payload.get("irc") or {}).get("verdict"),
             "conformers": len(payload.get("conformers", [])),
             "reported_conformer": payload.get("reported_conformer"),
-            "neb_barrier_kcal": (payload.get("neb") or {}).get("barrier_kcal"),
             "no_barrier": payload.get("no_barrier"), "warnings": payload.get("warnings", []),
         },
         "created_at": _iso(reaction.created_at), "updated_at": _iso(reaction.updated_at),
