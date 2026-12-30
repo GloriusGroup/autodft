@@ -843,7 +843,7 @@ function tsCard(d, unitKey) {
                                     '">Retry</button> ' : '') +
            '<button type="button" class="btn-mini danger ts-delete" data-ts-id="' + escHtml(d.id) + '">Delete</button>' +
            '</span></div>' + species + (d.mapped_smiles ? '<div class="pp-summary">Mapped SMILES <span class="mono">' +
-           escHtml(d.mapped_smiles) + '</span></div>' : '') + notes.join('') + energies + neb + conformers + tsTasksTable(res.tasks || []) +
+           escHtml(d.mapped_smiles) + '</span></div>' : '') + notes.join('') + energies + neb + tsTasksTable(res.tasks || []) + conformers +
            '<div class="sa-col-title" style="margin-top: 14px;">Imaginary mode</div>' +
            '<div class="sa-card-note" id="tsModeStatus' + escHtml(d.id) + '">' +
            (tsState.viewers[vid] ? escHtml(tsState.viewers[vid].label) : 'Mode on a conformer row animates its imaginary mode (read from its .out).') +

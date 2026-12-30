@@ -349,6 +349,9 @@ def test_a_one_to_one_reaction_walks_to_done(session, project, tmp_path):
     _tick(session)
     [irc] = _tasks(session, reaction, "irc")
     assert reaction.stage == "irc" and irc.task_type == TaskType.ts_irc
+    # The confirmed OptTS gets its singlepoint at once, beside the IRC.
+    assert [(_inputs(t)["conformer"], t.depends_on_task_id) for t in _tasks(session, reaction, "singlepoint")] == [
+        (0, opt.id)]
     assert _inputs(irc) == {"stage": "irc", "role": "irc", "conformer": 0, "from_task": opt.id}
     assert irc.input_geometry_id == opt.output_geometry_id
     _ticks_idle(session, reaction)
@@ -485,6 +488,25 @@ def test_conformer_fan_out_takes_at_most_four_and_skips_conformer_zero_lookalike
                                                                            "free_energy_correction": 0.0})
     _tick(session)
     assert [_inputs(t)["conformer"] for t in _tasks(session, reaction, "singlepoint")] == [0, 1]
+
+
+def test_each_finished_conformer_starts_its_singlepoint_while_others_run(session, project, tmp_path):
+    reaction = _to_confsearch(session, project, tmp_path)
+    [goat] = _tasks(session, reaction, "confsearch")
+    rows = [(_moved(TS_XYZ, [1], [0, 1.0 + 0.3 * k, 0]), 0.5 + 0.4 * k) for k in range(2)]
+    _finish(session, goat, tmp_path, conformers=rows)
+    _tick(session)
+    first, second = _tasks(session, reaction, "conf_opt")
+    _finish(session, second, tmp_path, rows[1][0], energy=-93.0, record={"energy": -93.0,
+                                                                          "free_energy_correction": 0.0})
+    _tick(session)
+    assert reaction.stage == "conf_opt"
+    assert [_inputs(t)["conformer"] for t in _tasks(session, reaction, "singlepoint")] == [0, 2]
+    _finish(session, first, tmp_path, rows[0][0], energy=-93.1, record={"energy": -93.1,
+                                                                         "free_energy_correction": 0.0})
+    _tick(session)
+    assert reaction.stage == "singlepoint"
+    assert [_inputs(t)["conformer"] for t in _tasks(session, reaction, "singlepoint")] == [0, 2, 1]
 
 
 def test_an_optts_conformer_landing_on_a_known_ts_is_deduplicated(session, project, tmp_path):

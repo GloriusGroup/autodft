@@ -45,8 +45,8 @@ state, multiplicity and its E(SP) and G in Eh.
 
 The reactions list shows per reaction its scheme in 2D, status, ΔG_r and the
 forward and reverse ΔG‡ (— until known). The chevron opens the details under
-the row: barriers and profile, NEB, TS conformers (ν‡, IRC, active bonds), the
-tasks, the imaginary-mode viewer, downloads, and Retry/Delete.
+the row: barriers and profile, NEB, the tasks, TS conformers (ν‡, IRC, active
+bonds), the imaginary-mode viewer, downloads, and Retry/Delete.
 
 **CLI:** reactants and products are state IDs; list them with
 `GET /api/projects/{name}/ts/species` or the dashboard picker.
@@ -87,7 +87,7 @@ Deleting a species deletes the reactions built on it.
 | 5 | irc | `IRC` at the opt header | the two ends match the reactant and product graphs |
 | 6 | confsearch | GOAT with the active bonds held, `MAXEN 3.0` | a failed GOAT keeps conformer 0 only |
 | 7 | conf_opt | up to 4 more OptTS | each distinct conformer within 3 kcal/mol, gated as stage 4 |
-| 8 | singlepoint | the species' sp header | duplicates (0.1 Å, 0.1 kcal/mol) are skipped |
+| 8 | singlepoint | the species' sp header | starts per conformer as soon as its OptTS passes, running beside stages 5–7; duplicates (0.1 Å, 0.1 kcal/mol) are skipped |
 | 9 | irc_lowest | IRC | only when another conformer than the stage-4 TS has the lowest G |
 
 Endpoints: for 2→1 the product with its formed bonds stretched to 3.2 Å is

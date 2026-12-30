@@ -141,7 +141,7 @@
      "geometry_id": 37,
      "e_opt": -93.2257304427,
      "free_energy_correction": -0.01026979,
-     "sp_task_id": 31,
+     "sp_task_id": 28,
      "sp_status": "successful",
      "e_sp": -93.5,
      "g": -93.51026979,
@@ -190,7 +190,7 @@
      "rmsd": 0.0,
      "duplicate": false,
      "irc": {
-      "task_id": 28,
+      "task_id": 29,
       "stage": "irc",
       "status": "successful",
       "verdict": "ok"
@@ -200,7 +200,7 @@
     },
     {
      "conformer": 1,
-     "ts_opt_task_id": 30,
+     "ts_opt_task_id": 31,
      "stage": "conf_opt",
      "status": "successful",
      "geometry_id": 40,
@@ -272,6 +272,15 @@
     {
      "task_id": 28,
      "status": "successful",
+     "type": "ts_singlepoint",
+     "stage": "singlepoint",
+     "role": "sp",
+     "conformer": 0,
+     "files": []
+    },
+    {
+     "task_id": 29,
+     "status": "successful",
      "type": "ts_irc",
      "stage": "irc",
      "role": "irc",
@@ -285,7 +294,7 @@
      ]
     },
     {
-     "task_id": 29,
+     "task_id": 30,
      "status": "successful",
      "type": "ts_confsearch",
      "stage": "confsearch",
@@ -294,21 +303,12 @@
      "files": []
     },
     {
-     "task_id": 30,
+     "task_id": 31,
      "status": "successful",
      "type": "ts_opt",
      "stage": "conf_opt",
      "role": "ts",
      "conformer": 1,
-     "files": []
-    },
-    {
-     "task_id": 31,
-     "status": "successful",
-     "type": "ts_singlepoint",
-     "stage": "singlepoint",
-     "role": "sp",
-     "conformer": 0,
      "files": []
     },
     {
@@ -328,7 +328,7 @@
    "neb_level": "gxtb",
    "reported_conformer": 0,
    "irc": {
-    "task_id": 28,
+    "task_id": 29,
     "stage": "irc",
     "status": "successful",
     "verdict": "ok"

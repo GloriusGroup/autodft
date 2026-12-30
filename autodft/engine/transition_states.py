@@ -973,6 +973,7 @@ def _irc_step(ctx: _Ctx, stage: str, opt: ComputationTask, conformer: int) -> bo
 
 
 def _stage_irc(ctx: _Ctx) -> None:
+    _start_singlepoints(ctx)
     ts0 = _ts0(ctx)
     if ts0 is not None and _irc_step(ctx, "irc", ts0, 0):
         _to(ctx.reaction, "confsearch")
@@ -991,6 +992,7 @@ def _goat_header_id(session: Session, state: MoleculeState) -> int:
 
 
 def _stage_confsearch(ctx: _Ctx) -> None:
+    _start_singlepoints(ctx)
     tasks = _of(ctx, "confsearch")
     if not tasks:
         ts0 = _ts0(ctx)
@@ -1019,6 +1021,7 @@ def pick_conformers(ts0: str, rows: list, n: int = N_CONFORMERS - 1, window: flo
 
 
 def _stage_conf_opt(ctx: _Ctx) -> None:
+    _start_singlepoints(ctx)
     tasks = _of(ctx, "conf_opt")
     if not tasks:
         goats = _of(ctx, "confsearch")
@@ -1057,17 +1060,27 @@ def dedup(entries: list) -> list:
     return [key for key, _, _ in kept]
 
 
+def _start_singlepoints(ctx: _Ctx) -> bool:
+    """A singlepoint for each finished OptTS conformer not a duplicate of one that has one; True if any was made."""
+    if _ts0(ctx) is None:
+        return False
+    started = {_inputs(t)["conformer"] for t in _of(ctx, "singlepoint")}
+    opts = dict(_conformer_opts(ctx))
+    geoms = {n: ctx.session.get(MoleculeGeometry, t.output_geometry_id) for n, t in opts.items()}
+    entries = [(n, geoms[n].xyz_data, geoms[n].energy) for n in sorted(started & opts.keys())]
+    entries += [(n, geoms[n].xyz_data, geoms[n].energy) for n in sorted(opts.keys() - started)]
+    new = [n for n in dedup(entries) if n not in started]
+    for n in new:
+        _new_task(ctx, TaskType.ts_singlepoint, "singlepoint", ctx.state.singlepoint_header_id,
+                  opts[n].output_geometry_id, depends_on=opts[n].id, role="sp", conformer=n, from_task=opts[n].id)
+    return bool(new)
+
+
 def _stage_singlepoint(ctx: _Ctx) -> None:
+    if _start_singlepoints(ctx):
+        return
     tasks = _of(ctx, "singlepoint")
     if not tasks:
-        if _ts0(ctx) is None:
-            return
-        opts = dict(_conformer_opts(ctx))
-        geoms = {n: ctx.session.get(MoleculeGeometry, t.output_geometry_id) for n, t in opts.items()}
-        for n in dedup([(n, geoms[n].xyz_data, geoms[n].energy) for n in sorted(opts)]):
-            _new_task(ctx, TaskType.ts_singlepoint, "singlepoint", ctx.state.singlepoint_header_id,
-                      opts[n].output_geometry_id, depends_on=opts[n].id, role="sp", conformer=n,
-                      from_task=opts[n].id)
         return
     if any(_open(t) for t in tasks):
         return
