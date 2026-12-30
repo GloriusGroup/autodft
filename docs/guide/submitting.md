@@ -78,20 +78,34 @@ S1 exists only as part of ESD.
 
 ## Methods: headers and Advanced settings
 
-A **header** is the method part of an ORCA input. `init-db` seeds six:
+A **header** is the method part of an ORCA input. `init-db` seeds seven:
 
 | ID | Kind | Method |
 | --- | --- | --- |
 | 1 | confsearch | GOAT GFN2-xTB |
 | 2 | confsearch | GOAT g-xTB (default) |
 | 3 | singlepoint | ωB97X-D3 / def2-QZVPD |
-| 4 | optimization | ωB97X-D3 / def2-SVP (default) |
+| 4 | optimization | ωB97X-D3 / def2-SVP (the default before r2SCAN-3c) |
 | 5 | optimization | ωB97X-D3 / def2-TZVP |
 | 6 | singlepoint | ωB97X-D3 / def2-TZVP (default) |
+| 7 | optimization | r2SCAN-3c (default) |
 
 Rows 5 and 6 share their text; a header is matched by text and kind. A
 project keeps the IDs its states already hold, so one that ran before kinds
 were matched may show the default singlepoint as ID 5.
+
+Default: the project's own method family, else r2SCAN-3c. What a submission
+leaves unnamed (a header slot, an Advanced setting, the ORCA version) is taken
+from the project when all its molecules (archived ones aside) share it: the
+header per slot (a live, method-only header), that stage's Advanced settings
+with it, and the ORCA version. A new project, or one that differs there, gets
+the defaults, and Methods flags it (mixed headers, mixed Advanced settings,
+mixed ORCA releases). The submit form shows what applies
+(`GET /api/submit-defaults?project=...`) and sends only what you change.
+Extend always runs the project's own. UV/Vis, NMR and the other singlepoint categories stay on the
+singlepoint header. ESD optimises S1 at the optimisation header, and ORCA 7
+has no TDDFT gradients for r2SCAN-3c: ESD on the default header needs
+`--orca-version 6.1` or a hybrid optimisation header (ωB97X-D3/def2-SVP).
 
 Pick a stored header by ID (REST `header_*_id`) or pass a header file
 (`--header-confsearch`, `--header-opt`, `--header-sp`). Only admin may send
@@ -101,7 +115,10 @@ in the dashboard's **Headers** page.
 Headers hold the method only. Grid, SCF and geometry convergence, RI and
 auxiliary basis, solvation, cores and memory are **Advanced settings**, with
 defaults from `[advanced.*]` in the config (DEFGRID3, TightSCF, RIJCOSX def2/J,
-CPCM(MeCN)). A header that sets any of them (`DEFGRID3`, `TightSCF`, `CPCM(...)`,
+CPCM(MeCN)). A 3c composite such as r2SCAN-3c brings its own basis
+(def2-mTZVPP), RI-J auxiliary basis (def2-mTZVPP/J), D4 and gCP: its stage runs
+without the RI and auxiliary-basis settings, and asking for one is refused
+(leave them at `omit`). A header that sets any of them (`DEFGRID3`, `TightSCF`, `CPCM(...)`,
 `Opt`, `Freq`, `%pal`, `%maxcore`, …) is refused, except in a project whose
 molecules already ran on such full headers before Advanced settings existed.
 Override per submission:

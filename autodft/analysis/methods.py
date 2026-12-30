@@ -23,7 +23,9 @@ from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
-from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
+from autodft.qm.orca.advanced import (
+    COMPOSITE_KEYS, RESOURCE_KEYS, STAGE_KEYS, STAGES, composite_method, with_geom_floor,
+)
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
 from autodft.qm.orca.retry import NebLadder, OptTsLadder, TightenTsOpt, build_strategies
@@ -115,6 +117,12 @@ def _esd_floor(table: dict, headers: dict, advanced: Optional[dict], tight: list
 def _settings_table(headers: dict, advanced: Optional[dict], states: list[MoleculeState], metas: dict) -> dict:
     table = {stage: (_from_settings(advanced[stage], stage) if advanced else describe(headers[stage], stage))
              for stage in STAGES if advanced or headers.get(stage) is not None}
+    # A 3c method's own RI and auxiliary basis, not ORCA's generic default.
+    for stage, rows in table.items():
+        method = composite_method(headers.get(stage)) if stage != "confsearch" else None
+        for key in COMPOSITE_KEYS if method else ():
+            if rows[key]["source"] == "ORCA default":
+                rows[key] = _row(method, "header")
     tight = [s.description for s in states if is_tight_optimization("optimization", metas[s.id])]
     _esd_floor(table, headers, advanced, sorted(set(tight)), len(tight) == len(states))
     return table
@@ -229,6 +237,49 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     return out
 
 
+def _live_s0(session: Session, project: str) -> list[MoleculeState]:
+    return session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
+        .where(Molecule.project_name == project, species(), MoleculeState.description == "S0",
+               Molecule.archived == False)  # noqa: E712
+    ).all()
+
+
+def _headers_mixed(session: Session, project: str) -> dict[str, list[str]]:
+    """Per stage, the header texts of *project*'s live S0 states when there is more than one."""
+    out = {}
+    states = _live_s0(session, project)
+    for stage in STAGES:
+        ids = {getattr(st, f"{stage}_header_id") for st in states} - {None}
+        texts = sorted({session.get(ComputationHeader, i).header_text for i in ids})
+        if len(texts) > 1:
+            out[stage] = texts
+    return out
+
+
+def _advanced_mixed(session: Session, project: str) -> list[str]:
+    """The stages whose method settings differ between *project*'s live S0 states: stored Advanced settings,
+    else what a legacy state's header sets; stages without method settings (confsearch) never."""
+    out = []
+    states = _live_s0(session, project)
+    for stage in STAGES:
+        keys = [key for key in STAGE_KEYS[stage] if key not in RESOURCE_KEYS]
+        seen = set()
+        for state in keys and states:
+            advanced = state_metadata(state).get("advanced")
+            header_id = getattr(state, f"{stage}_header_id")
+            if advanced:
+                rows = _from_settings(advanced[stage], stage)
+            elif header_id is not None:
+                rows = describe(session.get(ComputationHeader, header_id).header_text, stage)
+            else:
+                continue
+            seen.add(json.dumps({key: rows[key]["value"] for key in keys}, sort_keys=True))
+        if len(seen) > 1:
+            out.append(stage)
+    return out
+
+
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:
     releases = results.project_releases(session, project)
     known = results.known_releases(r for found in releases.values() for r in found)
@@ -250,6 +301,8 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
                  "mpi_env": settings.orca.mpi_env},
         "orca_versions": releases,
         "orca_mixed": known if len(known) > 1 else [],
+        "headers_mixed": _headers_mixed(session, project),
+        "advanced_mixed": _advanced_mixed(session, project),
     }
 
 

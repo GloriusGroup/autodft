@@ -272,7 +272,8 @@ def project_releases(session: Session, project: str) -> dict[str, list[Optional[
         .join(ComputationJob, ComputationJob.task_id == ComputationTask.id)
         .join(MoleculeState, MoleculeState.id == ComputationTask.state_id)
         .join(Molecule, Molecule.id == MoleculeState.molecule_id)
-        .where(Molecule.project_name == project, species(), col(ComputationJob.success).is_(True))
+        .where(Molecule.project_name == project, species(), col(Molecule.archived).is_(False),
+               col(ComputationJob.success).is_(True))
         .group_by(ComputationTask.task_type, ComputationJob.orca_version)
     ).all()
     order = {t: i for i, t in enumerate(TaskType)}

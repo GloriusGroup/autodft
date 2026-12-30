@@ -142,6 +142,7 @@ def fake_cluster(tmp_path: Path):
     import autodft.config as config
     from autodft.config import Settings, set_active_settings
     from autodft.db import reset_engine
+    from autodft.engine import state_machine
     from autodft.engine.pipeline import PipelineWorker
     from autodft.qm.orca.parser import OrcaParser
     from tests.conftest import init_test_db
@@ -150,13 +151,16 @@ def fake_cluster(tmp_path: Path):
     settings.storage.data_path = str(tmp_path)
     cluster = FakeCluster(tmp_path)
     cluster.configure(settings)
-    previous = config._active_settings
+    previous, grace = config._active_settings, state_machine.OUTPUT_GRACE_SECONDS
+    # A fixture's output is complete once copied; ticks take no time, so no NFS grace.
+    state_machine.OUTPUT_GRACE_SECONDS = 0
     reset_engine()
     init_test_db(settings)
     set_active_settings(settings)
     try:
         yield PipelineWorker(settings=settings, scheduler=cluster, qm_engine=OrcaParser()), cluster, settings
     finally:
+        state_machine.OUTPUT_GRACE_SECONDS = grace
         set_active_settings(previous)
         reset_engine()
 

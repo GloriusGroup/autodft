@@ -100,6 +100,8 @@ READS = [
     ("wipe_status_admin", "admin", "GET", "/api/wipe-status", {}, None, None),
     ("wipe_status_nho", "nho", "GET", "/api/wipe-status", {}, None, None),
     ("advanced_defaults", "nho", "GET", "/api/advanced-defaults", {}, None, None),
+    ("submit_defaults", "nho", "GET", "/api/submit-defaults", {}, "project=p", None),
+    ("submit_defaults_new", "nho", "GET", "/api/submit-defaults", {}, "project=new", None),
     ("headers", "nho", "GET", "/api/headers", {}, None, None),
     ("headers_optimization", "admin", "GET", "/api/headers", {}, "kind=optimization&include_deleted=true", None),
     ("validate_smiles", "nho", "POST", "/api/validate-smiles", {}, None, {"smiles": "c1ccccc1O"}),

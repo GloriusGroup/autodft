@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Optional
 
@@ -30,6 +31,9 @@ _SCF_BLOCK_LEVEL = {"Normal": "Medium"}
 _SOLVENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9,-]*")
 _SOLVENT_MAX = 40
 _RANGES = {"nprocs": (1, 64), "maxcore": (250, 16000)}
+# A 3c composite (r2SCAN-3c, B97-3c, ...) fixes its own basis, RI and auxiliary basis.
+_COMPOSITE_RE = re.compile(r"[\w()]+-3c", re.IGNORECASE)
+COMPOSITE_KEYS = ("ri", "aux_basis")
 
 _SCF_LEVELS = r"(?:Sloppy|Loose|Normal|Medium|Strong|Tight|VeryTight|Extreme)"
 _RESOURCE_TOKENS = ((r"PAL\d+", "set the cores under Advanced instead"),)
@@ -76,9 +80,10 @@ def _check(stage: str, key: str, value) -> Optional[str]:
     return None
 
 
-def resolve(requested: Optional[dict], settings: Settings) -> tuple[Optional[dict], Optional[str]]:
-    """*requested* filled from the config defaults, or ``(None, error)``."""
-    full = defaults(settings)
+def resolve(requested: Optional[dict], settings: Settings,
+            base: Optional[dict] = None) -> tuple[Optional[dict], Optional[str]]:
+    """*requested* filled from *base* (the config defaults), or ``(None, error)``."""
+    full = json.loads(json.dumps(base)) if base else defaults(settings)
     if requested is None:
         return full, None
     if not isinstance(requested, dict):
@@ -210,8 +215,40 @@ def header_error(headers: tuple) -> Optional[str]:
     return None
 
 
-def for_submission(requested, headers: tuple, settings: Settings) -> tuple[Optional[dict], Optional[str]]:
-    """*requested* resolved for a submission with *headers*, or ``(None, error)``."""
-    full, error = resolve(requested, settings)
-    error = error or header_error(headers)
-    return (None, error) if error else (full, None)
+def composite_method(header: Optional[str]) -> Optional[str]:
+    """The 3c composite method on *header*'s ``!`` lines, e.g. ``r2SCAN-3c``; None without one."""
+    for line in keyword_lines(header or ""):
+        for token in line.lstrip()[1:].split():
+            if _COMPOSITE_RE.fullmatch(token):
+                return token
+    return None
+
+
+def _composite_error(requested, headers: tuple) -> Optional[str]:
+    """Why *requested* sets RI or an auxiliary basis for a stage on a 3c header, or None."""
+    for stage, text in zip(STAGES, headers):
+        method = composite_method(text) if stage != "confsearch" else None
+        given = (requested or {}).get(stage) or {}
+        for key in COMPOSITE_KEYS:
+            if method and given.get(key, "omit") != "omit":
+                return (f"advanced.{stage}.{key}: {method} sets its own basis, RI and auxiliary basis; "
+                        f"leave {key} at omit")
+    return None
+
+
+def for_submission(requested, headers: tuple, settings: Settings, stored: bool = False,
+                   base: Optional[dict] = None) -> tuple[Optional[dict], Optional[str]]:
+    """*requested* resolved for a submission with *headers*, or ``(None, error)``.
+
+    A 3c header's stage gets RI and auxiliary basis omit unless *requested* sets them, which is refused
+    unless *stored*: settings an entrypoint was accepted with are kept.
+    """
+    full, error = resolve(requested, settings, base)
+    error = error or header_error(headers) or (None if stored else _composite_error(requested, headers))
+    if error:
+        return None, error
+    for stage, text in zip(STAGES[1:], headers[1:]):
+        given = (requested or {}).get(stage) or {}
+        if composite_method(text):
+            full[stage].update({key: "omit" for key in COMPOSITE_KEYS if key not in given})
+    return full, None

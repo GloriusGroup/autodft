@@ -73,6 +73,11 @@ UNSATISFIABLE = "unsatisfiable: "
 
 # One unsatisfiable Reason on more pending jobs than this is a cluster change: nothing is cancelled.
 MAX_UNSATISFIABLE_PER_TICK = 10
+# A COMPLETED job's output without ORCA's normal termination is re-read this long (s) before it fails:
+# the controller's NFS view of a file a node just wrote can lag (directory cache up to acdirmax, 60 s).
+OUTPUT_GRACE_SECONDS = 120
+# How an ORCA error ends: such an output is final.
+_ORCA_ERROR_MARKERS = ("aborting the run", "error termination")
 
 # Consecutive sbatch rejections of a job after which it fails as an attempt.
 MAX_SBATCH_REJECTIONS = 3
@@ -204,6 +209,8 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
         return
     job_path = Path(job.job_path) if job.job_path else None
     verdict = _judge(session, job, task, job_path, qm_engine, max_attempts)
+    if verdict is None:
+        return
 
     # Judged or removed since it was read: someone else's write stands.
     if not _claim_finished(session, job_id):
@@ -263,11 +270,27 @@ def _process_finished_job(session: Session, job_id: int, qm_engine: OrcaParser, 
             logger.exception("Could not store the parsed results of job %d", job_id)
 
 
+def _output_pending(job: ComputationJob, job_path: Path, result: QMResult) -> bool:
+    """Whether a COMPLETED *job*'s output, within the grace period, ends in neither normal nor error termination."""
+    if job.slurm_status != SlurmStatus.COMPLETED or result.checks.get("Termination", True) or job.time_end is None:
+        return False
+    end = job.time_end if job.time_end.tzinfo else job.time_end.replace(tzinfo=timezone.utc)
+    if (datetime.now(timezone.utc) - end).total_seconds() >= OUTPUT_GRACE_SECONDS:
+        return False
+    try:
+        with open(job_path / "output.out", "rb") as out:
+            out.seek(max(0, out.seek(0, 2) - 4000))
+            tail = out.read().decode("utf-8", errors="replace").lower()
+    except OSError:
+        return True
+    return not any(marker in tail for marker in _ORCA_ERROR_MARKERS)
+
+
 def _judge(
     session: Session, job: ComputationJob, task: ComputationTask, job_path: Optional[Path],
     qm_engine: OrcaParser, max_attempts: int,
-) -> _Verdict:
-    """*job*'s outcome from its files; reads only, so no write lock is held across them."""
+) -> Optional[_Verdict]:
+    """*job*'s outcome from its files, None to read them again next tick; reads only, so no write lock is held."""
     if job_path is None or not job_path.exists():
         return _Verdict(False, "Job path missing or does not exist")
 
@@ -279,6 +302,9 @@ def _judge(
     except Exception as exc:  # noqa: BLE001 - deliberately broad
         logger.exception("Failed to parse output for job %d", job.id)
         return _Verdict(False, f"Output parsing failed: {type(exc).__name__}: {exc}"[:500])
+    if _output_pending(job, job_path, result):
+        logger.info("Job %d: COMPLETED, but output.out has no normal termination yet; reading it again", job.id)
+        return None
 
     tolerance = _electron_count_tolerance(session, task)
     n = result.electron_count

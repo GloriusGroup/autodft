@@ -13,7 +13,8 @@ from autodft.engine import entrypoint_processor as ep
 from autodft.engine import nmr_references
 from autodft.models import CalculationEntrypoint, ComputationHeader, Molecule, MoleculeState
 from autodft.qm.orca.advanced import method_settings, resolve
-from tests.test_advanced_submission import _legacy_project, _meta, _process, _stored, api  # noqa: F401
+from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION
+from tests.test_advanced_submission import _legacy_project, _meta, _process, _resolved, _stored, api  # noqa: F401
 from tests.test_nmr_analysis import _detail, _glyoxal, _tms
 
 BARE = {"header_confsearch": None, "header_optimization": "!B3LYP def2-SVP\n",
@@ -55,7 +56,7 @@ def test_resubmit_with_other_grid_refused(api):
     assert r.json()["queued"] == [] and needle in r.json()["rejected"][0]["detail"]
     # The expansion refuses it too (the CLI and direct inserts skip the API).
     with get_session() as session:
-        entry = CalculationEntrypoint(smiles="c1ccccc1", header_optimization="!wB97X-D3 def2-SVP\n",
+        entry = CalculationEntrypoint(smiles="c1ccccc1", header_optimization=DEFAULT_HEADER_OPTIMIZATION,
                                       header_singlepoint="!wB97X-D3 def2-TZVP\n",
                                       header_confsearch=_confsearch_header(), request_metadata=json.dumps(
                                           {"project_name": "nho/p", "orca_version": "7.0",
@@ -79,7 +80,8 @@ def test_resubmit_of_a_legacy_molecule_on_another_orca_version_refused(api):
     client, key, settings = api
     _bare_legacy_project(settings)
     _stored("!B3LYP def2-QZVP\n")
-    r = _submit(client, key, smiles="CCO", **{**BARE, "header_singlepoint": "!B3LYP def2-QZVP\n"})
+    # Named: a plain submit would take the project's own 6.1.
+    r = _submit(client, key, smiles="CCO", orca_version="7.0", **{**BARE, "header_singlepoint": "!B3LYP def2-QZVP\n"})
     assert r.status_code == 400 and "on ORCA 6.1, 7.0 requested" in r.json()["detail"]
 
 
@@ -130,7 +132,7 @@ def test_extend_inherits_s0_advanced(api):
     assert _submit(client, key, advanced=given).status_code == 200
     _process(settings)
     s0 = _states_of("c1ccccc1")["S0"]["advanced"]
-    assert s0 == resolve(given, settings)[0]
+    assert s0 == _resolved(given, settings)
     assert client.get("/api/projects/p/extend-info", headers=key).json()["advanced"] == s0
     r = client.post("/api/projects/p/extend", headers=key, json={"request_t1": True, "request_spec_ir": True})
     assert r.status_code == 200 and r.json()["rejected"] == [], r.text
@@ -152,7 +154,7 @@ def test_extension_entrypoint_takes_the_s0_advanced(api):
     s0 = _states_of("c1ccccc1")["S0"]["advanced"]
     with get_session() as session:
         session.add(CalculationEntrypoint(
-            smiles="c1ccccc1", header_optimization="!wB97X-D3 def2-SVP\n",
+            smiles="c1ccccc1", header_optimization=DEFAULT_HEADER_OPTIMIZATION,
             header_singlepoint="!wB97X-D3 def2-TZVP\n", header_confsearch=_confsearch_header(),
             request_metadata=json.dumps({"project_name": "nho/p", "extend": True, "request_T1": True,
                                          "advanced": {}})))

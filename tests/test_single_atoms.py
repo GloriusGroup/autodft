@@ -26,7 +26,8 @@ from autodft.models import (
 )
 from autodft.qm.orca import advanced
 from autodft.qm.orca.blocks import frequency_of
-from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT
+# The atom fixtures ran on wB97X-D3/def2-SVP.
+from autodft.qm.orca.defaults import DEFAULT_HEADER_SINGLEPOINT, WB97XD3_SVP_HEADER
 from autodft.qm.orca.parser import ATOM_FREQUENCY, OrcaParser
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -83,10 +84,10 @@ ATOM = {"multiplicity": 1, "max_atomic_number": 9, "single_atom": True}
 
 @pytest.mark.parametrize("key,label", [(categories.IR, "IR"), (categories.ESD, "ESD")])
 def test_categories_needing_vibrations_are_refused(key, label):
-    reason = categories.rejection(ATOM, {key: True}, DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT, {})
+    reason = categories.rejection(ATOM, {key: True}, WB97XD3_SVP_HEADER, DEFAULT_HEADER_SINGLEPOINT, {})
     assert reason == f"{label} needs molecular vibrations, which a single atom does not have."
     # A molecule takes them.
-    assert categories.rejection({**ATOM, "single_atom": False}, {key: True}, DEFAULT_HEADER_OPTIMIZATION,
+    assert categories.rejection({**ATOM, "single_atom": False}, {key: True}, WB97XD3_SVP_HEADER,
                                 DEFAULT_HEADER_SINGLEPOINT, {}) is None
 
 
@@ -94,7 +95,7 @@ def test_categories_needing_vibrations_are_refused(key, label):
                                  categories.REACTIVITY])
 def test_singlepoint_categories_run_on_an_atom(key):
     # Probed on ORCA 6.1.1 and 7.0.0 with [F-], [Cl-], [Cl], [Na+] and [H].
-    assert categories.rejection(ATOM, {key: True}, DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT,
+    assert categories.rejection(ATOM, {key: True}, WB97XD3_SVP_HEADER, DEFAULT_HEADER_SINGLEPOINT,
                                 {}) is None
 
 
@@ -168,7 +169,7 @@ def _queue(session: Session, smiles: str, **metadata) -> CalculationEntrypoint:
         request_metadata=json.dumps({"project_name": "t", "request_confsearch": True,
                                      "advanced": advanced.defaults(Settings()), **metadata}),
         header_confsearch="!GOAT XTB\n",
-        header_optimization=DEFAULT_HEADER_OPTIMIZATION,
+        header_optimization=WB97XD3_SVP_HEADER,
         header_singlepoint=DEFAULT_HEADER_SINGLEPOINT,
     )
     session.add(entry)
@@ -283,7 +284,7 @@ def test_the_optimisation_runs_as_a_frequency_job(engine, tmp_path):
         session.commit()
         state, task = _s0(session)
         inp, _ = render_job_input(session, settings, task, state)
-    opt = advanced.render_settings(DEFAULT_HEADER_OPTIMIZATION, advanced.defaults(settings)["optimization"],
+    opt = advanced.render_settings(WB97XD3_SVP_HEADER, advanced.defaults(settings)["optimization"],
                                    "optimization")
     assert " Opt Freq" in opt and "%geom" in opt
     # As the probes ran it (atom_probe/orca*/freq_*), and as fixtures/orca*/atom_freq.
@@ -383,7 +384,7 @@ def test_a_finished_atom_is_a_ts_species(engine, tmp_path):
 def test_the_api_refuses_ir_for_an_atom():
     from autodft.api.submission import SubmitRequest, reject_reason
 
-    headers = ("!GOAT XTB\n", DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT)
+    headers = ("!GOAT XTB\n", WB97XD3_SVP_HEADER, DEFAULT_HEADER_SINGLEPOINT)
     reason, check = reject_reason(SubmitRequest(smiles="[Br-]", request_spec_ir=True), "[Br-]", headers, {})
     assert check["single_atom"] and reason == "IR needs molecular vibrations, which a single atom does not have."
     assert reject_reason(SubmitRequest(smiles="[Br-]", request_ox=True), "[Br-]", headers, {})[0] is None
@@ -392,7 +393,7 @@ def test_the_api_refuses_ir_for_an_atom():
 def test_the_api_refuses_red_for_a_full_shell():
     from autodft.api.submission import SubmitRequest, reject_reason
 
-    headers = ("!GOAT XTB\n", DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT)
+    headers = ("!GOAT XTB\n", WB97XD3_SVP_HEADER, DEFAULT_HEADER_SINGLEPOINT)
     assert "full valence shell" in reject_reason(SubmitRequest(smiles="[F-]", request_red=True), "[F-]", headers, {})[0]
     assert reject_reason(SubmitRequest(smiles="[Na+]", request_red=True), "[Na+]", headers, {})[0] is None
 

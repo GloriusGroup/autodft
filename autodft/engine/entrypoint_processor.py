@@ -201,7 +201,8 @@ def _checked_request(
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
     if "advanced" in metadata:
-        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings)
+        # The API applied the submission rules; the stored settings are run as accepted.
+        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings, stored=True)
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved
@@ -226,6 +227,7 @@ def _checked_request(
         {"multiplicity": multiplicity, "max_atomic_number": check["max_atomic_number"],
          "charge": check["charge"], "single_atom": check["single_atom"]}, metadata,
         entrypoint.header_optimization, entrypoint.header_singlepoint, metadata.get("advanced"),
+        metadata.get(versions.METADATA_KEY) or _s0_version(session, metadata, smiles),
     )
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
@@ -870,6 +872,17 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
         )
     ).all()
     return any("advanced" not in json.loads(m or "{}") for m in rows)
+
+
+def _s0_version(session: Session, metadata: dict, smiles: str) -> Optional[str]:
+    """The ORCA version of an extended molecule's S0, or None."""
+    if not metadata.get("extend"):
+        return None
+    state = session.exec(select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
+        Molecule.project_name == metadata.get("project_name", "default"), species(),
+        Molecule.smiles == canonicalize_smiles(smiles), MoleculeState.description == "S0",
+    ).order_by(col(MoleculeState.id))).first()
+    return versions.of(state_metadata(state)) if state else None
 
 
 def submitted_by_user(session: Session, author: Optional[str]) -> bool:

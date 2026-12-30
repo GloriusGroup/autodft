@@ -30,7 +30,9 @@ def _default(name: str):
     return SubmitRequest.model_fields[name].get_default(call_default_factory=True)
 
 
-_CONFIG_DEFAULT = r"(default: config \[advanced])"
+_CONFIG_DEFAULT = r"(default: the project's own, else config \[advanced])"
+# Cores and memory are never inherited from the project.
+_RESOURCE_DEFAULT = r"(default: config \[advanced])"
 
 
 def _shared_options(
@@ -64,13 +66,15 @@ def _shared_options(
                                              "with --extend, the project's unless given",
     ),
     header_confsearch: Optional[Path] = typer.Option(
-        None, "--header-confsearch", help="ORCA header file for conformer search (default: GOAT g-xTB)",
+        None, "--header-confsearch", help="ORCA header file for conformer search (default: the project's own, else GOAT g-xTB)",
     ),
     header_opt: Optional[Path] = typer.Option(
-        None, "--header-opt", help="ORCA header file for optimization, method only (default: wB97X-D3 / def2-SVP)",
+        None, "--header-opt", help="ORCA header file for optimization, method only "
+                                    "(default: the project's own method family, else r2SCAN-3c)",
     ),
     header_sp: Optional[Path] = typer.Option(
-        None, "--header-sp", help="ORCA header file for singlepoint, method only (default: wB97X-D3 / def2-TZVP)",
+        None, "--header-sp", help="ORCA header file for singlepoint, method only "
+                                   "(default: the project's own, else wB97X-D3 / def2-TZVP)",
     ),
     max_conformers_s0: int = typer.Option(_default("max_conformers_S0"), "--max-conformers-s0", help="Max conformers kept for S0"),
     max_conformers_t1: int = typer.Option(_default("max_conformers_T1"), "--max-conformers-t1", help="Max conformers kept for T1"),
@@ -132,14 +136,14 @@ def _shared_options(
     sp_solvation: Optional[str] = typer.Option(None, "--sp-solvation", help=f"Singlepoint solvation: CPCM, SMD or omit {_CONFIG_DEFAULT}"),
     opt_solvent: Optional[str] = typer.Option(None, "--opt-solvent", help=f"Optimisation solvent (ORCA name) {_CONFIG_DEFAULT}"),
     sp_solvent: Optional[str] = typer.Option(None, "--sp-solvent", help=f"Singlepoint solvent (ORCA name) {_CONFIG_DEFAULT}"),
-    cs_nprocs: Optional[int] = typer.Option(None, "--cs-nprocs", help=f"Conformer search cores (1-64) {_CONFIG_DEFAULT}"),
-    opt_nprocs: Optional[int] = typer.Option(None, "--opt-nprocs", help=f"Optimisation cores (1-64) {_CONFIG_DEFAULT}"),
-    sp_nprocs: Optional[int] = typer.Option(None, "--sp-nprocs", help=f"Singlepoint cores (1-64) {_CONFIG_DEFAULT}"),
-    cs_maxcore: Optional[int] = typer.Option(None, "--cs-maxcore", help=f"Conformer search MB per core (250-16000) {_CONFIG_DEFAULT}"),
-    opt_maxcore: Optional[int] = typer.Option(None, "--opt-maxcore", help=f"Optimisation MB per core (250-16000) {_CONFIG_DEFAULT}"),
-    sp_maxcore: Optional[int] = typer.Option(None, "--sp-maxcore", help=f"Singlepoint MB per core (250-16000) {_CONFIG_DEFAULT}"),
+    cs_nprocs: Optional[int] = typer.Option(None, "--cs-nprocs", help=f"Conformer search cores (1-64) {_RESOURCE_DEFAULT}"),
+    opt_nprocs: Optional[int] = typer.Option(None, "--opt-nprocs", help=f"Optimisation cores (1-64) {_RESOURCE_DEFAULT}"),
+    sp_nprocs: Optional[int] = typer.Option(None, "--sp-nprocs", help=f"Singlepoint cores (1-64) {_RESOURCE_DEFAULT}"),
+    cs_maxcore: Optional[int] = typer.Option(None, "--cs-maxcore", help=f"Conformer search MB per core (250-16000) {_RESOURCE_DEFAULT}"),
+    opt_maxcore: Optional[int] = typer.Option(None, "--opt-maxcore", help=f"Optimisation MB per core (250-16000) {_RESOURCE_DEFAULT}"),
+    sp_maxcore: Optional[int] = typer.Option(None, "--sp-maxcore", help=f"Singlepoint MB per core (250-16000) {_RESOURCE_DEFAULT}"),
     orca_version: Optional[str] = typer.Option(
-        None, "--orca-version", help=r"ORCA version, a key of \[orca.versions] (default: \[orca] default_version)",
+        None, "--orca-version", help=r"ORCA version, a key of \[orca.versions] (default: the project's own, else \[orca] default_version)",
     ),
 ) -> None:
     """The molecule options of submit; a template for :func:`_with_shared_options`, never called."""
@@ -402,3 +406,21 @@ def submit(
                   f"{' would be queued' if dry_run else ''} in {where}{skipped}.")
     for line in found["skipped"]:
         console.print(f"[dim]skipped {escape(line['smiles'])}: {escape(line['reason'])}[/dim]")
+    if found.get("method"):
+        _print_method(found["method"])
+
+
+def _print_method(method: dict) -> None:
+    """The headers, Advanced settings and ORCA version the molecules run at, and which are the project's."""
+    own = " (the project's)"
+    inherited = method["inherited"]
+    for slot, header in method["headers"].items():
+        if header:
+            first = header["text"].strip().splitlines()[0]
+            console.print(f"  {slot}: {escape(first)}{own if slot in inherited['headers'] else ''}")
+    stages = inherited["advanced"]
+    console.print("  Advanced: " + (f"the project's for {', '.join(stages)}; " if stages else "")
+                  + "config defaults and named settings elsewhere; cores, memory and time from the config")
+    console.print(f"  ORCA {method['orca_version']}{own if inherited['orca_version'] else ''}")
+    for warning in method["warnings"]:
+        console.print(f"[yellow]{escape(warning)}[/yellow]")

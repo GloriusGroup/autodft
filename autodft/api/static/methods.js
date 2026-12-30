@@ -94,6 +94,16 @@ function methodsPipelineCard(p) {
         ? '<div class="sa-card-note" style="color: var(--yellow);">Mixed ORCA releases in this project: ' +
           escHtml(p.orca_mixed.join(', ')) + '</div>'
         : '';
+    var headersMixed = Object.keys(p.headers_mixed || {}).map(function (stage) {
+        return '<div class="sa-card-note" style="color: var(--yellow);">Mixed ' + escHtml(stage) +
+               ' headers in this project: ' + p.headers_mixed[stage].map(function (t) {
+                   return '<code>' + escHtml(t.trim().split('\n')[0]) + '</code>';
+               }).join(', ') + '</div>';
+    }).join('');
+    if ((p.advanced_mixed || []).length) {
+        headersMixed += '<div class="sa-card-note" style="color: var(--yellow);">Mixed Advanced settings in this ' +
+                        'project: ' + escHtml(p.advanced_mixed.join(', ')) + '</div>';
+    }
     var installs = Object.keys(p.orca.versions).sort().map(function (v) {
         return escHtml(v) + (v === p.orca.default_version ? ' (default)' : '') + ' <code>' +
                escHtml(p.orca.versions[v]) + '</code>';
@@ -111,7 +121,7 @@ function methodsPipelineCard(p) {
            '<div class="table-scroll"><table><thead><tr><th>Stage</th><th>Time limit</th>' +
            '<th>Default cores</th><th>Default MB/core</th></tr></thead><tbody>' + stages + '</tbody></table></div>' +
            '<div class="sa-col-title" style="margin-top: 14px;">ORCA releases of the successful jobs, per job type</div>' +
-           mixed + '<div class="sa-picks">' + (versions || '–') + '</div>' +
+           mixed + headersMixed + '<div class="sa-picks">' + (versions || '–') + '</div>' +
            '</div>';
 }
 

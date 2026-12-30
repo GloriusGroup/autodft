@@ -13,7 +13,7 @@
     },
     "headers": {
      "confsearch": "!GOAT XTB\n%xtb\n  XTBInputString \"--gxtb\"\nend\n%GOAT\nMAXEN 10.0\nENDIFF 0.2\nRMSD 0.15\nFREEZECISTRANS TRUE\nCONFDEGEN AUTO\nEND\n",
-     "optimization": "!wB97X-D3 def2-SVP\n",
+     "optimization": "!r2SCAN-3c\n",
      "singlepoint": "!wB97X-D3 def2-TZVP\n"
     },
     "advanced": {
@@ -25,8 +25,8 @@
       "grid": "DEFGRID3",
       "scf_convergence": "Tight",
       "geom_convergence": "Normal",
-      "ri": "RIJCOSX",
-      "aux_basis": "def2/J",
+      "ri": "omit",
+      "aux_basis": "omit",
       "solvation": "CPCM",
       "solvent": "MeCN",
       "nprocs": 12,
@@ -69,12 +69,12 @@
        "source": "setting"
       },
       "ri": {
-       "value": "RIJCOSX",
-       "source": "setting"
+       "value": "r2SCAN-3c",
+       "source": "header"
       },
       "aux_basis": {
-       "value": "def2/J",
-       "source": "setting"
+       "value": "r2SCAN-3c",
+       "source": "header"
       },
       "solvation": {
        "value": "CPCM",
@@ -219,7 +219,7 @@
       "states": [
        "S0"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 1 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -230,7 +230,7 @@
       "states": [
        "red"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile -1 2 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -241,7 +241,7 @@
       "states": [
        "ox"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 1 2 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -252,7 +252,7 @@
       "states": [
        "T1"
       ],
-      "input": "!wB97X-D3 def2-SVP\n! RIJCOSX def2/J DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
+      "input": "!r2SCAN-3c\n! DEFGRID3 CPCM(MeCN) Opt Freq\n%maxcore 2000\n%pal nprocs 12 end\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Normal\nend\n\n*xyzfile 0 3 input.xyz\n\n",
       "retried_jobs": 0,
       "retry_strategies": {}
      },
@@ -386,7 +386,7 @@
     "IncreaseResources": "abnormal termination or timeout: at least 24 cores and 4-00:00:00; a memory failure instead keeps the job's cores and time, %maxcore up to 2500 MB, or 1.5x its own if already as high; never fewer cores or less memory; each SLURM OOM adds 25 % to --mem, compounding; --mem capped at 400000 MB",
     "IncreaseMaxIter": "optimisation not converged: %geom MaxIter raised to at least 1000, never lowered",
     "TightenConvergence": "imaginary frequencies: TightSCF and %geom Convergence Tight, never loosened",
-    "PerturbImaginaryMode": "imaginary frequencies from attempt 3 on: the last attempt's final geometry displaced 0.1 A along its lowest mode",
+    "PerturbImaginaryMode": "imaginary frequencies: on the next attempt, with the tightening, the failed attempt's final geometry displaced 0.1 A along its lowest mode",
     "RecoverSinglepointSCF": "singlepoint SCF failure: MaxIter of at least 500 (the header's own if larger) and a level shift; from attempt 3 also Normal SCF and SlowConv",
     "RaiseOverlapThreshold": "electron count off an integer (opt-in per state): %scf Sthresh 1e-6",
     "IncreaseMP2ResponseMemory": "NMR MP2 response short of memory: %maxcore raised by what it lacked (1.5x without a number); --mem keeps the previous job's margin, 25 % more after a SLURM OOM",
@@ -464,7 +464,9 @@
      "7.0.0"
     ]
    },
-   "orca_mixed": []
+   "orca_mixed": [],
+   "headers_mixed": {},
+   "advanced_mixed": []
   }
  }
 }

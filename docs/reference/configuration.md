@@ -64,7 +64,7 @@ none).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_iter` | 1000 | `%geom MaxIter` of a retry after an unconverged optimisation |
-| `displacement` | 0.1 | Å along the lowest imaginary mode, from the third attempt |
+| `displacement` | 0.1 | Å along the lowest imaginary mode, on the attempt after each imaginary-frequency failure |
 
 ## [pipeline.retry]
 
@@ -122,7 +122,8 @@ entries add to and override the defaults `"6.1" = "orca"` and
 ## [advanced.&lt;stage&gt;]
 
 Defaults of the per-submission Advanced settings. `confsearch` takes only
-`nprocs` and `maxcore`; `singlepoint` has no `geom_convergence`.
+`nprocs` and `maxcore`; `singlepoint` has no `geom_convergence`. A stage on a
+3c header (the default r2SCAN-3c optimisation) skips `ri` and `aux_basis`.
 
 | Key | `confsearch` | `optimization` | `singlepoint` |
 | --- | --- | --- | --- |

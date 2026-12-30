@@ -359,12 +359,175 @@ def test_the_submit_form_has_an_advanced_section(client):
     assert "/api/advanced-defaults" in html
 
 
-def test_the_payload_carries_advanced_and_the_orca_version_except_on_extend():
+def test_the_payload_names_only_changed_controls_except_on_extend():
     html = dashboard_source()
     # Extend inherits the S0's settings and ORCA version server-side.
-    assert ("if (!extendMode) {\n        commonBody.advanced = advancedSettings();\n"
-            "        commonBody.orca_version = document.getElementById('orcaVersion').value;\n    }") in html
-    assert html.count("commonBody.advanced =") == 1 and html.count("commonBody.orca_version =") == 1
+    assert "    if (!extendMode) Object.assign(commonBody, methodFields());\n" in html
+    assert "commonBody.advanced" not in html and "commonBody.orca_version" not in html
+    assert "header_optimization_id:" not in html
+
+
+_FAMILY_DOM = """
+var window = {};
+function refreshAdvanced() {}
+function control(id, value, type, options) {
+    return { id: id, value: value, type: type || 'select-one',
+             options: (options || []).map(function (v) { return { value: v }; }),
+             appendChild: function (o) { o.parentNode = this; this.options.push(o); },
+             removeChild: function (o) { this.options.splice(this.options.indexOf(o), 1); } };
+}
+var els = {
+    headerConfsearch: control('headerConfsearch', 'id:2', null, ['id:1', 'id:2']),
+    headerOptimization: control('headerOptimization', 'id:4', null, ['id:4', 'id:7']),
+    headerSinglepoint: control('headerSinglepoint', 'id:6', null, ['id:3', 'id:6']),
+    orcaVersion: control('orcaVersion', '7.0', null, ['6.1', '7.0']),
+    project: control('project', 'p', 'text'),
+};
+var adv = [control('adv-optimization-geom_convergence', 'Normal'), control('adv-optimization-nprocs', '12', 'number')];
+adv.forEach(function (el) { els[el.id] = el; });
+els.submitDefaultsNote = { textContent: '', style: {}, classList: { toggle: function (c, on) { this.warn = on; } } };
+var document = {
+    getElementById: function (id) { return els[id]; },
+    querySelectorAll: function (sel) {
+        var prefix = (/\\[id\\^="([^"]+)"\\]/.exec(sel) || [])[1] || 'adv-';
+        return adv.filter(function (el) { return el.id.indexOf(prefix) === 0; });
+    },
+    createElement: function () { return { parentNode: null }; },
+};
+var extendMode = null;
+var advancedDefaults = { confsearch: {nprocs: 32}, optimization: {geom_convergence: 'Normal', nprocs: 12},
+                         singlepoint: {} };
+var headerCache = { custom: [{id: 4, text: 'wb'}, {id: 7, text: 'r2'}, {id: 2, text: 'c'}, {id: 6, text: 's'}] };
+"""
+
+_FAMILY_FUNCTIONS = ("isMethodControl", "noteSubmitChange", "shownHeaderText", "stageAdvanced", "showStageAdvanced",
+                     "methodFields", "applySubmitDefaults", "setSubmitDefaultsNote")
+
+
+@needs_node
+def test_only_the_users_own_changes_are_sent():
+    # A quick Submit before the project's lookup returns names nothing: the server applies the project's family.
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + "\nvar out = {quick: methodFields()};\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization});\n"
+              + "noteSubmitChange({isTrusted: true, target: adv[0]});\n"
+              + "noteSubmitChange({isTrusted: false, target: els.orcaVersion});\n"
+              + "noteSubmitChange({isTrusted: true, target: els.project});\n"
+              + "out.changed = methodFields(); out.dirty = Object.keys(submitDirty).sort();\n"
+              + "process.stdout.write(JSON.stringify(out));\n")
+    assert _node(script) == {
+        "quick": {},
+        "changed": {"header_optimization_id": 4, "advanced": {"optimization": {"geom_convergence": "Normal"}}},
+        "dirty": ["adv-optimization-geom_convergence", "headerOptimization"],
+    }
+
+
+@needs_node
+def test_the_defaults_fill_only_untouched_controls():
+    reply = {"headers": {"confsearch": {"id": 1, "text": "c"}, "optimization": {"id": 9, "text": "o"},
+                         "singlepoint": {"id": 3, "text": "s"}},
+             "advanced": {"optimization": {"geom_convergence": "Tight", "nprocs": 16}}, "orca_version": "6.1",
+             "inherited": {"headers": ["optimization"], "advanced": ["optimization"], "orca_version": True}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + "\nsubmitDirty = {headerSinglepoint: true, 'adv-optimization-nprocs': true};\n"
+              + f"submitDefaults = {json.dumps(reply)};\napplySubmitDefaults(submitDefaults);\n"
+              + "process.stdout.write(JSON.stringify(['headerConfsearch', 'headerOptimization', 'headerSinglepoint',"
+              + " 'orcaVersion', 'adv-optimization-geom_convergence', 'adv-optimization-nprocs']"
+              + ".map(function (id) { return els[id].value; }).concat([els.headerOptimization.options.length])));\n")
+    # #9 is not offered (untagged): shown as the project's; the user's singlepoint and cores stay.
+    assert _node(script) == ["id:1", "id:9", "id:6", "6.1", "Tight", "12", 3]
+
+
+@needs_node
+def test_a_stale_defaults_reply_is_dropped():
+    script = (_FAMILY_DOM + _method_vars()
+              + "var pending = {};\n"
+              + "function apiJSON(label, url) { return new Promise(function (r) { pending[url] = r; }); }\n"
+              + "var applied = [];\nfunction applySubmitDefaults(d) { applied.push(d.orca_version); }\n"
+              + _functions("fetchSubmitDefaults", "setSubmitDefaultsNote")
+              + "\n(async function () {\n"
+              + "  els.project.value = 'a'; var first = fetchSubmitDefaults();\n"
+              + "  els.project.value = 'b'; var second = fetchSubmitDefaults();\n"
+              + "  pending['/api/submit-defaults?project=b']({project: 'u/b', orca_version: 'B'});\n"
+              + "  pending['/api/submit-defaults?project=a']({project: 'u/a', orca_version: 'A'});\n"
+              + "  await Promise.all([first, second]);\n"
+              + "  process.stdout.write(JSON.stringify({applied: applied, kept: submitDefaults.orca_version}));\n"
+              + "})();\n")
+    assert _node(script) == {"applied": ["B"], "kept": "B"}
+
+
+_FAMILY_REPLY = {"project": "u/p", "headers": {"confsearch": {"id": 2, "text": "c"},
+                                                "optimization": {"id": 4, "text": "wb"},
+                                                "singlepoint": {"id": 6, "text": "s"}},
+                 "advanced": {"confsearch": {"nprocs": 32}, "optimization": {"geom_convergence": "Tight", "nprocs": 12},
+                              "singlepoint": {}},
+                 "orca_version": "6.1", "warnings": [],
+                 "inherited": {"headers": ["confsearch", "optimization", "singlepoint"],
+                               "advanced": ["confsearch", "optimization", "singlepoint"], "orca_version": True}}
+
+
+@needs_node
+def test_a_header_change_shows_the_settings_the_server_will_run():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + f"\nsubmitDefaults = {json.dumps(_FAMILY_REPLY)};\napplySubmitDefaults(submitDefaults);\n"
+              + "var geom = els['adv-optimization-geom_convergence'], out = [geom.value];\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "els.headerOptimization.value = 'id:4';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "geom.value = 'VeryTight'; noteSubmitChange({isTrusted: true, target: geom});\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "process.stdout.write(JSON.stringify(out));\n")
+    # The project's Tight with its own header, the config's Normal with another; a user's own value stays.
+    assert _node(script) == ["Tight", "Normal", "Tight", "VeryTight"]
+
+
+@needs_node
+@pytest.mark.parametrize("dirty", [True, False])
+def test_another_project_drops_the_changes_and_the_added_options(dirty):
+    other = {**_FAMILY_REPLY, "project": "u/q", "headers": {**_FAMILY_REPLY["headers"],
+                                                           "singlepoint": {"id": 77, "text": "x"}}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar replies = " + json.dumps({"p": {**_FAMILY_REPLY, "headers": {
+                  **_FAMILY_REPLY["headers"], "optimization": {"id": 99, "text": "untagged"}}}, "q": other}) + ";\n"
+              + "function apiJSON(label, url) { return Promise.resolve(replies[url.split('=')[1]]); }\n"
+              + "(async function () {\n"
+              + "  await fetchSubmitDefaults();\n"
+              + "  var added = els.headerOptimization.options.length;\n"
+              + ("  els.orcaVersion.value = '7.0'; noteSubmitChange({isTrusted: true, target: els.orcaVersion});\n"
+                 if dirty else "")
+              + "  els.project.value = 'q'; await fetchSubmitDefaults();\n"
+              + "  await fetchSubmitDefaults();  // a second reply for the same project keeps the note\n"
+              + "  process.stdout.write(JSON.stringify({added: added, after: els.headerOptimization.options.length,\n"
+              + "    dirty: Object.keys(submitDirty), orca: els.orcaVersion.value, sent: methodFields(),\n"
+              + "    note: els.submitDefaultsNote.textContent}));\n"
+              + "})();\n")
+    out = _node(script)
+    assert (out["added"], out["after"], out["dirty"], out["orca"], out["sent"]) == (3, 2, [], "6.1", {})
+    assert ("Your method changes for u/p were reset: the form shows what u/q runs at." in out["note"]) is dirty
+
+
+@needs_node
+def test_a_defaults_error_and_warnings_are_shown():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar fail = true;\n"
+              + "function apiJSON() { return fail ? Promise.reject(new Error('orca_version: no')) : Promise.resolve("
+              + json.dumps({**_FAMILY_REPLY, "warnings": ["ORCA 5.0 is gone."]}) + "); }\n"
+              + "(async function () { await fetchSubmitDefaults(); var first = els.submitDefaultsNote.textContent;\n"
+              + "  fail = false; await fetchSubmitDefaults();\n"
+              + "  process.stdout.write(JSON.stringify([first, els.submitDefaultsNote.textContent,"
+              + " els.submitDefaultsNote.classList.warn])); })();\n")
+    assert _node(script) == ["Cannot show what p runs at: orca_version: no", "ORCA 5.0 is gone.", True]
+
+
+def test_the_project_field_asks_for_its_defaults_and_header_saves_do_not():
+    html = dashboard_source()
+    assert "document.getElementById('project').addEventListener('change', fetchSubmitDefaults);" in html
+    assert "submitDefaultsTimer = setTimeout(fetchSubmitDefaults, 300);" in html
+    # A Header-manager save re-fills the selects from the last reply, keeping what the user picked.
+    assert "else if (submitDefaults) applySubmitDefaults(submitDefaults);" in html
+    assert "fetchProjectHeaders" not in html
 
 
 @needs_node
@@ -731,8 +894,16 @@ def _polling_code() -> str:
     start = html.index("// ── Refresh orchestration")
     refresh = html[start:html.index("// Manual refresh", start)]
     return (_REPLIES_STUB + "var POLL_INTERVAL = 5000;\n"
+            + "var submitDirty = {};\nasync function fetchSubmitDefaults() {}\n"
             + _functions("escHtml", "fmtTime", "setConnected", "saveSubmitForm", "restoreSubmitForm")
             + _submit_form_key() + fetching + refresh)
+
+
+def _method_vars() -> str:
+    """The submit form's method-family state (submit.js), without its listeners."""
+    html = dashboard_source()
+    start = html.index("var SUBMIT_HEADER_SELECTS")
+    return html[start:html.index("\nfunction isMethodControl", start)] + "\n"
 
 
 def _submit_form_key() -> str:
@@ -836,13 +1007,23 @@ def test_a_user_started_401_saves_the_form_and_restores_it_once():
         extendMode = null;
         await restoreSubmitForm();
         out.extended = extended;
-    """, _REPLIES_STUB, _functions("saveSubmitForm", "restoreSubmitForm"), _submit_form_key())
+        // What the user changed stays theirs across the sign-in; the defaults are asked for afterwards.
+        submitDirty = { 'adv-optimization-grid': true };
+        saveSubmitForm();
+        submitDirty = {};
+        await restoreSubmitForm();
+        out.dirty = Object.keys(submitDirty);
+        out.defaultsAsked = defaultsAsked;
+    """, _REPLIES_STUB, "var submitDirty = {}, defaultsAsked = 0;\n"
+         "async function fetchSubmitDefaults() { defaultsAsked++; }\n",
+        _functions("saveSubmitForm", "restoreSubmitForm"), _submit_form_key())
     assert out["assigned"] == ["/login?next=%2F%23status"]
     assert out["saved"] == 1
     assert out["values"] == ["CCO", "nho/p", True, "DEFGRID3", "", ""]
     assert "input" in out["fired"]
     assert out["left"] == 0 and out["again"] == ""
     assert out["extended"] == ["nho/q"]
+    assert out["dirty"] == ["adv-optimization-grid"] and out["defaultsAsked"] == 4
 
 
 @needs_node
@@ -1495,6 +1676,7 @@ def test_a_saved_form_is_restored_after_whoami_and_kept_until_the_restore_ends()
         "store[SUBMIT_FORM_KEY] = JSON.stringify({ fields: {}, extend: 'nho/q' });\n"
         "function fetchHeaders() { return Promise.resolve(); }\n"
         "function fetchAdvancedDefaults() { return Promise.resolve(); }\n"
+        "var submitDirty = {};\nasync function fetchSubmitDefaults() {}\n"
         "var extended = [];\n"
         "async function enterExtendMode(p) { extended.push([p, identityState, SUBMIT_FORM_KEY in store]); await sleep(5); }\n",
         _start_up_code(), _functions("restoreSubmitForm"), restore)
@@ -2239,8 +2421,9 @@ def _extend_code() -> str:
     notes = html[start:html.index("// ── Live SMILES validation", start)]
     start = html.index("// ── Extend: add calculations")
     extend = html[start:html.index("// ── Skip Conformer Search toggle", start)]
-    return (_REPLIES_STUB + _EXTEND_STUB
-            + _functions("escHtml", "projectPath", "normalizeHeaderText", "populateHeaderSelect", "fetchHeaders")
+    return (_REPLIES_STUB + _EXTEND_STUB + _method_vars()
+            + _functions("escHtml", "projectPath", "normalizeHeaderText", "populateHeaderSelect", "fetchHeaders",
+                         "isMethodControl", "methodFields")
             + notes + extend)
 
 
@@ -2344,7 +2527,8 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
     assert "imag_freq_tolerance" not in out["body"] and "orca_version" not in out["body"]
     # Locked to the first molecule's S0; each molecule keeps its own (service._extend).
     assert "request_singlepoint_vertical_excitations" not in out["body"]
-    assert [out["body"][f"header_{k}_id"] for k in ("confsearch", "optimization", "singlepoint")] == [None, 7, 9]
+    # The server runs the project's own headers; the form names none.
+    assert not [k for k in out["body"] if k.startswith("header_")]
     assert out["after"] == out["before"]
 
 
@@ -3109,3 +3293,27 @@ def test_greek_symbols_are_kept_out_of_uppercase_headers():
     assert "'<div class=\"sa-metric-label\">' + symHtml(it.label)" in analysis
     for head in ("σ (ppm)", "Δσ (ppm)", "δ (ppm)", "η"):
         assert f'<th><span class="sym">{head}</span></th>' in analysis
+
+
+@needs_node
+@pytest.mark.parametrize("header, version, method", [
+    ("!r2SCAN-3c\n", "7.0", "r2SCAN-3c"), ("!r2SCAN-3c\n", "6.1", None), ("!r2SCAN0-D4 def2-SVP\n", "7.0", "r2SCAN0-D4"),
+    ("!R2SCAN-3C\n", "7.0", "R2SCAN-3C"), ("!wB97X-D3 def2-SVP # r2SCAN-3c\n", "7.0", None),
+    ("!r2SCAN-3cX\n", "7.0", None), ("!UKS\n! r2SCANh-D4 def2-SVP\n", "7.0", "r2SCANh-D4"),
+])
+def test_the_esd_note_matches_the_server_refusal(header, version, method):
+    from autodft import categories
+    from autodft.qm.orca.defaults import DEFAULT_HEADER_SINGLEPOINT
+
+    script = ("var src = " + json.dumps(_functions("esdVersionProblem")) + ";\n"
+              + "var R2SCAN_RE = " + re.search(r"var R2SCAN_RE = (/.*/im);", dashboard_source()).group(1) + ";\n"
+              + "eval(src);\n"
+              + f"process.stdout.write(JSON.stringify(esdVersionProblem({json.dumps(header)}, {json.dumps(version)})));\n")
+    note = _node(script)
+    server = categories.rejection({"multiplicity": 1}, {categories.ESD: True}, header, DEFAULT_HEADER_SINGLEPOINT,
+                                  advanced={}, orca_version=version)
+    assert (note is None) == (method is None) == (server is None)
+    if method:
+        assert note + "." == server and f" for {method};" in server
+
+

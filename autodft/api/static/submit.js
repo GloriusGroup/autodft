@@ -39,6 +39,18 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
 })();
 
 // ── Show/hide the settings of ticked categories ─────────────────
+// Same rule as categories._NO_TDDFT_GRADIENT_ORCA7_RE: no TDDFT gradients on ORCA 7.
+var R2SCAN_RE = /^\s*!(?:[^#\n]*\s)?(r2SCAN(?:0|h|50)?(?:-3c|-D\d\w*)?)(?![\w(-])/im;
+
+// The server's ESD refusal (without its full stop) for *optText* on ORCA *orca*, or null.
+function esdVersionProblem(optText, orca) {
+    var found = R2SCAN_RE.exec(optText || '');
+    var major = parseInt(orca, 10);
+    if (!found || !(major >= 7)) return null;
+    return 'ESD needs TD-DFT excited-state gradients, which ORCA ' + major + ' does not provide for ' + found[1] +
+           '; choose ORCA 6.1 or a hybrid optimisation header (e.g. wB97X-D3/def2-SVP)';
+}
+
 // Same rule as the conformer inputs: a .cat-detail panel is visible
 // iff its category is ticked. The header notes warn about a choice
 // the server would refuse, before the user submits.
@@ -102,6 +114,8 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
         if (B88_RE.test(optText)) {
             esdProblems.push('the optimisation header uses a native B88 functional — use its LibXC version, e.g. !LibXC(B3LYP)');
         }
+        var noGradient = esdVersionProblem(optText, extendMode ? '' : document.getElementById('orcaVersion').value);
+        if (noGradient) esdProblems.push(noGradient);
         if (SP_CONFLICT_RE.test(spText) || ESD_KEYWORD_RE.test(spText)) {
             esdProblems.push('the singlepoint header already has a TDDFT / NMR / ESD block, or a Freq / optimisation keyword');
         }
@@ -110,6 +124,7 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
                 esdProblems.length
                     ? 'ESD will be refused: ' + esdProblems.join('; ') + '.'
                     : 'The singlepoint header uses a native B88 functional: the IC rate will fail (ORCA 6.1 needs its LibXC version, e.g. !LibXC(B3LYP)); the other rates are unaffected.');
+        if (window.lockCompositeAdvanced) window.lockCompositeAdvanced(optText, spText);
         setNote('densitiesHeaderNote', !PLOTS_RE.test(spText), '',
                 'The chosen singlepoint header already has a %plots block — Densities will be refused; use the tick box instead.');
         setNote('nboHeaderNote', !NBO_CONFLICT_RE.test(spText), '',
@@ -120,7 +135,7 @@ document.getElementById('skipConfsearch').addEventListener('change', function ()
 
     var watched = {};
     panels.forEach(function (el) { watched[el.dataset.requires] = true; });
-    Object.keys(watched).concat(['headerOptimization', 'headerSinglepoint', 'esdIc']).forEach(function (id) {
+    Object.keys(watched).concat(['headerOptimization', 'headerSinglepoint', 'esdIc', 'orcaVersion']).forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.addEventListener('change', refresh);
     });
@@ -351,6 +366,157 @@ function populateHeaderSelect(selectEl, kind, defaults, custom) {
     }
 }
 
+// ── Method family: what the server applies to what the form leaves unnamed ──
+// The server takes the project's own headers, Advanced settings and ORCA version for anything a
+// submission does not name (/api/submit-defaults shows it). The form names only the controls the
+// user changed; the lookup only fills the others for display.
+var SUBMIT_HEADER_SELECTS = { confsearch: 'headerConfsearch', optimization: 'headerOptimization',
+                              singlepoint: 'headerSinglepoint' };
+var submitDirty = {};          // control id -> true once the user changed it
+var submitDefaults = null;     // the last /api/submit-defaults reply for the form's project
+var submitDefaultsSeq = 0;
+var submitDefaultsTimer = null;
+var HEADER_STAGES = { headerConfsearch: 'confsearch', headerOptimization: 'optimization',
+                      headerSinglepoint: 'singlepoint' };
+var projectHeaderOptions = []; // "Header #id (this project)" options added for the shown project
+var submitResetNote = '';      // kept while the form stays on the project it was shown for
+
+function isMethodControl(id) {
+    return /^(headerConfsearch|headerOptimization|headerSinglepoint|orcaVersion|adv-.+)$/.test(id || '');
+}
+
+// A user's own change (a trusted event) makes the control part of the submission; a header change
+// shows its stage's Advanced settings as the server will then run them.
+function noteSubmitChange(event) {
+    if (!event.isTrusted || !isMethodControl(event.target.id)) return;
+    submitDirty[event.target.id] = true;
+    if (HEADER_STAGES[event.target.id]) {
+        if (window.refreshCategoryDetails) window.refreshCategoryDetails();
+        showStageAdvanced(HEADER_STAGES[event.target.id]);
+        refreshAdvanced();
+    }
+}
+
+// The text of the header a slot's select shows.
+function shownHeaderText(slot) {
+    var v = document.getElementById(SUBMIT_HEADER_SELECTS[slot]).value, id = parseInt(v.slice(3), 10);
+    if (v.indexOf('id:') !== 0) return v;
+    var own = submitDefaults && submitDefaults.headers[slot];
+    if (own && own.id === id) return own.text;
+    var row = (typeof headerCache !== 'undefined' ? headerCache.custom : []).filter(function (c) {
+        return c.id === id;
+    })[0];
+    return row ? row.text : null;
+}
+
+// What the server runs a stage's untouched settings at: the project's with its own header, else the config's.
+function stageAdvanced(stage) {
+    var d = submitDefaults, own = d && d.headers[stage];
+    if (d && d.advanced && d.inherited.advanced.indexOf(stage) !== -1 && own && shownHeaderText(stage) === own.text) {
+        return d.advanced[stage];
+    }
+    return advancedDefaults ? advancedDefaults[stage] : null;
+}
+
+// Shows *stage*'s settings in its controls the user has not changed (3c-locked ones keep omit).
+function showStageAdvanced(stage) {
+    var values = stageAdvanced(stage);
+    if (!values) return;
+    document.querySelectorAll('#submitAdvanced [id^="adv-' + stage + '-"]').forEach(function (el) {
+        var key = el.id.split('-')[2];
+        if (!submitDirty[el.id] && !el.disabled && values[key] !== undefined) el.value = values[key];
+    });
+}
+
+// Header ids, Advanced settings and ORCA version of the controls the user changed; the server decides the rest.
+function methodFields() {
+    var out = {};
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(function (slot) {
+        var id = SUBMIT_HEADER_SELECTS[slot], v = document.getElementById(id).value;
+        if (!submitDirty[id] || !v) return;
+        if (v.indexOf('id:') === 0) out['header_' + slot + '_id'] = parseInt(v.slice(3), 10);
+        else out['header_' + slot] = v;
+    });
+    var adv = {};
+    document.querySelectorAll('#submitAdvanced [id^="adv-"]').forEach(function (el) {
+        if (!submitDirty[el.id]) return;
+        var parts = el.id.split('-');
+        adv[parts[1]] = adv[parts[1]] || {};
+        adv[parts[1]][parts[2]] = el.type === 'number' ? parseInt(el.value, 10) : el.value.trim();
+    });
+    if (Object.keys(adv).length) out.advanced = adv;
+    if (submitDirty.orcaVersion) out.orca_version = document.getElementById('orcaVersion').value;
+    return out;
+}
+
+// Shows *d* (a /api/submit-defaults reply) in every control the user has not changed.
+function applySubmitDefaults(d) {
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(function (slot) {
+        var sel = document.getElementById(SUBMIT_HEADER_SELECTS[slot]), h = d.headers[slot];
+        if (submitDirty[sel.id] || !h || h.id == null) return;
+        var value = 'id:' + h.id;
+        if (![].some.call(sel.options, function (o) { return o.value === value; })) {
+            // Untagged or another kind: shown as the project's, as the server will run it.
+            var opt = document.createElement('option');
+            opt.value = value;
+            opt.textContent = 'Header #' + h.id + ' (this project)';
+            sel.appendChild(opt);
+            projectHeaderOptions.push(opt);
+        }
+        sel.value = value;
+    });
+    // First the header notes and the 3c lock of the shown headers, then each stage's settings.
+    if (window.refreshCategoryDetails) window.refreshCategoryDetails();
+    Object.keys(SUBMIT_HEADER_SELECTS).forEach(showStageAdvanced);
+    var orca = document.getElementById('orcaVersion');
+    if (!submitDirty.orcaVersion && [].some.call(orca.options, function (o) { return o.value === d.orca_version; })) {
+        orca.value = d.orca_version;
+    }
+    refreshAdvanced();
+}
+
+function setSubmitDefaultsNote(text, warn) {
+    var el = document.getElementById('submitDefaultsNote');
+    el.textContent = text;
+    el.classList.toggle('warn', !!warn);
+    el.style.display = text ? '' : 'none';
+}
+
+// Asks what a submission into the form's project gets; a reply for an older name is dropped. Switching to
+// another project drops the changes made for the previous one, and says so.
+async function fetchSubmitDefaults() {
+    if (extendMode) return;
+    var seq = ++submitDefaultsSeq;
+    var name = document.getElementById('project').value.trim() || 'default';
+    var d;
+    try { d = await apiJSON(null, '/api/submit-defaults?project=' + encodeURIComponent(name)); }
+    catch (err) {
+        if (seq === submitDefaultsSeq) setSubmitDefaultsNote('Cannot show what ' + name + ' runs at: ' + err.message, true);
+        return;
+    }
+    if (seq !== submitDefaultsSeq || extendMode) return;
+    if (submitDefaults && d.project !== submitDefaults.project) {
+        var changed = Object.keys(submitDirty).length;
+        submitDirty = {};
+        projectHeaderOptions.forEach(function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
+        projectHeaderOptions = [];
+        submitResetNote = changed ? 'Your method changes for ' + submitDefaults.project +
+                                    ' were reset: the form shows what ' + d.project + ' runs at.' : '';
+    }
+    var notes = (submitResetNote ? [submitResetNote] : []).concat(d.warnings || []);
+    submitDefaults = d;
+    applySubmitDefaults(d);
+    setSubmitDefaultsNote(notes.join(' '), notes.length > 0);
+}
+
+document.getElementById('submitForm').addEventListener('change', noteSubmitChange);
+document.getElementById('submitForm').addEventListener('input', noteSubmitChange);
+document.getElementById('project').addEventListener('input', function () {
+    clearTimeout(submitDefaultsTimer);
+    submitDefaultsTimer = setTimeout(fetchSubmitDefaults, 300);
+});
+document.getElementById('project').addEventListener('change', fetchSubmitDefaults);
+
 // ── Advanced settings ───────────────────────────────────────────
 // Controls are adv-<stage>-<key>; choices and defaults come from the server.
 
@@ -377,6 +543,26 @@ function advancedSummary(adv) {
     });
     return 'Advanced: ' + bits.join(' · ') + (differs ? ' · singlepoint differs' : '');
 }
+
+// Same rule as advanced.composite_method: a 3c method sets its own RI and auxiliary basis.
+var COMPOSITE_RE = /^\s*!(?:[^#\n]*\s)?[\w()]+-3c(?=\s|#|$)/im;
+var advancedDefaults = null;
+
+function lockCompositeAdvanced(optText, spText) {
+    if (extendMode || !advancedDefaults) return;
+    [['optimization', optText], ['singlepoint', spText]].forEach(function (pair) {
+        var composite = COMPOSITE_RE.test(pair[1] || '');
+        ['ri', 'aux_basis'].forEach(function (key) {
+            var el = document.getElementById('adv-' + pair[0] + '-' + key);
+            if (composite) el.value = 'omit';
+            else if (el.disabled) el.value = advancedDefaults[pair[0]][key];
+            el.disabled = composite;
+            el.title = composite ? 'Set by the 3c method of the header' : '';
+        });
+    });
+    refreshAdvanced();
+}
+window.lockCompositeAdvanced = lockCompositeAdvanced;
 
 function refreshAdvanced() {
     ['optimization', 'singlepoint'].forEach(function (stage) {
@@ -408,7 +594,9 @@ async function fetchAdvancedDefaults() {
             return '<option value="' + escHtml(v) + '">' + escHtml(v) + '</option>';
         }).join('');
         orca.value = data.orca_version;
+        advancedDefaults = data.advanced;
         refreshAdvanced();
+        if (window.refreshCategoryDetails) window.refreshCategoryDetails();
     } catch (err) {
         console.warn('Failed to load the Advanced defaults:', err);
     }
@@ -432,6 +620,7 @@ async function fetchHeaders() {
         populateHeaderSelect(document.getElementById('headerOptimization'),  'optimization',  headerCache.defaults, headerCache.custom);
         populateHeaderSelect(document.getElementById('headerSinglepoint'),   'singlepoint',   headerCache.defaults, headerCache.custom);
         if (extendMode) selectExtendHeaders(extendMode.info.headers);
+        else if (submitDefaults) applySubmitDefaults(submitDefaults);
         if (window.refreshCategoryDetails) window.refreshCategoryDetails();
         renderHeadersList();
     } catch (err) {
@@ -596,7 +785,7 @@ function saveSubmitForm() {
     });
     try {
         sessionStorage.setItem(SUBMIT_FORM_KEY, JSON.stringify({
-            fields: fields, extend: extendMode ? extendMode.project : null }));
+            fields: fields, extend: extendMode ? extendMode.project : null, dirty: Object.keys(submitDirty) }));
     } catch (_) {}
 }
 
@@ -605,6 +794,7 @@ async function restoreSubmitForm() {
     var saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(SUBMIT_FORM_KEY)); } catch (_) {}
     if (saved && saved.fields) {
+        (saved.dirty || []).forEach(function (id) { submitDirty[id] = true; });
         if (saved.extend) await enterExtendMode(saved.extend);
         Object.keys(saved.fields).forEach(function (id) {
             var el = document.getElementById(id);
@@ -616,4 +806,5 @@ async function restoreSubmitForm() {
     }
     // Only now: a reload mid-restore finds it again.
     try { sessionStorage.removeItem(SUBMIT_FORM_KEY); } catch (_) {}
+    await fetchSubmitDefaults();
 }

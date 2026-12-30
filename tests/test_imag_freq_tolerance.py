@@ -61,8 +61,8 @@ def test_a_tolerance_is_still_an_optimisation(tmp_path):
     assert OrcaParser().check_output(tmp_path, "optimization", -10.0).checks["Optimization Convergence"] is False
 
 
-@pytest.mark.parametrize("attempt, perturbs", [(2, False), (3, True), (4, True), (5, True)])
-def test_retry_perturbs_from_attempt_3_on(tmp_path, attempt, perturbs):
+@pytest.mark.parametrize("attempt, perturbs", [(2, True), (3, True), (4, True), (5, True)])
+def test_retry_perturbs_on_every_retry(tmp_path, attempt, perturbs):
     job = _output(tmp_path, -12.0)
     reason = str([k for k, ok in OrcaParser().check_output(job, "optimization", -10.0).checks.items() if not ok])
     failure = FailureInfo(fail_reason=reason, previous_job_path=str(job), attempt=attempt)
@@ -383,3 +383,37 @@ def test_the_dashboard_offers_the_tolerance():
                    "imag_freq_tolerance: "):
         assert needle in html, needle
     assert "strictConvergence" not in html and "strict_convergence" not in html
+
+
+# -- a retry that would rerun the failed input unchanged -------------------------
+
+TIGHT = "!r2SCAN-3c\n! DEFGRID3 Opt Freq\n%scf\n  Convergence Tight\nend\n%geom\n  Convergence Tight\nend\n"
+
+
+def _second_attempt(session, sample_task, tmp_path, ran: str):
+    """The retry folder (rendered *TIGHT*) after an attempt 1 that ran *ran* and left an imaginary mode."""
+    from autodft.engine import state_machine as sm
+
+    failed = tmp_path / "job_1"
+    failed.mkdir()
+    (failed / "input.inp").write_text(ran + "\n*xyzfile 0 1 input.xyz\n")
+    (failed / "submit.cmd").write_text("#SBATCH --ntasks-per-node=4\n")
+    (failed / "output.out").write_text(freq_block(-150.0, MODE))
+    (failed / "input.xyz").write_text("2\n\nC 0.0 0.0 0.0\nH 1.1 0.0 0.0\n")
+    retry = tmp_path / "job_2"
+    retry.mkdir()
+    (retry / "input.inp").write_text(TIGHT + "\n*xyzfile 0 1 input.xyz\n")
+    (retry / "submit.cmd").write_text("#SBATCH --ntasks-per-node=4\n")
+    job = ComputationJob(task_id=sample_task.id, attempt=1, success=False,
+                         fail_reason="['Imaginary Frequencies']", job_path=str(failed))
+    session.add(job)
+    session.commit()
+    actions = sm._apply_retry_modifications(session, retry, sample_task, job, 2, 0, 1, Settings())
+    return (retry / "input.inp").read_text(), actions
+
+
+@pytest.mark.parametrize("ran", [TIGHT, TIGHT.replace("%geom\n  Convergence Tight\nend\n", "")])
+def test_the_retry_after_an_imaginary_mode_displaces_whatever_ran(session, sample_task, tmp_path, ran):
+    text, actions = _second_attempt(session, sample_task, tmp_path, ran)
+    assert "*xyz 0 1\nC  0.000000  0.000000  0.050000\n" in text
+    assert [a["strategy"] for a in actions] == ["PerturbImaginaryMode"]
