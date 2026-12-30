@@ -720,7 +720,7 @@ function tsProfileSvg(b, unitKey) {
            'role="img" aria-label="energy profile">' + parts.join('') + '</svg></div>';
 }
 
-function tsNebSvg(neb, unitKey) {
+function tsNebSvg(neb) {
     var pts = neb.interp && neb.interp.length ? neb.interp : neb.images;
     if (!pts || pts.length < 2) return '';
     var W = 420, H = 110, L = 8, R = 8, T = 8, B = 8;
@@ -733,8 +733,7 @@ function tsNebSvg(neb, unitKey) {
         return '<circle cx="' + px(p[0]).toFixed(1) + '" cy="' + py(p[1]).toFixed(1) + '" r="2.5" fill="var(--accent)"/>';
     }).join('');
     return '<div class="pp-plot"><div class="pp-plot-title">' + (neb.level === 'gfn2' ? 'GFN2-xTB' : 'g-xTB') +
-           ' NEB · barrier ' + tsEnergy(neb.barrier_kcal, unitKey) + ', reverse ' + tsEnergy(neb.reverse_kcal, unitKey) +
-           ' ' + escHtml(tsUnitLabel(unitKey)) + ' (xTB, for comparison)</div>' +
+           ' NEB path (electronic energy, shape only)</div>' +
            '<svg class="ts-neb-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="max-width: 520px;" ' +
            'role="img" aria-label="NEB profile"><polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="' +
            line + '"/>' + dots + '</svg></div>';
@@ -818,7 +817,7 @@ function tsCard(d, unitKey) {
                 ? 'Implicit solvation: ΔG carries RT ln 24.46 per extra species (1 atm → 1 M, ' + escHtml(b.temperature_k) + ' K).'
                 : 'Gas phase: no standard-state correction.') + '</div>' + tsProfileSvg(b, unitKey);
     }
-    var neb = res.neb ? tsNebSvg(res.neb, unitKey) : '';
+    var neb = res.neb ? tsNebSvg(res.neb) : '';
     var conformers = (res.conformers || []).length
         ? '<div class="sa-col-title" style="margin-top: 14px;">TS conformers</div><div>' +
           '<table class="ts-conf-table"><thead><tr><th>#</th><th>Status</th><th><span class="sym">E(sp) / Eh</span></th>' +
@@ -837,7 +836,6 @@ function tsCard(d, unitKey) {
            '<span class="sa-mol-id">#' + escHtml(d.id) + '</span><span class="sa-smiles">' + escHtml(d.reaction) + '</span>' +
            '<span class="sa-metric-sub">' + escHtml(d.kind.replace('to', ' → ')) + ' · charge ' + escHtml(d.charge) +
            ' · M ' + escHtml(d.multiplicity) + ' · ORCA ' + escHtml(d.orca_version) + ' · NEB ' + escHtml(d.neb_level) +
-           (d.summary.neb_barrier_kcal != null ? ' ' + tsEnergy(d.summary.neb_barrier_kcal, unitKey) : '') +
            ' · ν‡ ' + tsImag(d.summary.imaginary_cm) + ' cm⁻¹ · IRC ' + tsIrcCell(d) + '</span><span class="ts-panel-actions">' +
            (d.status === 'failed' ? '<button type="button" class="btn-mini ts-retry" data-ts-id="' + escHtml(d.id) +
                                     '">Retry</button> ' : '') +

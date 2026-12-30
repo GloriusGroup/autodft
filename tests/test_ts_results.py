@@ -195,8 +195,7 @@ def test_the_neb_profile_and_a_failed_goat(session, project, tmp_path):
     _tick(session)
     profile = _payload_of(reaction)["neb"]
     assert profile["task_id"] == neb.id and profile["level"] == "gxtb"
-    assert profile["images"][0] == [0.0, 0.0] and profile["barrier_kcal"] == pytest.approx(0.11505024 * 627.509474,
-                                                                                            abs=1e-2)
+    assert profile["images"][0] == [0.0, 0.0] and "barrier_kcal" not in profile
     assert len(profile["interp"]) > len(profile["images"])
     [opt] = _tasks(session, reaction, "ts_opt")
     _judge(session, opt, "ts_opt", tmp_path)
@@ -289,7 +288,7 @@ def test_the_workbook_has_a_row_per_reaction_and_a_conformer_sheet():
                                          "charge": 0, "conformer": 1, "opt_task_id": 2, "e_sp": -1.0, "g": -1.0}],
                           "products": []}
     payload.update(reaction_id=7, reaction="C>>C", kind="1to1", orca_version="7.0", charge=0, multiplicity=1,
-                   neb={"barrier_kcal": 12.0})
+                   neb={"images": []})
     book = load_workbook(BytesIO(tsr.build_xlsx([payload, {**payload, "reaction_id": 8}])))
     assert book.sheetnames == ["Reactions", "Species", "TS conformers"]
     rows = [list(r) for r in book["Reactions"].iter_rows(values_only=True)]
@@ -297,7 +296,7 @@ def test_the_workbook_has_a_row_per_reaction_and_a_conformer_sheet():
     assert [r[0] for r in rows[1:]] == [7, 8]
     assert rows[1][header.index("reported_conformer")] == 1
     assert rows[1][header.index("dE_fwd_kcal")] == pytest.approx(0.05 * HARTREE_TO_KCAL)
-    assert rows[1][header.index("neb_barrier_kcal")] == 12.0
+    assert "neb_barrier_kcal" not in header
     conformers = [list(r) for r in book["TS conformers"].iter_rows(values_only=True)]
     assert len(conformers) == 5 and conformers[1][11] == "C1-H2 formed 1.300"
 
@@ -368,7 +367,7 @@ def test_export_with_reactions_writes_the_workbook_json_and_job_files(db):
     data = json.loads(files["p_transition_states.json"])
     [payload] = data["reactions"]
     assert data["project"] == PROJECT and payload["reaction_id"] == reaction.id
-    assert payload["neb"]["barrier_kcal"] > 0 and payload["conformers"][0]["imaginary_cm"] == -900.0
+    assert payload["neb"]["images"] and payload["conformers"][0]["imaginary_cm"] == -900.0
     assert files["p_transition_states.xlsx"]["Reactions"][1][0] == reaction.id
     assert all(name in files for name in ("p.csv", "p_all_conformers.csv", "p_state_analysis.xlsx"))
 
@@ -396,7 +395,7 @@ def test_archiving_a_project_with_reactions_archives_its_hosts(db, monkeypatch):
         frozen = json.loads(session.get(TsReaction, reaction.id).results_json)
     assert host.archived and not (db.comp_data_path / f"mol_{host.id}").exists()
     assert summary["archived"] == 1
-    assert frozen["neb"]["barrier_kcal"] > 0
+    assert frozen["neb"]["images"]
     assert (_root(db) / "transition_states" / str(reaction.id)).is_dir()
 
 
