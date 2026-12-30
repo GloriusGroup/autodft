@@ -37,12 +37,13 @@ COMPOSITE_KEYS = ("ri", "aux_basis")
 
 _SCF_LEVELS = r"(?:Sloppy|Loose|Normal|Medium|Strong|Tight|VeryTight|Extreme)"
 _RESOURCE_TOKENS = ((r"PAL\d+", "set the cores under Advanced instead"),)
+_SOLVATION_TOKEN = r"(?:CPCMC?|SMD)(?:\(.*\))?"
 _OWNED_TOKENS = (
     (r"DEFGRID\d", "set the grid under Advanced instead"),
     (rf"{_SCF_LEVELS}SCF", "set the SCF convergence under Advanced instead"),
     (r"RIJCOSX|RIJONX|RI-J|RIJK|NoRI|RI", "set the RI approximation under Advanced instead"),
     (r"\S+/JK?|AutoAux", "set the auxiliary basis under Advanced instead"),
-    (r"(?:CPCMC?|SMD)(?:\(.*\))?", "set the solvation under Advanced instead"),
+    (_SOLVATION_TOKEN, "set the solvation under Advanced instead"),
     *_RESOURCE_TOKENS,
     (r"(?:Tight|VeryTight|Loose|Normal|Sloppy)?Opt|Freq|NumFreq|AnFreq", "the pipeline adds Opt and Freq itself"),
     (r"KeepDens", "the pipeline manages densities itself"),
@@ -178,6 +179,17 @@ def effective_header(header_text: str, metadata: dict, stage: str) -> str:
     if not advanced:
         return header_text
     return render_settings(header_text, advanced[stage], stage)
+
+
+def method_label(header_text: str, metadata: dict, stage: str = "singlepoint") -> str:
+    """"wB97X-D3/def2-TZVP, CPCM(MeCN)": the header's method keywords and the stage's solvation, else gas phase."""
+    rendered = effective_header(header_text, metadata, stage)
+    tokens = [token for line in keyword_lines(rendered) for token in line.lstrip()[1:].split()]
+    owned = [any(re.fullmatch(pattern, t, re.IGNORECASE) for pattern, _ in _OWNED_TOKENS) for t in tokens]
+    solvation = next((t for t in tokens if re.fullmatch(_SOLVATION_TOKEN, t, re.IGNORECASE)), None)
+    if solvation is None and has_block(rendered, "cpcm"):
+        solvation = "CPCM"
+    return f"{'/'.join(t for t, o in zip(tokens, owned) if not o)}, {solvation or 'gas phase'}"
 
 
 def owned_keyword(header: str, stage: Optional[str] = None) -> Optional[str]:

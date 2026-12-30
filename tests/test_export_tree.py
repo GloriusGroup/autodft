@@ -600,7 +600,7 @@ def test_export_files_job_takes_the_dialog_options(db):
     mol_id, _, _ = _standard(db)
     result = project_jobs.execute(ProjectJobKind.export_files, PROJECT,
                                    {"all_conformers": True, "keep_gbw": True}, db)
-    assert (result["path"], result["molecules"], result["downloadable"]) == (str(_root(db)), 1, False)
+    assert (result["path"], result["molecules"], result["downloadable"]) == (str(_root(db)), 1, True)
     assert {"S0/conf2/sp.gbw", "S0/conf1/sp.gbw"} <= _tree(db, mol_id)
 
 

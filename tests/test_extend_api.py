@@ -245,7 +245,7 @@ def test_the_extend_loop_does_not_hold_the_write_lock(api, tmp_path, monkeypatch
     assert [q["smiles"] for q in r.json()["queued"]] == ["CCO", "CC=O"]  # repeats are skipped
     with get_session() as session:
         rows = session.exec(select(CalculationEntrypoint).order_by(CalculationEntrypoint.id)).all()
-    assert [(e.id, e.smiles) for e in rows] == [(q["id"], q["smiles"]) for q in r.json()["queued"]]
+    assert [(e.id, e.smiles) for e in rows] == [(q["queue_id"], q["smiles"]) for q in r.json()["queued"]]
 
 
 def test_extend_rejects_an_overlong_smiles_without_parsing_it(api, monkeypatch):

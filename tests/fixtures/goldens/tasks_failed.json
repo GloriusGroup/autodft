@@ -9,7 +9,8 @@
    "state_id": 9,
    "smiles": "[C-]#[NH+]>>C#N",
    "created_at": "<datetime>",
-   "updated_at": "<datetime>"
+   "updated_at": "<datetime>",
+   "orca_error": null
   },
   {
    "id": 26,
@@ -18,7 +19,8 @@
    "state_id": 9,
    "smiles": "[C-]#[NH+]>>C#N",
    "created_at": "<datetime>",
-   "updated_at": "<datetime>"
+   "updated_at": "<datetime>",
+   "orca_error": null
   },
   {
    "id": 5,
@@ -27,7 +29,8 @@
    "state_id": 5,
    "smiles": "CCC(C)=O",
    "created_at": "<datetime>",
-   "updated_at": "<datetime>"
+   "updated_at": "<datetime>",
+   "orca_error": null
   }
  ]
 }

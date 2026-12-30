@@ -262,7 +262,10 @@ def serialize(job: ProjectJob) -> dict:
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
-    return value.isoformat() if value is not None else None
+    """RFC 3339 with its offset; SQLite hands back the stored UTC without one."""
+    if value is None:
+        return None
+    return (value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
 def _loads(text: Optional[str]):
@@ -421,8 +424,8 @@ def execute(
 
     if kind == ProjectJobKind.export_files:
         summary = extractor.export_tree(output or settings.export_data_path, all_conformers, keep_gbw)
-        # A directory, not a single file: reported by server path, not offered as a download.
-        return {"format": "files", "path": summary["root"], **summary, "downloadable": False}
+        # A directory: downloaded as one zip of the tree.
+        return {"format": "files", "path": summary["root"], **summary, "downloadable": True}
 
     if kind == ProjectJobKind.export_xlsx:
         from autodft.analysis.state_analysis import analyze_project, build_xlsx_bytes

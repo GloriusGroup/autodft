@@ -351,7 +351,7 @@ class TestSubmission:
         with get_session() as session:
             from autodft.models import CalculationEntrypoint
             import json as _json
-            entry = session.get(CalculationEntrypoint, response.json()["id"])
+            entry = session.get(CalculationEntrypoint, response.json()["queue_id"])
             metadata = _json.loads(entry.request_metadata)
         assert metadata["project_author"] == "owner"
         assert metadata["project_name"] == "owner/screening"
@@ -376,7 +376,7 @@ class TestSubmission:
         with get_session() as session:
             from autodft.models import CalculationEntrypoint
             import json as _json
-            entry = session.get(CalculationEntrypoint, response.json()["id"])
+            entry = session.get(CalculationEntrypoint, response.json()["queue_id"])
             metadata = _json.loads(entry.request_metadata)
         assert metadata["project_author"] == "admin"
         assert response.json()["author"] == "admin"
@@ -394,7 +394,7 @@ class TestSubmission:
         with get_session() as session:
             from autodft.models import CalculationEntrypoint
             import json as _json
-            entry = session.get(CalculationEntrypoint, response.json()["id"])
+            entry = session.get(CalculationEntrypoint, response.json()["queue_id"])
             assert _json.loads(entry.request_metadata)["project_name"] == "stranger/screening"
 
 

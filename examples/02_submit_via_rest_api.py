@@ -166,7 +166,7 @@ if __name__ == "__main__":
 
     # 3) Minimal submission — defaults everywhere.
     r = submit("CCO", project=DEFAULT_PROJECT)
-    print(f"\nsubmitted #{r['id']}  {r['smiles']}  (minimal)")
+    print(f"\nsubmitted #{r['queue_id']}  {r['smiles']}  (minimal)")
 
     # 4) Full-coverage submission: T1/ox/red on, vert-ex off, per-state
     #    conformer counts, header IDs; a priority only with an admin key
@@ -188,11 +188,11 @@ if __name__ == "__main__":
         header_optimization_id=id_default_opt,
         header_singlepoint_id=id_default_sp,
     )
-    print(f"submitted #{r['id']}  {r['smiles']}  (full coverage)")
+    print(f"submitted #{r['queue_id']}  {r['smiles']}  (full coverage)")
 
     # 5) Skip-confsearch path.
     r = submit("CC", project="quick", skip_confsearch=True)
-    print(f"submitted #{r['id']}  {r['smiles']}  (skip_confsearch)")
+    print(f"submitted #{r['queue_id']}  {r['smiles']}  (skip_confsearch)")
 
     # 6) Bad SMILES is rejected pre-queue — APIError carries the detail.
     try:

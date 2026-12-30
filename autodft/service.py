@@ -11,6 +11,8 @@ import json
 import logging
 import math
 import re
+import statistics
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
@@ -48,11 +50,11 @@ from autodft.models.entrypoint import entry_project_column
 from autodft.models.enums import SLURM_STATUS_GROUPS
 from autodft.models.molecule import project_is_archived, species
 from autodft.models.state import state_metadata, state_order
-from autodft.models.ts_reaction import LIVE, TsReaction
+from autodft.models.ts_reaction import LIVE, STATUSES as REACTION_STATUSES, TsReaction
 from autodft.qm.orca import versions
-from autodft.qm.orca.advanced import is_legacy_header, stored_method_settings
-from autodft.qm.orca.parser import failed_checks
-from autodft.refusals import Refused, confirmation_mismatch
+from autodft.qm.orca.advanced import is_legacy_header, method_label, stored_method_settings
+from autodft.qm.orca.parser import failed_checks, orca_error
+from autodft.refusals import Refused, confirmation_mismatch, see
 from autodft.schemas import Submission
 from autodft.ts import endpoints
 
@@ -63,6 +65,8 @@ PROGRESS = ("esd_seed", "esd_done", "esd_skipped", "s0_seed", "s0_verticals")
 _OPEN = (TaskStatus.created, TaskStatus.pending)
 # What a task offers as a file: its output, an optimisation also its final geometry.
 _TASK_FILES = {"out": "output.out", "xyz": "input.xyz"}
+# A conformer search's ensemble, its xyz.
+_ENSEMBLE = "input.finalensemble.xyz"
 # What a reaction offers as a file, from a host task's job folder.
 REACTION_FILES = {"out": "output.out", "mep": "input_MEP_trj.xyz", "irc": "input_IRC_Full_trj.xyz",
                    "interp": ts_results.NEB_INTERP}
@@ -115,7 +119,7 @@ def _operation(caller: Identity, operation_id: int) -> dict:
     with get_session() as session:
         job = project_jobs.get_job(session, operation_id)
         if job is None or not may_see_project(session, caller, job.qualified_name):
-            raise Refused(f"Job {operation_id} not found", 404)
+            raise Refused(f"Job {operation_id} not found; search kind operations (with project) lists them.", 404)
         return project_jobs.serialize(job)
 
 
@@ -124,7 +128,8 @@ def reaction_of(session, caller: Identity, reaction_id: int, name: Optional[str]
     reaction = session.get(TsReaction, reaction_id)
     if reaction is None or (name is not None and reaction.project_name != name) \
             or not may_see_project(session, caller, reaction.project_name):
-        raise Refused(f"No reaction {reaction_id} in {name}." if name else f"No reaction {reaction_id}.", 404)
+        raise Refused(f"No reaction {reaction_id}{f' in {name}' if name else ''}; search kind reactions (with "
+                      "project) lists their ids.", 404)
     return reaction
 
 
@@ -152,6 +157,17 @@ def _kcal(barriers: Optional[dict], side: str, key: str) -> Optional[float]:
     return ((barriers or {}).get(side) or {}).get(key)
 
 
+def _reaction_energy(payload: dict) -> Optional[dict]:
+    """ΔE_r and ΔG_r from the species alone, before the TS has its barriers."""
+    sides = payload.get("species")
+    if not sides:
+        return None
+    energies = {side: [ts_results.Energies(s.get("e_sp"), s.get("g")) for s in sides[side]]
+                for side in ("reactants", "products")}
+    return ts_results.barriers(ts_results.Energies(None, None), energies["reactants"], energies["products"],
+                               bool(payload.get("solvated")))["reaction"]
+
+
 def reaction_rows(session, reactions: list[TsReaction]) -> list[dict]:
     """Each reaction's :func:`reaction_row`."""
     counts: dict = {}
@@ -163,7 +179,37 @@ def reaction_rows(session, reactions: list[TsReaction]) -> list[dict]:
         .group_by(col(MoleculeState.molecule_id), col(ComputationTask.status))
     ).all() if hosts else []:
         counts.setdefault(molecule_id, {})[getattr(task_status, "value", task_status)] = n
-    return [reaction_row(r, session.get(Molecule, r.host_molecule_id), counts) for r in reactions]
+    started: dict = {}
+    for molecule_id, inputs, created in session.exec(
+        select(MoleculeState.molecule_id, ComputationTask.inputs_json, ComputationTask.created_at)
+        .select_from(ComputationTask).join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
+        .where(col(MoleculeState.molecule_id).in_(hosts))
+    ).all() if hosts else []:
+        stage = json.loads(inputs).get("stage") if inputs else None
+        key = (molecule_id, stage)
+        started[key] = min(started.get(key, created), created)
+    rows = []
+    for r in reactions:
+        state = ts_engine.host_state(session, r)
+        # A stage without tasks (mapping, done) began when the reaction last moved.
+        began = started.get((r.host_molecule_id, r.stage)) or r.updated_at
+        rows.append({**reaction_row(r, session.get(Molecule, r.host_molecule_id), counts),
+                     "method": _method(session, state) if state is not None else None,
+                     "stage_started_at": _rfc3339(began)})
+    return rows
+
+
+def _rfc3339(value: Optional[datetime]) -> Optional[str]:
+    """*value*, stored in UTC, with its offset."""
+    if value is None:
+        return None
+    return (value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)).isoformat()
+
+
+def _method(session, state: MoleculeState) -> Optional[str]:
+    """*state*'s singlepoint method and solvation, e.g. ``wB97X-D3/def2-TZVP, CPCM(MeCN)``."""
+    header = session.get(ComputationHeader, state.singlepoint_header_id) if state.singlepoint_header_id else None
+    return method_label(header.header_text, state_metadata(state)) if header is not None else None
 
 
 def reaction_row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -> dict:
@@ -172,11 +218,11 @@ def reaction_row(reaction: TsReaction, host: Optional[Molecule], counts: dict) -
     payload = reaction_payload(reaction)
     archived = bool(host is not None and host.archived)
     reactant_ids, product_ids = json.loads(reaction.reactant_state_ids), json.loads(reaction.product_state_ids)
-    b = payload.get("barriers")
+    b = payload.get("barriers") or {"reaction": _reaction_energy(payload)}
     reported = next((c for c in payload.get("conformers", []) if c.get("reported")), None)
     by_status = counts.get(reaction.host_molecule_id, {})
     return {
-        "id": reaction.id, "reaction": host.smiles if host is not None else None,
+        "id": reaction.id, "project": reaction.project_name, "reaction": host.smiles if host is not None else None,
         "host_molecule_id": reaction.host_molecule_id, "kind": endpoints.kind(len(reactant_ids), len(product_ids)),
         "reactant_state_ids": reactant_ids, "product_state_ids": product_ids,
         "charge": reaction.charge, "multiplicity": reaction.multiplicity, "orca_version": reaction.orca_version,
@@ -298,6 +344,21 @@ def _overview(caller: Identity) -> dict:
         queued = session.exec(select(CalculationEntrypoint)
                               .where(col(CalculationEntrypoint.time_started).is_(None))).all()
         queue_length = len(visible_entrypoints(queued, session, caller))
+        reactions = Counter(r.status for r in _visible_reactions(session, caller))
+        open_tasks = dict(session.exec(_with_projects(
+            select(Molecule.project_name, func.count()).select_from(ComputationTask), session, caller)
+            .where(col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
+            .group_by(Molecule.project_name)).all())
+        runtimes = _typical_runtimes(session, caller)
+        open_molecules: dict = {}
+        for project, molecule_id, smiles in session.exec(_with_projects(
+            select(Molecule.project_name, Molecule.id, Molecule.smiles).select_from(ComputationTask), session, caller)
+            .where(col(ComputationTask.status).in_([TaskStatus.created, TaskStatus.pending]))
+            .distinct().order_by(Molecule.project_name, Molecule.id)).all():
+            entry = open_molecules.setdefault(project, {"count": 0, "molecules": []})
+            entry["count"] += 1
+            if len(entry["molecules"]) < _OPEN_MOLECULES_SHOWN:
+                entry["molecules"].append({"id": molecule_id, "smiles": smiles})
     data_path = get_active_settings().data_path
     if caller.is_admin:
         tripped = bool(circuit_breaker.tripped_owners(data_path))
@@ -309,10 +370,43 @@ def _overview(caller: Identity) -> dict:
         "jobs": jobs,
         "job_groups": {group: sum(jobs.get(s, 0) for s in states) for group, states in SLURM_STATUS_GROUPS.items()},
         "queue_length": queue_length,
+        "server_time": _rfc3339(datetime.now(timezone.utc)),
+        "open_tasks": open_tasks,
+        "open_molecules": open_molecules,
+        "typical_runtime_minutes": runtimes,
+        "reactions": {"total": sum(reactions.values()), **{s: reactions.get(s, 0) for s in REACTION_STATUSES}},
         "cluster": {"breaker_tripped": tripped,
                     "submissions_held": submission_hold.read_state(data_path) is not None,
                     "queued_entrypoints": len(queued)},
     }
+
+
+# Molecules with open work the overview names per project.
+_OPEN_MOLECULES_SHOWN = 10
+# The latest finished jobs a typical runtime is the median of.
+_RUNTIME_JOBS = 2000
+
+
+def _with_projects(statement, session, caller: Identity):
+    """*statement* on ``computation_tasks`` joined to its molecules, within the projects *caller* may see."""
+    names = visible_projects(session, caller)
+    statement = (statement.join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
+                 .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id)))
+    return statement if names is None else statement.where(col(Molecule.project_name).in_(names or [""]))
+
+
+def _typical_runtimes(session, caller: Identity) -> dict:
+    """Per task type, the median minutes and count of *caller*'s latest successful jobs."""
+    spans: dict = {}
+    for task_type, start, end in session.exec(_with_projects(
+        select(ComputationTask.task_type, ComputationJob.time_start, ComputationJob.time_end)
+        .select_from(ComputationJob).join(ComputationTask, col(ComputationTask.id) == col(ComputationJob.task_id)),
+        session, caller,
+    ).where(ComputationJob.success == True, col(ComputationJob.time_start).is_not(None),  # noqa: E712
+            col(ComputationJob.time_end).is_not(None))
+        .order_by(col(ComputationJob.id).desc()).limit(_RUNTIME_JOBS)).all():
+        spans.setdefault(getattr(task_type, "value", task_type), []).append((end - start).total_seconds() / 60)
+    return {t: {"median": round(statistics.median(v), 1), "jobs": len(v)} for t, v in sorted(spans.items())}
 
 
 def _project(name: str) -> dict:
@@ -519,6 +613,11 @@ def molecule_view(row: Molecule, states: list[MoleculeState], tasks: list[Comput
                             archived=row.archived, priority=row.priority, created_at=row.created_at, states=out)
 
 
+def _orca_error(job: ComputationJob) -> Optional[str]:
+    """A failed job's ORCA error, read from its output."""
+    return orca_error(job.job_path) if job.success is False and job.job_path else None
+
+
 def task_view(session, task: ComputationTask, molecule_id: int, connectivity: Optional[dict] = None) -> schemas.Task:
     jobs = session.exec(select(ComputationJob).where(ComputationJob.task_id == task.id)
                         .order_by(col(ComputationJob.id))).all()
@@ -528,7 +627,7 @@ def task_view(session, task: ComputationTask, molecule_id: int, connectivity: Op
         output_geometry_id=task.output_geometry_id, created_at=task.created_at, connectivity=connectivity,
         jobs=[{"id": j.id, "attempt": j.attempt, "slurm_jobid": j.slurm_jobid, "slurm_status": j.slurm_status,
                "success": j.success, "failed_checks": sorted(failed_checks(j.fail_reason)),
-               "fail_reason": j.fail_reason, "retry_actions": stored.retry_actions(j),
+               "fail_reason": j.fail_reason, "orca_error": _orca_error(j), "retry_actions": stored.retry_actions(j),
                "orca_version": j.orca_version, "path": j.job_path,
                "started": j.time_start, "ended": j.time_end, "counts": j.attempt > (task.retry_base or 0)}
               for j in jobs])
@@ -546,8 +645,8 @@ def search(caller: Identity, kind: SearchKind, *, project: Optional[str] = None,
            type: Optional[str] = None, task_id: Optional[int] = None, limit: Optional[int] = 50,
            offset: int = 0) -> dict:
     """``{"items": [...], "total": int}``, newest first but projects (by name), the queue (by priority) and
-    reactions (by id); *total* counts every match, *limit* None lists them all. operations and reactions need
-    *project*; jobs take *task_id*; headers take *type* (their kind) and status="all" (admin: the deleted too)."""
+    reactions (by id); *total* counts every match, *limit* None lists them all. operations need *project*; jobs
+    take *task_id*; headers take *type* (their kind) and status="all" (admin: the deleted too)."""
     if kind not in _SEARCHES:
         raise Refused(f"kind must be one of: {', '.join(_SEARCHES)}.")
     if (limit is not None and limit < 1) or offset < 0:
@@ -642,7 +741,16 @@ def _tasks(session, caller, name, status, type, limit, offset):
         "id": t.id, "task_type": t.task_type.value, "status": t.status.value, "state_id": t.state_id,
         "smiles": t.state.molecule.smiles if t.state and t.state.molecule else None,
         "created_at": _iso(t.created_at), "updated_at": _iso(t.updated_at),
+        **({"orca_error": _task_orca_error(session, t.id)} if t.status == TaskStatus.failed else {}),
     } for t in tasks], total
+
+
+def _task_orca_error(session, task_id: int) -> Optional[str]:
+    """The ORCA error of a failed task's latest job that ran."""
+    job = session.exec(select(ComputationJob).where(ComputationJob.task_id == task_id,
+                                                    col(ComputationJob.job_path).is_not(None))
+                       .order_by(col(ComputationJob.attempt).desc(), col(ComputationJob.id).desc())).first()
+    return _orca_error(job) if job is not None else None
 
 
 def _jobs(session, caller, name, status, type, limit, offset, task_id=None):
@@ -658,7 +766,7 @@ def _jobs(session, caller, name, status, type, limit, offset, task_id=None):
     return [{
         "id": j.id, "task_id": j.task_id, "attempt": j.attempt, "slurm_jobid": j.slurm_jobid,
         "slurm_status": j.slurm_status, "success": j.success, "fail_reason": j.fail_reason,
-        "time_start": _iso(j.time_start), "time_end": _iso(j.time_end),
+        "orca_error": _orca_error(j), "time_start": _iso(j.time_start), "time_end": _iso(j.time_end),
     } for j in jobs], total
 
 
@@ -693,12 +801,19 @@ def _operations(session, caller, name, status, type, limit, offset):
     return _page([project_jobs.serialize(j) for j in project_jobs.list_jobs(session, name)], limit, offset)
 
 
+def _visible_reactions(session, caller: Identity, name: Optional[str] = None) -> list[TsReaction]:
+    """*name*'s TS reactions, or every one *caller* may see, by id."""
+    stmt = select(TsReaction).order_by(col(TsReaction.id))
+    if name is not None:
+        return session.exec(stmt.where(TsReaction.project_name == name)).all()
+    reactions = session.exec(stmt).all()
+    visible = {p for p in {r.project_name for r in reactions} if may_see_project(session, caller, p)}
+    return [r for r in reactions if r.project_name in visible]
+
+
 def _reactions_listed(session, caller, name, status, type, limit, offset):
-    """A project's TS reactions with stage, status, flag, NEB level and the barrier summary."""
-    if name is None:
-        raise Refused("Reactions are listed per project.")
-    return _page(reaction_rows(session, session.exec(
-        select(TsReaction).where(TsReaction.project_name == name).order_by(col(TsReaction.id))).all()), limit, offset)
+    """TS reactions (of a project, else all *caller* may see) with stage, status, flag, NEB level and barriers."""
+    return _page(reaction_rows(session, _visible_reactions(session, caller, name)), limit, offset)
 
 
 def _headers(session, caller, name, status, type, limit, offset):
@@ -765,7 +880,13 @@ def results(caller: Identity, project: str, view: ResultView, *, molecule_id: Op
     if view == "state_analysis":
         return analyze_project(name, settings=settings)
     if view == "photophysics":
-        return spectroscopy.analyze_spectra(name, molecule_id=molecule_id, settings=settings)
+        payload = spectroscopy.analyze_spectra(name, molecule_id=molecule_id, settings=settings)
+        with get_session() as session:
+            methods = {m.get("state_id"): _method(session, state) for m in payload.get("molecules", [])
+                       if (state := session.get(MoleculeState, m.get("state_id") or 0)) is not None}
+        # A copy: the project payload is cached.
+        return {**payload, "molecules": [{**m, "method": methods.get(m.get("state_id"))}
+                                         for m in payload.get("molecules", [])]}
     if view == "methods":
         with get_session() as session:
             return project_methods(session, settings, name)
@@ -781,14 +902,14 @@ def results(caller: Identity, project: str, view: ResultView, *, molecule_id: Op
                   f"and operation_id={operation_id!r}.")
 
 
-def _project_tasks(session, name: str, task_types, *extra):
-    """``(id, task_type, state_id, depends_on_task_id)`` of one project's successful tasks of *task_types*."""
+def _project_tasks(session, name: str, task_types, *extra, statuses=(TaskStatus.successful,)):
+    """``(id, task_type, state_id, depends_on_task_id)`` of one project's tasks of *task_types* in *statuses*."""
     return session.exec(
         select(ComputationTask.id, ComputationTask.task_type, ComputationTask.state_id,
                ComputationTask.depends_on_task_id)
         .join(MoleculeState, ComputationTask.state_id == MoleculeState.id)
         .join(Molecule, MoleculeState.molecule_id == Molecule.id)
-        .where(Molecule.project_name == name, species(), ComputationTask.status == TaskStatus.successful,
+        .where(Molecule.project_name == name, species(), col(ComputationTask.status).in_(list(statuses)),
                col(ComputationTask.task_type).in_(list(task_types)), *extra)
     ).all()
 
@@ -819,7 +940,8 @@ def _results(name: str, molecule_id: Optional[int], task_id: Optional[int]) -> l
 
 
 def _energies(name: str) -> dict:
-    """E (Eh) of every successful singlepoint but NMR and UV/Vis; the relaxed one also G = E + G-E(el).
+    """E (Eh) of every successful singlepoint but NMR and UV/Vis, with its molecule, SMILES, state and type; the
+    relaxed one (type singlepoint) also G = E + G-E(el).
 
     G-E(el) is the raw ORCA correction of the successful optimisation the singlepoint depends on (no
     quasi-RRHO), as the extractor uses it; no correction, no G. Any re-parse waits until the session is closed.
@@ -829,6 +951,10 @@ def _energies(name: str) -> dict:
         opts = {t.id for t in _project_tasks(session, name, [TaskType.optimization])}
         parents = {t.depends_on_task_id for t in sps if t.task_type == TaskType.singlepoint} & opts
         energies, pending = stored.stored_values(session, {t.id: t.task_type.value for t in sps}, ("energy",))
+        states = {state.id: (state.molecule_id, smiles, state.description, _method(session, state))
+                  for state, smiles in session.exec(
+                      select(MoleculeState, Molecule.smiles).join(Molecule, MoleculeState.molecule_id == Molecule.id)
+                      .where(col(MoleculeState.id).in_({t.state_id for t in sps}))).all()}
         corrections, pending_opts = stored.stored_values(
             session, dict.fromkeys(parents, TaskType.optimization.value), ("free_energy_correction",))
     energies.update(stored.resolve_pending(pending, ("energy",)))
@@ -845,7 +971,10 @@ def _energies(name: str) -> dict:
             continue
         correction = (finite(corrections.get(t.depends_on_task_id), "free_energy_correction")
                       if t.task_type == TaskType.singlepoint else None)
-        out[t.id] = {"energy": energy, "gibbs": energy + correction if correction is not None else None}
+        molecule_id, smiles, state, method = states[t.state_id]
+        out[t.id] = {"molecule_id": molecule_id, "smiles": smiles, "state": state, "type": t.task_type.value,
+                     "method": method,
+                     "energy": energy, "gibbs": energy + correction if correction is not None else None}
     return {"name": name, "tasks": out}
 
 
@@ -914,32 +1043,44 @@ def _cube(name: str, task_id: int, kind: str) -> dict:
 
 
 def _task_file(name: str, task_id: int, kind: str) -> dict:
-    """The .out of a successful optimisation or singlepoint, or the optimised .xyz, from its latest successful job.
+    """The .out of a successful optimisation, singlepoint or conformer search (a failed one's from its latest
+    job), the optimised .xyz or a conformer search's ensemble .xyz, from its latest successful job.
 
-    Named ``mol<id>_<state>_conf<k>_<stem>``, as in the export tree (``<state>__state<id>`` when shared).
+    Named ``mol<id>_<state>_conf<k>_<stem>`` (``mol<id>_<state>_confsearch[_ensemble]``), as in the export tree
+    (``<state>__state<id>`` when shared).
     """
     with get_session() as session:
-        task = next(iter(_project_tasks(
-            session, name, densities.SP_TYPES | {TaskType.optimization}, ComputationTask.id == task_id)), None)
+        failed = (TaskStatus.failed,) if kind == "out" else ()
+        types = densities.SP_TYPES | {TaskType.optimization, TaskType.confsearch}
+        task = next(iter(_project_tasks(session, name, types, ComputationTask.id == task_id,
+                                        statuses=(TaskStatus.successful, *failed))), None)
         if task is None:
-            raise Refused(f"No successful optimisation or singlepoint {task_id} in {name}.", 404)
-        if kind == "xyz" and task.task_type != TaskType.optimization:
-            raise Refused("Only an optimisation has an output geometry.", 404)
+            what = "successful or failed" if failed else "successful"
+            raise Refused(f"No {what} optimisation, singlepoint or conformer search {task_id} in {name}.", 404)
+        if kind == "xyz" and task.task_type not in (TaskType.optimization, TaskType.confsearch):
+            raise Refused("Only an optimisation or a conformer search has an output geometry.", 404)
         state = session.get(MoleculeState, task.state_id)
         shared = stored.shared_descriptions(session.exec(
             select(MoleculeState).where(MoleculeState.molecule_id == state.molecule_id)).all())
         numbers = stored.conformer_numbers(session.exec(select(ComputationTask).where(
             ComputationTask.state_id == task.state_id, ComputationTask.task_type == TaskType.optimization)).all())
-        job = stored.latest_successful_job(session, task.id)
+        ran = select(ComputationJob).where(ComputationJob.task_id == task.id, col(ComputationJob.job_path).is_not(None))
+        job = stored.latest_successful_job(session, task.id) \
+            if session.get(ComputationTask, task.id).status == TaskStatus.successful else session.exec(
+                ran.order_by(col(ComputationJob.attempt).desc(), col(ComputationJob.id).desc())).first()
 
     opt_id = task.id if task.task_type == TaskType.optimization else task.depends_on_task_id
     label = re.sub(r"[^A-Za-z0-9._-]+", "_", state.description or "state")
     if (state.molecule_id, state.description) in shared:
         label = f"{label}__state{state.id}"
+    confsearch = task.task_type == TaskType.confsearch
+    source = _ENSEMBLE if confsearch and kind == "xyz" else _TASK_FILES[kind]
     job_dir = Path(job.job_path) if job is not None and job.job_path else None
-    path = job_dir / _TASK_FILES[kind] if job_dir is not None else None
+    path = job_dir / source if job_dir is not None else None
     if path is None or not path.is_file() or path.resolve().parent != job_dir.resolve():
         raise Refused(f"The {kind} file is no longer on disk.", 404)
+    if confsearch:
+        return _found(path, f"mol{state.molecule_id}_{label}_confsearch{'_ensemble' if kind == 'xyz' else ''}.{kind}")
     return _found(path, f"mol{state.molecule_id}_{label}_conf{numbers.get(opt_id, 0)}_"
                         f"{TREE_STEMS[task.task_type.value]}.{kind}")
 
@@ -981,19 +1122,26 @@ def _reaction_file(caller: Identity, name: str, reaction_id: int, kind: str, tas
 
 
 def _operation_file(caller: Identity, name: str, operation_id: int) -> dict:
-    """The one file a successful csv, json, xlsx, photophysics or reactivity export of *name* produced."""
+    """The one file a successful csv, json, xlsx, photophysics or reactivity export of *name* produced; a files
+    export's tree (``tree``: True), downloaded as ``<stem>_files.zip`` (``bytes`` None)."""
     job = _operation(caller, operation_id)
     if job["qualified_name"] != name:
-        raise Refused(f"Job {operation_id} not found", 404)
+        raise Refused(f"Job {operation_id} not found; search kind operations (with project) lists them.", 404)
     result = job["result"] or {}
     if job["status"] != "successful":
         raise Refused(f"Job {operation_id} is {job['status']}, not successful.", 409)
-    if not result.get("downloadable") or not result.get("path"):
+    tree = job["kind"] == ProjectJobKind.export_files.value
+    if not (result.get("downloadable") or tree) or not result.get("path"):
         raise Refused("This job did not produce a single downloadable file.")
     path = Path(result["path"])
     if not path.resolve().is_relative_to(get_active_settings().export_data_path.resolve()):
         logger.error("Job %d names a file outside the export root: %s", operation_id, path)
         raise Refused("The produced file is not in the export folder.", 404)
+    if tree:
+        if not path.is_dir():
+            raise Refused("The exported tree is no longer on disk.", 404)
+        return {"path": str(path), "filename": f"{paths.project_file_stem(name)}_files.zip", "bytes": None,
+                "tree": True}
     if not path.is_file():
         raise Refused("The produced file is no longer on disk.", 404)
     return _found(path, path.name)
@@ -1008,13 +1156,14 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic:
     """Queue molecules (``smiles`` or ``smiles_list``), an Extend of the project's molecules (``extend``: all, or
     ``smiles_list``) or TS reactions (``reactions``, all or none); *dry_run* checks and plans, writing nothing.
 
-    ``{"project", "dry_run", "queued": [{"id", "smiles", "time_created"}], "rejected": [{"smiles", "detail",
-    "code"}], "skipped": [{"smiles", "reason"}] (Extend), "reactions": [ids], "validation": {smiles: SMILES
-    check}}``; a TS dry run's ``reactions`` are the planned ``{"id": None, "reaction", "multiplicity", "reactants",
-    "products"}``. ``method`` (new molecules): the headers, Advanced settings and ORCA version they run at, which
-    of them came from the project (the rest: named, or the defaults) and warnings. ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its ``validation``;
-    *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is. Priority other than 10
-    is admin's.
+    ``{"project", "dry_run", "queued": [{"queue_id", "molecule_id", "smiles", "time_created"}], "rejected":
+    [{"smiles", "detail", "code"}], "skipped": [{"smiles", "reason"}] (Extend), "reactions": [ids], "validation":
+    {smiles: SMILES check}}``; a TS dry run's ``reactions`` are the planned ``{"id": None, "reaction",
+    "multiplicity", "reactants", "products"}``. ``method`` (new molecules): the headers, Advanced settings and ORCA
+    version they run at, which of them came from the project (the rest: named, or the defaults) and warnings.
+    ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its
+    ``validation``; *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is.
+    Priority other than 10 is admin's.
     """
     if spec.reactions and (spec.extend or spec.smiles or spec.smiles_list):
         raise Refused("reactions take no smiles, smiles_list or extend.")
@@ -1097,14 +1246,18 @@ def _queue_accepted(session, project: str, accepted: list, dry_run: bool, atomic
     else:
         # Added only now: an add inside the loop autoflushes on the next query and holds the write lock.
         queue_entries(session, project, [entry for _, entry in accepted], owner=owner)
-    out["queued"] = [{"id": entry.id, "smiles": smiles, "time_created": None if dry_run else _iso(entry.time_created)}
-                     for smiles, entry in accepted]
+    # Queue entries, not molecules: the controller makes the molecule when it expands the entry.
+    out["queued"] = [{"queue_id": entry.id, "molecule_id": None, "smiles": smiles,
+                      "time_created": None if dry_run else _iso(entry.time_created)} for smiles, entry in accepted]
 
 
 # Extend's states, with their SubmitRequest flag.
 _EXTEND_STATES = (("T1", "request_t1"), ("ox", "request_ox"), ("red", "request_red"))
 # Stage flags an Extend sets only when the request names them; else each molecule keeps its S0's.
 _EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitations")
+# What to do when a project cannot be extended, by whether it has live molecules.
+_EXTEND_INSTEAD = {False: "Submit the molecules without extend instead.",
+                   True: "Submit the molecules into a new project instead."}
 _HAS_ALL, _QUEUED, _REPEATED = ("it already has everything requested", "an Extend already queued covers it",
                                 "listed twice")
 
@@ -1121,7 +1274,8 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
     with get_session() as session:
         scope = _extend_scope(session, name)
         if not scope["extendable"]:
-            raise SubmissionRefused(scope["reason"], code="conflict")
+            raise SubmissionRefused(f"{scope['reason']} {_EXTEND_INSTEAD[bool(scope['molecules'])]} "
+                                    f"{see('guide/submitting.md#extend-a-project')}", code="conflict")
         # A user, or the operator acting for one, as the processor judges the entrypoint's author.
         by_user = not caller.is_admin or entrypoint_processor.submitted_by_user(session, caller.username)
         if by_user and any(h and session.get(ComputationHeader, h["id"]).deleted for h in scope["headers"].values()):
@@ -1132,7 +1286,7 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
         wanted = categories.requested(category_flags(spec))
         states = {d for d, flag in _EXTEND_STATES if getattr(spec, flag)}
         known = set(scope["smiles"])
-        accepted = []
+        accepted, gains = [], []
         for smiles in spec.smiles_list or scope["smiles"]:
             detail, check = reject_reason(spec, smiles, headers, advanced)
             if detail is None and check["canonical"] in known:
@@ -1143,7 +1297,8 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
                                               headers[1], headers[2], advanced, versions.of(s0))
             out["validation"][smiles], code = check, rejection_code(check)
             if detail is None and check["canonical"] not in known:
-                detail, code = f"{smiles} is not an unarchived molecule of {name}.", "not_found"
+                detail, code = (f"{smiles} is not an unarchived molecule of {name}; submit it without extend "
+                                "first."), "not_found"
             added: set = set()
             if detail is None:
                 (detail, added), code = categories.extension(session, name, check["canonical"], wanted), "conflict"
@@ -1165,7 +1320,15 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
                         if k not in _EXTEND_STAGES or k in explicit}
             entry.request_metadata = json.dumps({**metadata, "extend": True}, allow_nan=False)
             accepted.append((smiles, entry))
+            gains.append({"adds": {
+                "states": sorted(states - _state_descriptions(session, name, check["canonical"])),
+                "categories": sorted(categories.LABELS[key] for key in added), "singlepoints": singlepoints},
+                "kept_tasks": _task_count(session, name, check["canonical"]),
+                "molecule_id": _molecule_id(session, name, check["canonical"])})
         _queue_accepted(session, name, accepted, dry_run, atomic, out)
+        # What each molecule gains; its existing tasks are never rerun.
+        for queued, gained in zip(out["queued"], gains):
+            queued.update(gained)
 
 
 def _s0_metadata(session, project: str, canonical: str) -> dict:
@@ -1195,6 +1358,19 @@ def _extend_waiting(session, project: str, canonical: str, added: set, states: s
                 and (not singlepoints or metadata.get("request_singlepoint") is True):
             return True
     return False
+
+
+def _molecule_id(session, project: str, canonical: str) -> Optional[int]:
+    """The id of *canonical* in *project*."""
+    return session.exec(select(Molecule.id).where(Molecule.project_name == project, species(),
+                                                  Molecule.smiles == canonical)).first()
+
+
+def _task_count(session, project: str, canonical: str) -> int:
+    """The tasks *canonical* already has in *project*."""
+    return session.exec(
+        select(func.count()).select_from(ComputationTask).join(MoleculeState).join(Molecule)
+        .where(Molecule.project_name == project, species(), Molecule.smiles == canonical)).one()
 
 
 def _state_descriptions(session, project: str, canonical: str) -> set[str]:
@@ -1363,7 +1539,7 @@ def _rerun_task(task_id: int, force: bool, dry_run: bool, out: dict) -> None:
             admin_ops.begin_write(session)
         task = session.get(ComputationTask, task_id)
         if task is None:
-            raise Refused(f"Task #{task_id} not found.", 404)
+            raise Refused(f"Task #{task_id} not found; search kind tasks lists their ids.", 404)
         if force:
             out["deleted"] = admin_ops.rerun_task(session, task, get_active_settings().comp_data_path, dry_run)
         elif task.status != TaskStatus.failed:
@@ -1386,22 +1562,48 @@ def _rerun_task(task_id: int, force: bool, dry_run: bool, out: dict) -> None:
 # ======================================================================
 
 
+def _cancel_unfinished(caller: Identity, project: str, confirm: Optional[str], dry_run: bool, settings) -> dict:
+    """The molecules of *project* with work still open, deleted together under one confirm."""
+    name = project_name(caller, project)
+    phrase = f"unfinished in {name}"
+    molecules = [{"id": m["id"], "smiles": m["smiles"]} for m in _project(name)["molecules"] if not m["done"]]
+    out = {"project": name, "molecules": molecules, "confirm": phrase, "dry_run": dry_run}
+    if dry_run:
+        return out
+    if confirm != phrase:
+        raise confirmation_mismatch(phrase, confirm)
+    with admin_ops.exclusive(f"wipe of the unfinished molecules of {name!r}"), project_jobs.wiping(name):
+        for molecule in molecules:
+            with get_session() as session:
+                wiped = admin_ops.wipe_molecule(session, molecule["id"], settings.comp_data_path,
+                                                scheduler=admin_ops.admin_scheduler(settings))
+            molecule.update({"deleted": True, **{k: wiped[k] for k in (
+                "rows", "jobs_cancelled", "scancel_warning", "bytes_freed", "freed_human")}})
+    return {**out, "jobs_cancelled": sum(m["jobs_cancelled"] for m in molecules),
+            "bytes_freed": sum(m["bytes_freed"] or 0 for m in molecules)}
+
+
 def cancel(caller: Identity, *, molecule_id: Optional[int] = None, project: Optional[str] = None,
            reaction_id: Optional[int] = None, confirm: Optional[str] = None, dry_run: bool = True,
-           delete_exports: bool = False) -> dict:
+           delete_exports: bool = False, unfinished: bool = False) -> dict:
     """Delete a molecule (``confirm`` = its SMILES), a project (its qualified name; *delete_exports* also its export
-    folder) or a reaction with its host molecule (its reaction SMILES; of *project* when given): rows, SLURM jobs
-    and files. *dry_run*, the default, returns what would go and changes nothing. Irreversible."""
+    folder), a project's *unfinished* molecules (``unfinished in <project>``) or a reaction with its host molecule
+    (its reaction SMILES; of *project* when given): rows, SLURM jobs and files. *dry_run*, the default, returns what
+    would go and changes nothing. Irreversible."""
     if (molecule_id is not None) + (reaction_id is not None) + (project is not None and reaction_id is None) != 1:
         raise Refused("Give one of molecule_id, project or reaction_id (which takes a project).")
+    if unfinished and (project is None or reaction_id is not None or delete_exports):
+        raise Refused("unfinished takes a project alone.")
     settings = get_active_settings()
     comp = settings.comp_data_path
+    if unfinished:
+        return _cancel_unfinished(caller, project, confirm, dry_run, settings)
     if molecule_id is not None and dry_run:
         with get_session() as session:
             require_molecule(session, caller, molecule_id)
             preview = admin_ops.preview_molecule_wipe(session, molecule_id, comp)
         if preview is None:
-            raise Refused(f"Molecule {molecule_id} not found", 404)
+            raise Refused(f"Molecule {molecule_id} not found; search kind molecules lists their ids.", 404)
         return preview
     if molecule_id is not None:
         with admin_ops.exclusive(f"wipe of molecule {molecule_id}"):

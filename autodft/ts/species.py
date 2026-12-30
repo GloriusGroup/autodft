@@ -19,6 +19,7 @@ from autodft.qm.orca import advanced, versions
 # Atomic numbers g-xTB parametrises (H-Ce, Lu-Ac, U).
 GXTB_Z = frozenset(list(range(1, 59)) + list(range(71, 90)) + [92])
 _OPEN = (TaskStatus.created, TaskStatus.pending)
+UNFINISHED = "Its work is not finished."
 
 
 class Candidate(NamedTuple):
@@ -148,7 +149,7 @@ def species_report(session: Session, project: str) -> tuple[list[dict], dict[int
     entries, skipped = [], {}
     for molecule, state in rows:
         if _unfinished(session, state):
-            skipped[state.id] = "Its work is not finished."
+            skipped[state.id] = UNFINISHED
             continue
         pick, conformers, intact = photophysics.reported_intact(session, molecule, state)
         opt = session.get(ComputationTask, pick.opt_task_id) \

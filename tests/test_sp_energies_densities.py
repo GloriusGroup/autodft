@@ -172,8 +172,8 @@ class TestEnergies:
     def test_every_successful_singlepoint_has_e_and_the_relaxed_one_g(self, env):
         ids = env["ids"]
         tasks = _get(env, "/api/projects/owner:p/sp-energies").json()["tasks"]
-        assert tasks[str(ids["sp"])] == {"energy": -100.5, "gibbs": pytest.approx(-100.35)}
-        assert tasks[str(ids["ox"])] == {"energy": -100.2, "gibbs": None}
+        assert _eg(tasks[str(ids["sp"])]) == {"energy": -100.5, "gibbs": pytest.approx(-100.35)}
+        assert _eg(tasks[str(ids["ox"])]) == {"energy": -100.2, "gibbs": None}
         assert tasks[str(ids["sp3"])]["gibbs"] == pytest.approx(-50.4)
 
     def test_nmr_and_uvvis_have_no_energy(self, world):
@@ -190,7 +190,7 @@ class TestEnergies:
 
     def test_no_correction_no_g(self, env):
         tasks = _get(env, "/api/projects/owner:p/sp-energies").json()["tasks"]
-        assert tasks[str(env["ids"]["sp2"])] == {"energy": -100.4, "gibbs": None}
+        assert _eg(tasks[str(env["ids"]["sp2"])]) == {"energy": -100.4, "gibbs": None}
 
     def test_optimisations_and_unfinished_tasks_show_nothing(self, env):
         tasks = _get(env, "/api/projects/owner:p/sp-energies").json()["tasks"]
@@ -679,6 +679,11 @@ def world(env, tmp_path):
         yield env, session, w, state
 
 
+def _eg(entry: dict) -> dict:
+    """An energies entry's E and G."""
+    return {k: entry[k] for k in ("energy", "gibbs")}
+
+
 def _energies(env):
     return _get(env, "/api/projects/owner:p/sp-energies").json()["tasks"]
 
@@ -701,7 +706,7 @@ class TestRecords:
             _job(session, opt, w.root / f"opt{attempt}", attempt, ok,
                  record={"energy": -1.0, "free_energy_correction": g})
             _job(session, sp, w.root / f"sp{attempt}", attempt, ok, record={"energy": -float(attempt)})
-        assert _energies(env)[str(sp.id)] == {"energy": -2.0, "gibbs": pytest.approx(-1.8)}
+        assert _eg(_energies(env)[str(sp.id)]) == {"energy": -2.0, "gibbs": pytest.approx(-1.8)}
 
     def test_a_stale_record_is_reparsed_and_kept_when_the_output_is_gone(self, world):
         env, session, w, state = world
@@ -731,7 +736,7 @@ class TestRecords:
         opt.status = TaskStatus.pending
         session.add(opt)
         session.commit()
-        assert _energies(env)[str(sp.id)] == {"energy": -1.5, "gibbs": None}
+        assert _eg(_energies(env)[str(sp.id)]) == {"energy": -1.5, "gibbs": None}
 
     def test_nothing_is_written(self, world):
         from sqlmodel import func, select
@@ -790,7 +795,7 @@ class TestPerKindFlags:
         response = _get(env, "/api/projects/owner:p/sp-energies")
         assert response.status_code == 200
         tasks = response.json()["tasks"]
-        assert tasks[str(sp.id)] == {"energy": -2.0, "gibbs": None}
+        assert _eg(tasks[str(sp.id)]) == {"energy": -2.0, "gibbs": None}
         # A current record is not re-parsed, only dropped.
         assert str(nan.id) not in tasks
         assert str(env["ids"]["sp"]) in tasks

@@ -4,6 +4,7 @@
  "body": [
   {
    "id": 1,
+   "project": "nho/ts",
    "reaction": "C#N>>[C-]#[NH+]",
    "host_molecule_id": 5,
    "kind": "1to1",
@@ -44,10 +45,13 @@
     "warnings": []
    },
    "created_at": "<datetime>",
-   "updated_at": "<datetime>"
+   "updated_at": "<datetime>",
+   "method": "wB97X-D3/def2-QZVPD, gas phase",
+   "stage_started_at": "<datetime>"
   },
   {
    "id": 2,
+   "project": "nho/ts",
    "reaction": "[C-]#[NH+]>>C#N",
    "host_molecule_id": 6,
    "kind": "1to1",
@@ -77,8 +81,8 @@
     "dE_fwd_kcal": null,
     "dG_rev_kcal": null,
     "dE_rev_kcal": null,
-    "dG_r_kcal": null,
-    "dE_r_kcal": null,
+    "dG_r_kcal": 0.0,
+    "dE_r_kcal": 0.0,
     "imaginary_cm": null,
     "irc": null,
     "conformers": 0,
@@ -90,7 +94,9 @@
     ]
    },
    "created_at": "<datetime>",
-   "updated_at": "<datetime>"
+   "updated_at": "<datetime>",
+   "method": "wB97X-D3/def2-QZVPD, gas phase",
+   "stage_started_at": "<datetime>"
   }
  ]
 }

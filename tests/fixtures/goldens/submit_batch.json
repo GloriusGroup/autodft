@@ -4,14 +4,14 @@
  "body": {
   "queued": [
    {
-    "id": 1,
+    "queue_id": 1,
     "smiles": "CCC(C)=O"
    }
   ],
   "rejected": [
    {
     "smiles": "not a smiles",
-    "detail": "RDKit could not parse 'not a smiles'.",
+    "detail": "RDKit could not parse 'not a smiles'. See docs/guide/submitting.md#smiles-rules.",
     "code": "invalid_smiles"
    }
   ],

@@ -361,3 +361,52 @@ def test_a_cut_short_output_waits_through_ticks(run, tmp_path, arrives):
     assert task["status"] == TaskStatus.successful
     assert [(j.attempt, j.success, j.fail_reason) for j in task["jobs"]] == (
         [(1, True, None)] if arrives else [(1, False, "['Termination']"), (2, True, None)])
+
+
+# -- ORCA input errors and unfinished molecules ---------------------------------------
+
+
+def test_an_orca_input_error_fails_at_once_and_names_the_error(run):
+    from autodft.api.identity import local_admin
+
+    worker, cluster, settings = run
+    cluster.play("singlepoint", Path(__file__).parent / "fixtures" / "input_error")
+    _submit(**LEAN)
+    run_until_idle(worker)
+    task = _task("S0", "singlepoint")
+    assert task["status"] == TaskStatus.failed and len(task["jobs"]) == 1
+    assert [s[1] for s in cluster.submitted] == ["optimization", "singlepoint"]
+    error = "INPUT ERROR / UNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE / E2EBOGUSKEYWORD"
+    [molecule] = service.search(local_admin(), "molecules")["items"]
+    [job] = [j for t in service.status(local_admin(), molecule_id=molecule["id"])["tasks"] if t["id"] == task["id"]
+             for j in t["jobs"]]
+    assert job["orca_error"] == error
+    [found] = service.search(local_admin(), "jobs", task_id=task["id"])["items"]
+    assert found["orca_error"] == error
+    out = service.results(local_admin(), "admin/p", "file", task_id=task["id"], file="out")
+    assert out["path"] == str(Path(task["jobs"][0].job_path) / "output.out")
+
+
+def test_cancel_unfinished_previews_and_deletes_every_unfinished_molecule_with_one_confirm(run):
+    from autodft.api.identity import local_admin
+    from autodft.refusals import Refused
+
+    worker, cluster, settings = run
+    _submit(**LEAN)
+    run_until_idle(worker)
+    out = service.submit(local_admin(), service.Submission(smiles_list=["CCO", "CCN"], project="p", **LEAN))
+    assert len(out["queued"]) == 2
+    worker.tick()
+    preview = service.cancel(local_admin(), project="admin/p", unfinished=True)
+    assert sorted(m["smiles"] for m in preview["molecules"]) == ["CCN", "CCO"]
+    assert preview["confirm"] == "unfinished in admin/p"
+    with pytest.raises(Refused, match="send confirm 'unfinished in admin/p'"):
+        service.cancel(local_admin(), project="admin/p", unfinished=True, dry_run=False)
+    done = service.cancel(local_admin(), project="admin/p", unfinished=True, dry_run=False,
+                          confirm="unfinished in admin/p")
+    assert sorted(m["smiles"] for m in done["molecules"]) == ["CCN", "CCO"]
+    assert all(m["deleted"] and "jobs_cancelled" in m for m in done["molecules"])
+    assert done["jobs_cancelled"] == sum(m["jobs_cancelled"] for m in done["molecules"])
+    assert "bytes_freed" in done
+    assert [m["smiles"] for m in service.search(local_admin(), "molecules", project="admin/p")["items"]] == [
+        "CCC(C)=O"]

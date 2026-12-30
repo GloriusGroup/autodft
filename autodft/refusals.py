@@ -40,6 +40,14 @@ def id_overflow(exc: BaseException) -> Optional[Refused]:
     return None
 
 
-def confirmation_mismatch(expected: str, got: str) -> Refused:
+def see(page: str) -> str:
+    """A pointer to a docs page, e.g. ``guide/submitting.md#smiles-rules``."""
+    return f"See docs/{page}."
+
+
+def confirmation_mismatch(expected: str, got: Optional[str]) -> Refused:
+    if got is None:
+        return Refused(f"Confirmation required: send confirm {expected!r} to proceed. Nothing was deleted.",
+                       code="confirmation_required")
     return Refused(f"Confirmation mismatch. Type exactly {expected!r} to proceed (received {got!r}). "
                    "Nothing was deleted.", code="confirmation_required")

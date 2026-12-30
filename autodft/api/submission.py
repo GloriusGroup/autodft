@@ -18,7 +18,7 @@ from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.qm.orca import advanced as advanced_settings
 from autodft.qm.orca import versions
-from autodft.refusals import Refused
+from autodft.refusals import Refused, see
 from autodft.qm.orca.defaults import (
     DEFAULT_HEADER_CONFSEARCH,
     DEFAULT_HEADER_OPTIMIZATION,
@@ -45,74 +45,111 @@ class SubmitRequest(BaseModel):
     # A misspelt option is refused (422), not silently dropped.
     model_config = ConfigDict(extra="forbid")
 
-    smiles: str = Field(max_length=MAX_SMILES_LEN)
-    project: str = "default"
-    # Ignored: the recorded author is always the caller; kept so pre-accounts scripts still post.
-    author: str = "web"
-    priority: int = 10
-    request_t1: bool = False
-    request_ox: bool = False
-    request_red: bool = False
-    skip_confsearch: bool = False
-    # T1, ox and red start from S0's lowest conformer instead of their own conformer search.
-    seed_from_s0: bool = False
-    # S0's vertical singlepoints run on its lowest conformer only.
-    verticals_lowest_s0: bool = False
-    # kcal/mol: keep the lowest conformer plus the N-1 most diverse within it, not the N lowest.
-    conformer_diversity_window: Optional[float] = None
-    request_optimization: bool = True
-    request_singlepoint: bool = True
-    # Singlepoint vertical excitations (ox / red / spin-flip).
-    request_singlepoint_vertical_excitations: bool = True
-    max_conformers_S0: int = 1
-    max_conformers_T1: int = 1
-    max_conformers_ox: int = 1
-    max_conformers_red: int = 1
-    # Older single limit: when set, it overrides every per-state one.
-    max_conformers: Optional[int] = None
+    smiles: str = Field(max_length=MAX_SMILES_LEN, description="The molecule's SMILES, at most 512 characters; a "
+                                                               "radical centre is a bracketed atom")
+    project: str = Field("default", description="Bare project name, stored as owner/project in your namespace; "
+                                                "Extend and reactions also take owner/project")
+    # Kept so pre-accounts scripts still post.
+    author: str = Field("web", description="Ignored: the recorded author is always the caller")
+    priority: int = Field(10, description="Queue priority 1-1000, higher first; only admin may set other than 10")
+    request_t1: bool = Field(False, description="Add the T1 state (closed-shell singlet references only)")
+    request_ox: bool = Field(False, description="Add the oxidised state (charge +1)")
+    request_red: bool = Field(False, description="Add the reduced state (charge -1)")
+    skip_confsearch: bool = Field(False, description="Skip the conformer search; optimise the RDKit geometry directly")
+    seed_from_s0: bool = Field(False, description="T1, ox and red start from S0's lowest conformer once S0 is "
+                                                  "finished, without their own conformer search")
+    verticals_lowest_s0: bool = Field(False, description="S0's vertical singlepoints run on its lowest conformer "
+                                                         "only, once S0 is finished")
+    conformer_diversity_window: Optional[float] = Field(
+        None, description="kcal/mol (> 0): keep the lowest conformer plus the N-1 most diverse (heavy-atom RMSD) "
+                          "within it; null: the N lowest")
+    request_optimization: bool = Field(True, description="Optimise the conformers (with frequencies); false stops "
+                                                         "after the conformer search")
+    request_singlepoint: bool = Field(True, description="Energy singlepoint on each optimised conformer; on "
+                                                        "extend, unset follows S0 and true adds missing ones")
+    request_singlepoint_vertical_excitations: bool = Field(
+        True, description="Vertical ox / red / spin-flip singlepoints on each optimised state; on extend, unset "
+                          "follows S0")
+    max_conformers_S0: int = Field(1, description="Conformers optimised for S0 (0 or more)")
+    max_conformers_T1: int = Field(1, description="Conformers optimised for T1 (0 or more)")
+    max_conformers_ox: int = Field(1, description="Conformers optimised for ox (0 or more)")
+    max_conformers_red: int = Field(1, description="Conformers optimised for red (0 or more)")
+    max_conformers: Optional[int] = Field(None, description="Older single limit: when set, it overrides every "
+                                                            "max_conformers_* (0 or more)")
     # Opt-in categories (autodft.categories); only submissions that set one take its code path.
-    request_esd: bool = False
-    request_esd_ht: bool = False
-    request_spec_uvvis: bool = False
-    request_spec_ir: bool = False
-    request_spec_nmr: bool = False
-    request_densities: bool = False
-    request_singlepoint_nbo: bool = False
-    request_sp_reactivity: bool = False
+    request_esd: bool = Field(False, description="ESD category: ISC/RISC/fluorescence/phosphorescence rates from S1 "
+                                                 "and T1 seeded at the lowest S0 conformer")
+    request_esd_ht: bool = Field(False, description="With request_esd: Herzberg-Teller for channels with SOCME "
+                                                    "below 5 cm-1 (much more expensive, hours to days)")
+    request_spec_uvvis: bool = Field(False, description="UV/Vis category: TDDFT absorption on every S0 conformer")
+    request_spec_ir: bool = Field(False, description="IR category: spectrum from the S0 optimisation's "
+                                                     "frequencies, no extra job")
+    request_spec_nmr: bool = Field(False, description="NMR category: shifts of nmr_nuclei on every S0 conformer vs "
+                                                      "computed references")
+    request_densities: bool = Field(False, description="Densities category: electron/spin density cubes from every "
+                                                       "state's energy singlepoint")
+    request_singlepoint_nbo: bool = Field(False, description="NBO category: NBO 7 in every state's energy "
+                                                             "singlepoint (needs [orca] nbo_exe)")
+    request_sp_reactivity: bool = Field(False, description="Reactivity category: Hirshfeld, polarizability, "
+                                                           "quadrupole, Wiberg NBO and kept .gbw (needs nbo_exe)")
     # Settings of the categories above; recorded only when the category is.
-    uvvis_nroots: int = _category_default("uvvis_nroots")
-    uvvis_tda: bool = _category_default("uvvis_tda")
-    nmr_nuclei: list[str] = Field(default_factory=lambda: list(_category_default("nmr_nuclei")))
-    nmr_method: str = _category_default("nmr_method")
-    nmr_dh_nprocs: int = _category_default("nmr_dh_nprocs")
-    nmr_dh_maxcore: int = _category_default("nmr_dh_maxcore")
-    nmr_reference: str = _category_default("nmr_reference")
-    esd_tn_window_ev: float = _category_default("esd_tn_window_ev")
-    esd_temperature_k: float = _category_default("esd_temperature_k")
-    esd_ic: bool = _category_default("esd_ic")
-    esd_ht_scope: str = _category_default("esd_ht_scope")
-    esd_ht_method: str = _category_default("esd_ht_method")
-    # Every optimisation fails on any imaginary mode below this (cm^-1, -300 to 0).
-    imag_freq_tolerance: float = 0.0
-    # {confsearch|optimization|singlepoint: {setting: value}}; checked by advanced.resolve (400).
-    advanced: Any = None
-    # A key of [orca.versions] ("6.1", "7.0"); None: [orca] default_version.
-    orca_version: Optional[str] = None
-    density_eldens: bool = _category_default("density_eldens")
-    density_spindens: bool = _category_default("density_spindens")
-    density_grid: int = _category_default("density_grid")
-    density_eldens_file: str = _category_default("density_eldens_file")
-    density_spindens_file: str = _category_default("density_spindens_file")
-    nbo_keywords: str = _category_default("nbo_keywords")
-    # Per slot, header text or a stored header's id; the id wins.
-    header_confsearch: Optional[str] = None
-    header_optimization: Optional[str] = None
-    header_singlepoint: Optional[str] = None
-    header_confsearch_id: Optional[int] = None
-    header_optimization_id: Optional[int] = None
-    header_singlepoint_id: Optional[int] = None
-    # Replaced by imag_freq_tolerance; accepted only to refuse it with a pointer (see check_options).
-    strict_convergence: Any = Field(default=None, exclude=True)
+    uvvis_nroots: int = Field(_category_default("uvvis_nroots"), description="UV/Vis excited states (1-100)")
+    uvvis_tda: bool = Field(_category_default("uvvis_tda"), description="Tamm-Dancoff approximation for UV/Vis")
+    nmr_nuclei: list[str] = Field(default_factory=lambda: list(_category_default("nmr_nuclei")),
+                                  description="NMR nuclei to report: H, C, F, Si, As, N (As and N: raw shielding "
+                                              "and EFG)")
+    nmr_method: str = Field(_category_default("nmr_method"),
+                            description="NMR method: singlepoint (the singlepoint header's) or dh "
+                                        "(revDSD-PBEP86-D4/2021 / pcSseg-3; H-Kr only)")
+    nmr_dh_nprocs: int = Field(_category_default("nmr_dh_nprocs"), description="Cores of a dh NMR job (1-64)")
+    nmr_dh_maxcore: int = Field(_category_default("nmr_dh_maxcore"),
+                                description="MB per core of a dh NMR job (1000-16000)")
+    nmr_reference: str = Field(_category_default("nmr_reference"),
+                               description="1H/13C reference: chcl3 or tms; 19F is always CFCl3")
+    esd_tn_window_ev: float = Field(_category_default("esd_tn_window_ev"),
+                                    description="eV: include S1->Tn ISC for Tn up to this far above S1")
+    esd_temperature_k: float = Field(_category_default("esd_temperature_k"),
+                                     description="Temperature of the ESD rates (K)")
+    esd_ic: bool = Field(_category_default("esd_ic"),
+                         description="Also the S1->S0 internal conversion rate (harmonic, often unreliable)")
+    esd_ht_scope: str = Field(_category_default("esd_ht_scope"),
+                              description="With request_esd_ht: all (every rate) or s1 (fluorescence and S1->Tn "
+                                          "ISC only)")
+    esd_ht_method: str = Field(_category_default("esd_ht_method"),
+                               description="With request_esd_ht: sp (singlepoint header level) or opt "
+                                           "(optimisation header level, cheaper)")
+    imag_freq_tolerance: float = Field(0.0, description="cm-1, -300 to 0: an optimisation with an imaginary mode "
+                                                        "below this fails; 0 fails any")
+    advanced: Any = Field(None, description="Advanced settings, {confsearch|optimization|singlepoint: {setting: "
+                                            "value}}; null: config [advanced]")
+    orca_version: Optional[str] = Field(None, description="A key of [orca.versions] (e.g. 6.1, 7.0); null: [orca] "
+                                                          "default_version")
+    density_eldens: bool = Field(_category_default("density_eldens"),
+                                 description="With request_densities: write the electron density cube")
+    density_spindens: bool = Field(_category_default("density_spindens"),
+                                   description="With request_densities: write the spin density cube "
+                                               "(open-shell jobs only)")
+    density_grid: int = Field(_category_default("density_grid"), description="Cube grid points per axis (10-300)")
+    density_eldens_file: str = Field(_category_default("density_eldens_file"),
+                                     description="Electron density cube file name")
+    density_spindens_file: str = Field(_category_default("density_spindens_file"),
+                                       description="Spin density cube file name")
+    nbo_keywords: str = Field(_category_default("nbo_keywords"), description='Extra $NBO keywords, e.g. "BNDIDX"')
+    header_confsearch: Optional[str] = Field(None, description="Conformer search header text; only admin creates "
+                                                               "headers, so yours must equal a stored one; null: GOAT")
+    header_optimization: Optional[str] = Field(None, description="Optimisation header text; only admin creates "
+                                                                 "headers, so yours must equal a stored one")
+    header_singlepoint: Optional[str] = Field(None, description="Singlepoint header text; only admin creates headers, "
+                                                                "so yours must equal a stored one")
+    header_confsearch_id: Optional[int] = Field(None, description="A stored confsearch header's id "
+                                                                  "(autodft_search kind headers); null: the default")
+    header_optimization_id: Optional[int] = Field(None, description="A stored optimization header's id "
+                                                                    "(autodft_search kind headers); null: the default")
+    header_singlepoint_id: Optional[int] = Field(None, description="A stored singlepoint header's id "
+                                                                   "(autodft_search kind headers); null: the default")
+    # Accepted only to refuse it with a pointer (see check_options).
+    strict_convergence: Any = Field(default=None, exclude=True,
+                                    description="Removed: refused, use imag_freq_tolerance")
 
     @field_validator("project")
     @classmethod
@@ -124,8 +161,11 @@ class SubmitRequest(BaseModel):
 class SubmitBatchRequest(SubmitRequest):
     """A :class:`SubmitRequest` for ``smiles_list``; the inherited ``smiles`` is unused."""
 
-    smiles: str = ""
-    smiles_list: list[str] = Field(default_factory=list, max_length=10000)
+    smiles: str = Field("", description="Unused over REST; for MCP and Python, a lone molecule when smiles_list is "
+                                        "empty")
+    smiles_list: list[str] = Field(default_factory=list, max_length=10000,
+                                   description="SMILES to queue (up to 10 000); on extend, the molecules to extend "
+                                               "(empty: all)")
 
 
 def category_flags(body: SubmitRequest) -> dict:
@@ -230,7 +270,8 @@ def check_header_access(session, admin: bool, body: SubmitRequest) -> None:
         if rows:
             raise SubmissionRefused(f"header_{slot}: header #{rows[0].id} with this text was deleted; pick another.")
         raise SubmissionRefused(
-            f"header_{slot}: only the admin account adds header text; pick a saved header (header_{slot}_id).",
+            f"header_{slot}: only admin creates headers, and this text matches no stored header; send a stored "
+            f"header's id (header_{slot}_id) from search kind headers.",
             status=403, code="forbidden",
         )
 
@@ -363,7 +404,7 @@ def reject_reason(body: SubmitRequest, smiles: str, headers, advanced: Optional[
         return TOO_LONG, entrypoint_processor.invalid_smiles(TOO_LONG)
     check = entrypoint_processor.validate_smiles(smiles)
     if not check["valid"]:
-        return check["error"] or "Invalid SMILES.", check
+        return f"{check['error'] or 'Invalid SMILES.'} {see('guide/submitting.md#smiles-rules')}", check
 
     # A diradical is only calculated as a triplet (as in the entrypoint processor).
     if check["diradical"]:

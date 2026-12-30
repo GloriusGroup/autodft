@@ -24,7 +24,9 @@ nav:
   - Operations: operations.md
   - Reference:
       - CLI: reference/cli.md
-      - REST and MCP API: reference/api.md
+      - REST API: reference/rest.md
+      - MCP: reference/mcp.md
+      - Python API: reference/python.md
       - Configuration: reference/configuration.md
   - Development: development.md
 

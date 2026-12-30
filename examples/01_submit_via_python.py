@@ -63,7 +63,7 @@ def settings() -> Settings:
 def submit(smiles: str, project: str, *, user: str = USER, dry_run: bool = False, **options) -> dict:
     """Queue one molecule in *user*'s *project* (bare name); *options* are Submission fields.
 
-    Returns the verb's result (``queued[0]["id"]`` is the new entrypoint). A refused SMILES or option
+    Returns the verb's result (``queued[0]["queue_id"]`` is the new queue entry). A refused SMILES or option
     raises ``autodft.refusals.Refused`` with ``detail``, ``code`` and, for the SMILES, ``extra["validation"]``.
     """
     settings()
@@ -89,7 +89,7 @@ if __name__ == "__main__":
     #    and lands as "<USER>/alcohols" — that is the name the dashboard,
     #    the extractor and the export directory all use.
     out = submit("CCO", project="alcohols")
-    print(f"#{out['queued'][0]['id']}  CCO  (defaults, project={out['project']})")
+    print(f"#{out['queued'][0]['queue_id']}  CCO  (defaults, project={out['project']})")
 
     # 2) T1 / ox / red, per-state conformer caps, vertical excitations off,
     #    non-default priority, GFN2-xTB conformer-search header, UV/Vis.
@@ -108,11 +108,11 @@ if __name__ == "__main__":
         header_confsearch=GFN2_HEADER_CONFSEARCH,
         request_spec_uvvis=True,
     )
-    print(f"#{out['queued'][0]['id']}  c1ccc(O)cc1  (T1/ox/red, per-state confs, GFN2-xTB, UV/Vis)")
+    print(f"#{out['queued'][0]['queue_id']}  c1ccc(O)cc1  (T1/ox/red, per-state confs, GFN2-xTB, UV/Vis)")
 
     # 3) Skip-confsearch path — RDKit's geometry feeds optimization directly.
     out = submit("CC", project="quick", priority=5, skip_confsearch=True)
-    print(f"#{out['queued'][0]['id']}  CC   (skip_confsearch)")
+    print(f"#{out['queued'][0]['queue_id']}  CC   (skip_confsearch)")
 
     # 4) Stored headers picked by description. They are method only, so the
     #    Advanced settings come from the config defaults.
@@ -121,7 +121,7 @@ if __name__ == "__main__":
     if tzvp_opt and qzvpd_sp:
         out = submit("CCN", project="amines", request_t1=True,
                      header_optimization_id=tzvp_opt["id"], header_singlepoint_id=qzvpd_sp["id"])
-        print(f"#{out['queued'][0]['id']}  CCN  (opt header #{tzvp_opt['id']} + sp header #{qzvpd_sp['id']})")
+        print(f"#{out['queued'][0]['queue_id']}  CCN  (opt header #{tzvp_opt['id']} + sp header #{qzvpd_sp['id']})")
 
     # 5) Pre-flight: a dry run checks a batch as the queue would, writing nothing
     #    (``validation`` is keyed by SMILES, so a repeated line has one entry).

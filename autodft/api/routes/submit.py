@@ -66,7 +66,7 @@ def _spec(body: SubmitRequest, **fields) -> Submission:
 
 
 def _queued(out: dict) -> list[dict]:
-    return [{"id": q["id"], "smiles": q["smiles"]} for q in out["queued"]]
+    return [{"queue_id": q["queue_id"], "smiles": q["smiles"]} for q in out["queued"]]
 
 
 def _rejected(out: dict) -> list[dict]:
@@ -85,7 +85,7 @@ def api_submit(body: SubmitRequest, identity: Identity = Depends(current_identit
     out = service.submit(identity, _spec(body))
     [entry] = out["queued"]
     # The caller sent a bare name: say which namespace it landed in.
-    return {"id": entry["id"], "smiles": entry["smiles"], "status": "queued", "project": out["project"],
+    return {"queue_id": entry["queue_id"], "smiles": entry["smiles"], "status": "queued", "project": out["project"],
             "author": identity.username, "time_created": entry["time_created"], "method": out["method"]}
 
 

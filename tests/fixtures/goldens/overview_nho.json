@@ -16,6 +16,17 @@
    "running": 0,
    "pending": 0
   },
-  "queue_length": 0
+  "queue_length": 0,
+  "server_time": "<datetime>",
+  "open_tasks": {},
+  "open_molecules": {},
+  "typical_runtime_minutes": "<typical_runtime_minutes>",
+  "reactions": {
+   "total": 2,
+   "created": 0,
+   "running": 0,
+   "successful": 1,
+   "failed": 1
+  }
  }
 }

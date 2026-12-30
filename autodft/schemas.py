@@ -17,17 +17,23 @@ from autodft.models import ProjectJobKind, ProjectJobStatus, TaskStatus, TaskTyp
 class ReactionSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reactants: list[int] = Field(min_length=1, max_length=2)
-    products: list[int] = Field(min_length=1, max_length=2)
-    multiplicity: Optional[int] = None
-    mapped_smiles: Optional[str] = Field(default=None, max_length=2000)
+    reactants: list[int] = Field(min_length=1, max_length=2,
+                                 description="One or two state ids of finished species in the project")
+    products: list[int] = Field(min_length=1, max_length=2, description="One or two product state ids")
+    multiplicity: Optional[int] = Field(None, description="TS multiplicity; null: the lowest both sides allow")
+    mapped_smiles: Optional[str] = Field(default=None, max_length=2000,
+                                         description="Atom-mapped reaction SMILES (every atom, H included); null: "
+                                                     "automatic mapping")
 
 
 class Submission(SubmitBatchRequest):
     """Molecules (``smiles`` or ``smiles_list``), an Extend of existing ones, or TS reactions."""
 
-    extend: bool = False
-    reactions: list[ReactionSpec] = Field(default_factory=list, max_length=200)
+    extend: bool = Field(False, description="Add the requested states and categories to the project's molecules "
+                                            "(all, or smiles_list), at its own headers")
+    reactions: list[ReactionSpec] = Field(default_factory=list, max_length=200,
+                                          description="TS reactions to create in project, all or none; take no "
+                                                      "smiles, smiles_list or extend")
 
 
 class State(BaseModel):
@@ -62,6 +68,8 @@ class Job(BaseModel):
     success: Optional[bool]
     failed_checks: list[str]
     fail_reason: Optional[str]
+    # A failed job's ORCA error lines, from its output.out.
+    orca_error: Optional[str] = None
     retry_actions: list[dict] = []
     orca_version: Optional[str]
     path: Optional[str]

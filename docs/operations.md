@@ -129,7 +129,9 @@ A task fails at once when:
   reason in one tick, that is taken as a cluster-side change: nothing is
   cancelled that tick and a critical is logged;
 - the failure would repeat on every retry (`Excited Root`, `LibXC Needed`,
-  `S1 Stays Bound`, `g-xTB Unavailable (ran GFN2-xTB)`);
+  `S1 Stays Bound`, `g-xTB Unavailable (ran GFN2-xTB)`, and `Input Error`:
+  ORCA refused the input, for example an unknown keyword; no more cores or
+  memory are tried);
 - a failure no retry strategy changes repeats after one unchanged rerun
   (`<checks> again after an unchanged rerun`). `Crashed`, `Stalled` and
   `Copy-back` keep rerunning until the attempts run out;

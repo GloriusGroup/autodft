@@ -49,13 +49,13 @@ class TestSubmit:
         r = client.post("/api/submit", headers=key,
                         json={"smiles": "c1ccccc1", "project": "p", "request_spec_uvvis": True})
         assert r.status_code == 200, r.text
-        assert _metadata(r.json()["id"])[categories.UVVIS] is True
+        assert _metadata(r.json()["queue_id"])[categories.UVVIS] is True
 
     def test_an_unflagged_submission_carries_no_category_keys(self, api):
         client, key = api
         r = client.post("/api/submit", headers=key, json={"smiles": "c1ccccc1", "project": "p"})
         assert r.status_code == 200
-        meta = _metadata(r.json()["id"])
+        meta = _metadata(r.json()["queue_id"])
         # request_singlepoint_nbo is always present (False by default),
         # unrelated to category snapshots -- see _new_entrypoint.
         assert not set(meta) & (set(categories.CATEGORIES) - {categories.NBO})
@@ -117,7 +117,7 @@ class TestBatch:
         assert r.status_code == 200
         body = r.json()
         assert [q["smiles"] for q in body["queued"]] == ["c1ccccc1"]
-        assert f"entrypoint {first.json()['id']}" in body["rejected"][0]["detail"]
+        assert f"entrypoint {first.json()['queue_id']}" in body["rejected"][0]["detail"]
         assert "UV/Vis" in body["rejected"][0]["detail"]
         single = client.post("/api/submit", headers=key,
                              json={"smiles": "OCCC", "project": "p", "request_spec_uvvis": True})
@@ -172,7 +172,7 @@ class TestBatch:
         assert [q["smiles"] for q in r.json()["queued"]] == smiles
         with get_session() as session:
             rows = session.exec(select(CalculationEntrypoint).order_by(CalculationEntrypoint.id)).all()
-        assert [(e.id, e.smiles) for e in rows] == [(q["id"], q["smiles"]) for q in r.json()["queued"]]
+        assert [(e.id, e.smiles) for e in rows] == [(q["queue_id"], q["smiles"]) for q in r.json()["queued"]]
 
 
 class TestUvvisOptions:
@@ -183,7 +183,7 @@ class TestUvvisOptions:
             "uvvis_nroots": 30, "uvvis_tda": True,
         })
         assert r.status_code == 200, r.text
-        meta = _metadata(r.json()["id"])
+        meta = _metadata(r.json()["queue_id"])
         assert (meta["uvvis_nroots"], meta["uvvis_tda"]) == (30, True)
 
     def test_options_without_the_category_are_not_recorded(self, api):
@@ -191,7 +191,7 @@ class TestUvvisOptions:
         r = client.post("/api/submit", headers=key,
                         json={"smiles": "c1ccccc1", "project": "p", "uvvis_nroots": 30})
         assert r.status_code == 200
-        assert "uvvis_nroots" not in _metadata(r.json()["id"])
+        assert "uvvis_nroots" not in _metadata(r.json()["queue_id"])
 
     def test_out_of_range_nroots_is_a_400(self, api):
         client, key = api
@@ -207,7 +207,7 @@ class TestUvvisOptions:
             "smiles": "c1ccccc1", "project": "p", "request_spec_uvvis": False, "uvvis_nroots": 150,
         })
         assert r.status_code == 200, r.text
-        assert "uvvis_nroots" not in _metadata(r.json()["id"])
+        assert "uvvis_nroots" not in _metadata(r.json()["queue_id"])
 
 
 class TestDensityOptions:
@@ -218,7 +218,7 @@ class TestDensityOptions:
             "density_grid": 50, "density_eldens_file": "e.cube", "density_spindens_file": "s.cube",
         })
         assert r.status_code == 200, r.text
-        meta = _metadata(r.json()["id"])
+        meta = _metadata(r.json()["queue_id"])
         assert meta[categories.DENSITIES] is True
         assert (meta["density_grid"], meta["density_eldens_file"], meta["density_spindens_file"]) \
             == (50, "e.cube", "s.cube")
@@ -228,7 +228,7 @@ class TestDensityOptions:
         r = client.post("/api/submit", headers=key,
                         json={"smiles": "c1ccccc1", "project": "p", "density_grid": 50})
         assert r.status_code == 200
-        assert "density_grid" not in _metadata(r.json()["id"])
+        assert "density_grid" not in _metadata(r.json()["queue_id"])
 
     def test_out_of_range_grid_is_a_400(self, api):
         client, key = api
@@ -255,7 +255,7 @@ class TestNboOptions:
             "nbo_keywords": "BNDIDX",
         })
         assert r.status_code == 200, r.text
-        meta = _metadata(r.json()["id"])
+        meta = _metadata(r.json()["queue_id"])
         assert meta[categories.NBO] is True
         assert meta["nbo_keywords"] == "BNDIDX"
 
@@ -264,7 +264,7 @@ class TestNboOptions:
         r = client.post("/api/submit", headers=key,
                         json={"smiles": "c1ccccc1", "project": "p", "nbo_keywords": "BNDIDX"})
         assert r.status_code == 200
-        assert "nbo_keywords" not in _metadata(r.json()["id"])
+        assert "nbo_keywords" not in _metadata(r.json()["queue_id"])
 
     def test_bad_keywords_are_a_400(self, api_with_nbo):
         client, key = api_with_nbo

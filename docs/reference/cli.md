@@ -97,7 +97,7 @@ autodft search KIND [OPTIONS]
 A project's results as JSON, or where a file is. `--view energies` is keyed by
 singlepoint task ID (E in Eh, G for the relaxed ones), without state labels (an
 export names the states). `--view file` prints the
-file's path and size, not its content (MCP `results` returns the content).
+file's path and size, not its content (MCP `results` gives its download route).
 
 | Option | Meaning |
 | --- | --- |

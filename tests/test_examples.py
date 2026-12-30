@@ -127,5 +127,5 @@ def test_the_submit_example_records_advanced_and_the_tolerance(db, monkeypatch):
     monkeypatch.setattr(example, "settings", lambda: db)
     out = example.submit("CCO", "q", imag_freq_tolerance=-10.0)
     with get_session() as session:
-        meta = json.loads(session.get(CalculationEntrypoint, out["queued"][0]["id"]).request_metadata)
+        meta = json.loads(session.get(CalculationEntrypoint, out["queued"][0]["queue_id"]).request_metadata)
     assert meta["project_name"] == "admin/q" and meta["imag_freq_tolerance"] == -10.0 and meta["advanced"]

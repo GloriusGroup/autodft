@@ -13,6 +13,7 @@
    "slurm_status": "COMPLETED",
    "success": true,
    "fail_reason": null,
+   "orca_error": null,
    "time_start": "<datetime>",
    "time_end": "<datetime>"
   },
@@ -24,6 +25,7 @@
    "slurm_status": "COMPLETED",
    "success": true,
    "fail_reason": null,
+   "orca_error": null,
    "time_start": "<datetime>",
    "time_end": "<datetime>"
   },
@@ -35,6 +37,7 @@
    "slurm_status": "COMPLETED",
    "success": false,
    "fail_reason": "['TS Mode Too Soft']",
+   "orca_error": null,
    "time_start": null,
    "time_end": "<datetime>"
   }

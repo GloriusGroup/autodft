@@ -81,7 +81,7 @@ def test_a_submission_stores_the_default_version_on_every_state(env):
     client, key, settings = env
     r = _submit(client, key, request_t1=True)
     assert r.status_code == 200, r.text
-    assert _meta(r.json()["id"])["orca_version"] == "7.0"
+    assert _meta(r.json()["queue_id"])["orca_version"] == "7.0"
     _process(settings)
     states = _states("c1ccccc1")
     assert {s.description for s in states} == {"S0", "T1"}
