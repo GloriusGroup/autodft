@@ -16,7 +16,7 @@ def _queue_esd(session, smiles, **metadata):
     meta = {"project_name": "t", "request_confsearch": True, categories.ESD: True}
     meta.update(metadata)
     entry = CalculationEntrypoint(
-        smiles=smiles, request_metadata=json.dumps(meta), priority=10,
+        smiles=smiles, request_metadata=json.dumps(meta),
         header_confsearch="!GOAT XTB2\n", header_optimization="!LibXC(B3LYP) OPT FREQ\n",
         header_singlepoint="!B3LYP\n",
     )

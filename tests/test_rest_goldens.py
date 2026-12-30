@@ -471,7 +471,7 @@ def _wait_for_file_removal() -> None:
 # Writes in order, each followed by what it changed; the last one empties the database.
 WRITES = [
     ("submit", "nho", "POST", "/api/submit", {}, None,
-     {"project": "p2", "smiles": "CCO", "request_ox": True, "priority": 10}),
+     {"project": "p2", "smiles": "CCO", "request_ox": True}),
     ("submit_refused", "nho", "POST", "/api/submit", {}, None, {"project": "p2", "smiles": "C1CC"}),
     ("submit_batch_empty", "nho", "POST", "/api/submit-batch", {}, None, {"project": "p2", "smiles_list": []}),
     ("queue_after_submit", "nho", "GET", "/api/queue", {}, None, None),

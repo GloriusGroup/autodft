@@ -5,7 +5,6 @@
   {
    "id": 5,
    "smiles": "CCO",
-   "priority": 10,
    "time_created": "<datetime>",
    "processing_error": null
   }

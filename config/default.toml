@@ -16,9 +16,9 @@ data_path = "/data/autodft"
 
 [pipeline]
 max_simultaneous_entrypoints = 40
-# SLURM queue slots per unit of entrypoint priority (priority 1 -> 10 waiting
-# jobs). This is the only throttle on submission.
-queue_slots_per_priority = 10
+# Submission stops while this many of our jobs wait in the SLURM queue.
+# This is the only throttle on submission.
+max_waiting_jobs = 1000
 # Jobs in the database not yet in SLURM before entrypoint expansion pauses.
 max_unsubmitted_jobs = 500
 loop_interval_seconds = 30
@@ -94,7 +94,8 @@ max_mem_per_job_mb = 0
 
 [slurm]
 partition = "CPU"
-nice = 1000
+# Submit every job with --nice=1000; false submits at normal priority.
+nice = true
 
 [orca]
 # Override these in your deployment config (see reaction.toml for example).

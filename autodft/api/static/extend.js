@@ -282,7 +282,6 @@ document.getElementById('submitForm').addEventListener('submit', async function 
     var commonBody = {
         project: document.getElementById('project').value.trim() || 'default',
         author: document.getElementById('author').value.trim() || 'web',
-        priority: ME.is_admin ? (parseInt(document.getElementById('priority').value, 10) || 10) : 10,
         skip_confsearch: document.getElementById('skipConfsearch').checked,
         request_t1:  document.getElementById('requestT1').checked,
         request_ox:  document.getElementById('requestOx').checked,

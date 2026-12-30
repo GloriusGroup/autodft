@@ -14,7 +14,6 @@ class CalculationEntrypoint(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     smiles: str
     request_metadata: str  # JSON string
-    priority: int = Field(default=10)
     header_confsearch: Optional[str] = None
     header_optimization: Optional[str] = None
     header_singlepoint: Optional[str] = None

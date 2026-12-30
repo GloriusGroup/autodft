@@ -154,10 +154,10 @@ def _jobs(rows: list[dict]) -> None:
 
 
 def _queue(rows: list[dict]) -> None:
-    _table("Entrypoint Queue", ["ID", "SMILES", "Priority", "Created"], [
-        [str(e["id"]), escape(e["smiles"][:40] + ("..." if len(e["smiles"]) > 40 else "")), str(e["priority"]),
+    _table("Entrypoint Queue", ["ID", "SMILES", "Created"], [
+        [str(e["id"]), escape(e["smiles"][:40] + ("..." if len(e["smiles"]) > 40 else "")),
          _minute(e["time_created"])] for e in rows
-    ], right=("ID", "Priority"))
+    ], right=("ID",))
 
 
 def _reactions(rows: list[dict]) -> None:

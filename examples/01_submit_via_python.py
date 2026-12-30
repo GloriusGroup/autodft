@@ -67,7 +67,7 @@ def submit(smiles: str, project: str, *, user: str = USER, dry_run: bool = False
     raises ``autodft.refusals.Refused`` with ``detail``, ``code`` and, for the SMILES, ``extra["validation"]``.
     """
     settings()
-    # As on the controller's shell: the operator may set priority and header text.
+    # As on the controller's shell: the operator may set header text.
     caller = Identity(username=user, is_admin=True)
     return service.submit(caller, Submission(smiles=smiles, project=project, **options), dry_run=dry_run)
 
@@ -92,11 +92,10 @@ if __name__ == "__main__":
     print(f"#{out['queued'][0]['queue_id']}  CCO  (defaults, project={out['project']})")
 
     # 2) T1 / ox / red, per-state conformer caps, vertical excitations off,
-    #    non-default priority, GFN2-xTB conformer-search header, UV/Vis.
+    #    GFN2-xTB conformer-search header, UV/Vis.
     out = submit(
         "c1ccc(O)cc1",
         project="phenols",
-        priority=20,
         request_t1=True,
         request_ox=True,
         request_red=True,
@@ -111,7 +110,7 @@ if __name__ == "__main__":
     print(f"#{out['queued'][0]['queue_id']}  c1ccc(O)cc1  (T1/ox/red, per-state confs, GFN2-xTB, UV/Vis)")
 
     # 3) Skip-confsearch path — RDKit's geometry feeds optimization directly.
-    out = submit("CC", project="quick", priority=5, skip_confsearch=True)
+    out = submit("CC", project="quick", skip_confsearch=True)
     print(f"#{out['queued'][0]['queue_id']}  CC   (skip_confsearch)")
 
     # 4) Stored headers picked by description. They are method only, so the

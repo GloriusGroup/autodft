@@ -431,7 +431,7 @@
    },
    "slurm": {
     "partition": "CPU",
-    "nice": 1000
+    "nice": true
    },
    "orca": {
     "versions": {

@@ -29,14 +29,13 @@ async function fetchQueue() {
     var items = await pollRead(['queueBody'], null, '/api/queue');
     var tbody = document.getElementById('queueBody');
     if (!items || items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="empty-state">Queue empty</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="empty-state">Queue empty</td></tr>';
         return;
     }
     tbody.innerHTML = items.map(function (q) {
         return '<tr>' +
             '<td>' + escHtml(q.id) + '</td>' +
             '<td class="smiles-cell" title="' + escHtml(q.smiles) + '">' + escHtml(q.smiles || '-') + '</td>' +
-            '<td>' + escHtml(q.priority) + '</td>' +
             '<td>' + fmtTime(q.time_created) + '</td>' +
             '</tr>';
     }).join('');

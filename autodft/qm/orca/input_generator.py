@@ -19,6 +19,9 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+# SLURM nice of every job when ``[slurm] nice`` is on.
+SLURM_NICE = 1000
+
 # Resolve the templates directory relative to this file.
 _TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 
@@ -58,7 +61,7 @@ def render_submit_script(
     mem_per_core: int,
     time_limit: str,
     partition: str,
-    nice: int = 0,
+    nice: bool = False,
     orca_path: str = "orca",
     orca_extra_args: str = "",
     nbo_exe: str | None = None,
@@ -85,7 +88,7 @@ def render_submit_script(
         mem_per_core: Memory per core in MB; ``--mem`` is :func:`resources.slurm_mem` of it.
         time_limit: Wall-time string, e.g. ``"2-00:00:00"``.
         partition: SLURM partition name.
-        nice: Optional SLURM nice value (skipped when 0).
+        nice: Submit with ``--nice=SLURM_NICE``.
         orca_path: Path to the ORCA binary (absolute path, or ``"orca"``
                    when a module system puts it on PATH).
         orca_extra_args: String passed as ORCA's second argument
@@ -121,7 +124,7 @@ def render_submit_script(
         total_mem=total_mem,
         time_limit=time_limit,
         partition=partition,
-        nice=nice,
+        nice=SLURM_NICE if nice else None,
         orca_path=orca_path,
         orca_extra_args=orca_extra_args,
         nbo_exe=nbo_exe,

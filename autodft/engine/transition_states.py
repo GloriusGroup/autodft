@@ -244,7 +244,6 @@ class Checked(NamedTuple):
 
     reactants: list
     products: list
-    molecules: list
     orca_version: str
     formula: Counter
     charge: int
@@ -309,7 +308,7 @@ def check_reaction(session: Session, project: str, reactant_state_ids: Sequence[
         multiplicity = allowed[0]
     elif multiplicity not in allowed:
         raise ReactionRefused(f"multiplicity {multiplicity} is not one of the allowed {allowed}")
-    return Checked(reactants, products, molecules, picked[0]["orca_version"], formula, charge, react_ms, prod_ms, allowed,
+    return Checked(reactants, products, picked[0]["orca_version"], formula, charge, react_ms, prod_ms, allowed,
                    multiplicity)
 
 
@@ -329,7 +328,7 @@ def create_reaction(session: Session, settings: Settings, project: str, reactant
         raise ReactionRefused(f"reaction {same} is this reaction already ({what}); retry or delete it instead", 409)
     first = session.get(MoleculeState, c.reactants[0]["state_id"])
     host = Molecule(smiles=">>".join(".".join(e["smiles"] for e in side) for side in (c.reactants, c.products)),
-                    project_name=project, priority=max(m.priority for m in c.molecules), kind="ts")
+                    project_name=project, kind="ts")
     session.add(host)
     session.flush()
     # P4: GFN2-xTB from the start when g-xTB lacks an element.

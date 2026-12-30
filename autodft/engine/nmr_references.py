@@ -125,15 +125,10 @@ def ensure_references(
     nuclei, method = options.get("nmr_nuclei", []), options.get("nmr_method")
     queued = []
     for smiles in references_for(entrypoint.smiles, nuclei, options.get("nmr_reference")):
-        known = _reference_known(
+        if _reference_known(
             session, smiles, entrypoint.header_optimization, entrypoint.header_singlepoint, method,
             metadata.get("advanced"), versions.of(metadata),
-        )
-        if known is not None:
-            # A more urgent requester makes its reference more urgent too.
-            if entrypoint.priority > known.priority:
-                known.priority = entrypoint.priority
-                session.add(known)
+        ) is not None:
             continue
         session.add(_reference_entrypoint(
             smiles, entrypoint, method, metadata.get("advanced"), versions.of(metadata),
@@ -217,7 +212,6 @@ def _reference_entrypoint(
     return CalculationEntrypoint(
         smiles=smiles,
         request_metadata=json.dumps(metadata, allow_nan=False),
-        priority=requester.priority,
         header_confsearch=None,
         header_optimization=requester.header_optimization,
         header_singlepoint=requester.header_singlepoint,

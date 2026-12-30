@@ -40,7 +40,6 @@ See [Submitting](../guide/submitting.md).
 | `--reactions` | TS reactions CSV: `reactants`, `products`, optional `multiplicity`, `mapped_smiles` |
 | `--reactants`, `--products`, `--mult`, `--mapped-smiles` | one TS reaction from state IDs |
 | `--user` | account to submit as (default `admin`); `--extend` and TS reactions reach only its own projects (else 404 `not_found`), admin reaches every one |
-| `--priority` | 1–1000, higher first (default 10) |
 | `--request-t1`, `--request-ox`, `--request-red` | extra states |
 | `--skip-confsearch`, `--seed-from-s0`, `--verticals-lowest-s0` | conformer-search shortcuts |
 | `--max-conformers-s0`, `-t1`, `-ox`, `-red` | conformers per state (default 1) |

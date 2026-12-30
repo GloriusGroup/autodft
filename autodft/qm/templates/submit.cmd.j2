@@ -6,7 +6,7 @@
 #SBATCH --mem={{ total_mem }}
 #SBATCH --time={{ time_limit }}
 #SBATCH --partition={{ partition }}
-{% if nice and nice != 0 %}#SBATCH --nice={{ nice }}
+{% if nice %}#SBATCH --nice={{ nice }}
 {% endif %}
 
 # Enable nullglob so unmatched globs in the cp lines below don't expand to themselves

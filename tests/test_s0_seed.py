@@ -168,7 +168,7 @@ def _expand(engine, tmp_path, monkeypatch, **metadata):
     monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
     with Session(engine) as session:
         session.add(CalculationEntrypoint(
-            smiles="c1ccccc1", request_metadata=json.dumps(meta), priority=10,
+            smiles="c1ccccc1", request_metadata=json.dumps(meta),
             header_confsearch="!GOAT XTB2\n", header_optimization="!B3LYP OPT FREQ\n",
             header_singlepoint="!B3LYP\n",
         ))

@@ -40,7 +40,7 @@ PATH = "/mcp"
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 DOC_PAGES = {
     "index": "What autodft computes and how its parts fit together",
-    "guide/submitting": "Submitting: projects, SMILES rules, states, methods, categories, batches, Extend, priority",
+    "guide/submitting": "Submitting: projects, SMILES rules, states, methods, categories, batches, Extend, submission order",
     "guide/transition-states": "Transition states: which species combine, creating reactions, stages and barriers",
     "guide/photophysics": "Photophysics categories: UV/Vis, IR, NMR, ESD, densities, NBO and reactivity",
     "guide/results": "Results and exports: the result views, export formats and Export and Delete",
@@ -276,7 +276,7 @@ def _concise_molecule(found: dict) -> dict:
                 out["next"] = _INPUT_ERROR_NEXT
         return out
     return {**found,
-            "molecule": {**{k: m[k] for k in ("id", "smiles", "project", "kind", "archived", "priority")},
+            "molecule": {**{k: m[k] for k in ("id", "smiles", "project", "kind", "archived")},
                          "states": [{k: s[k] for k in ("id", "label", "charge", "multiplicity", "counts")}
                                     for s in m["states"]]},
             "tasks": [task(t) for t in found["tasks"]]}
@@ -364,7 +364,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         dry_run checks and plans, writing nothing; atomic refuses the whole batch when any line is refused.
         Headers, Advanced settings and orca_version not named are the project's own where its molecules share
         them, else the defaults; the reply's method says which (cores, memory and time are never inherited).
-        A priority other than 10 is admin's. concise keeps only the SMILES checks with a warning.
+        concise keeps only the SMILES checks with a warning.
         """
         def run() -> dict:
             out = service.submit(who(ctx), spec, dry_run=dry_run, atomic=atomic)
@@ -435,7 +435,7 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         """Use to list projects, molecules, tasks, jobs, the queue, operations, reactions or headers, and their ids.
         Next: pass the ids to autodft_status, autodft_results, autodft_rerun or autodft_cancel.
 
-        Returns {items, total}: newest first but projects (by name), the queue (by priority) and reactions (by
+        Returns {items, total}: newest first but projects (by name), the queue (oldest first) and reactions (by
         id); total counts every match. tasks take project, status (a task status) and type (a task type); jobs
         take project, status (a SLURM state, or running/pending) and task_id; molecules, queue,
         failed_submissions and reactions take project; operations need project; headers take type (their kind)

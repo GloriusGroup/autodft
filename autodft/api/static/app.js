@@ -82,7 +82,7 @@ var ME = { username: '', is_admin: false, projects: [] };
 
 // Until whoami answers: admin-only sections hidden, Submit and Extend off.
 var IDENTITY_GATED = ['adminUsersSection', 'adminResetSection', 'adminBreakerSection', 'adminHoldSection',
-                      'newHeaderBtn', 'headerEditor', 'priorityGroup'];
+                      'newHeaderBtn', 'headerEditor'];
 var IDENTITY_RETRY_MS = 5000;
 var identityKnown = false, identityFailed = false, identityRetry = null;
 var submitInvalid = false, extendArchived = false;

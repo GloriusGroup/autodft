@@ -215,23 +215,22 @@ other category options, other Advanced method settings at the same headers, or
 another ORCA version. Use Extend instead (once it has left the queue). At
 other headers it gets new states of its own.
 
-## Priority and backpressure
+## Order and backpressure
 
 Submitting never waits for the cluster: every request is queued at once.
-The controller throttles downstream:
+autodft has no priorities of its own: submissions are expanded oldest first,
+and jobs go to SLURM in the order they were created. The controller throttles
+downstream:
 
-- It keeps submitting a job to SLURM while fewer than
-  `priority × queue_slots_per_priority` autodft jobs are waiting in the queue,
-  using the priority of the job's submission (default 10 slots per unit, so
-  priority 10 allows 100 waiting jobs). Running jobs do not count. Higher
-  priority is served first.
+- It keeps submitting jobs to SLURM while fewer than `max_waiting_jobs`
+  (default 1000) autodft jobs are waiting in the queue. Running jobs do not
+  count.
 - It pauses expanding queued molecules into jobs while
   `max_unsubmitted_jobs` jobs exist that SLURM has not received yet.
 
-Only admin sets a priority (1 to 1000, default 10): over REST and MCP a user's
-key is refused with one. The CLI runs as the operator on the controller host,
-so `submit --priority` works with any `--user`. Resubmitting a molecule at a
-higher priority raises it; a lower one never demotes it.
+With `[slurm] nice = true` (the default) every job is submitted with
+`--nice=1000`, so other users' jobs on the cluster go first; `nice = false`
+submits at normal SLURM priority.
 
 ## Rerun and cancel
 

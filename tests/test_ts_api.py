@@ -46,7 +46,7 @@ def _conformers(monkeypatch):
 
 def _species(session, name, smiles, m=1, version="7.0", project=PROJECT) -> int:
     headers = session.exec(select(ComputationHeader).order_by(ComputationHeader.id)).all()[:3]
-    mol = Molecule(smiles=smiles, project_name=project, priority=7)
+    mol = Molecule(smiles=smiles, project_name=project)
     session.add(mol)
     session.flush()
     state = MoleculeState(molecule_id=mol.id, description="S0", multiplicity=m, charge=0,
@@ -283,7 +283,7 @@ def test_create_one_reaction(env):
         "C#N>>[C-]#[NH+]", "mapping", "created", "1to1", 1)
     with get_session() as session:
         host = session.get(Molecule, row["host_molecule_id"])
-        assert (host.kind, host.priority) == ("ts", 7)
+        assert host.kind == "ts"
 
 
 @pytest.mark.parametrize("body, detail", [

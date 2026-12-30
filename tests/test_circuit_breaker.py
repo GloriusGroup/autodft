@@ -355,10 +355,9 @@ def test_a_blocked_owners_entrypoints_wait_while_others_expand(env, monkeypatch)
     with get_session() as session:
         _judged(session, "alice/p", failed=100)
         # Ahead of bob's: a known project, and more than a page of a new one.
-        _queue(session, "CCO", project_name="alice/p", priority=50, request_confsearch=False)
+        _queue(session, "CCO", project_name="alice/p", request_confsearch=False)
         for i in range(150):
-            _queue(session, "C" * (i + 1), project_name="alice/new", priority=50,
-                   request_confsearch=False)
+            _queue(session, "C" * (i + 1), project_name="alice/new", request_confsearch=False)
         _queue(session, "CCN", project_name="bob/p", request_confsearch=False)
         _queue(session, "CCF", project_name="bob/p", request_confsearch=False)
 

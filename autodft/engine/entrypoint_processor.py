@@ -124,10 +124,7 @@ def _process_entrypoint_body(
     initial_xyz = None if metadata.get("extend") else _generate_initial_xyz(smiles)
 
     # The first write of the transaction.
-    molecule = _get_or_create_molecule(
-        session, smiles, metadata, entrypoint.request_metadata,
-        priority=entrypoint.priority,
-    )
+    molecule = _get_or_create_molecule(session, smiles, metadata, entrypoint.request_metadata)
 
     for_user = by_user and not metadata.get("extend")
     cs_header = get_or_create_header(session, entrypoint.header_confsearch, kind="confsearch", live_first=for_user)
@@ -576,12 +573,11 @@ _ENTRYPOINT_PAGE = 100
 def _get_next_entrypoint(
     session: Session, blocked_owners: Collection[str] = (),
 ) -> Optional[CalculationEntrypoint]:
-    """Fetch the highest-priority, oldest unstarted entrypoint not of a blocked owner."""
+    """Fetch the oldest unstarted entrypoint not of a blocked owner."""
     statement = (
         select(CalculationEntrypoint)
         .where(col(CalculationEntrypoint.time_started).is_(None))
         .order_by(
-            col(CalculationEntrypoint.priority).desc(),
             col(CalculationEntrypoint.time_created).asc(),
             col(CalculationEntrypoint.id).asc(),
         )
@@ -611,7 +607,6 @@ def _get_or_create_molecule(
     smiles: str,
     metadata: dict,
     raw_metadata: str,
-    priority: int = 10,
 ) -> Molecule:
     """Find or create a ``Molecule`` entry with canonical SMILES."""
     canonical_smiles = canonicalize_smiles(smiles)
@@ -626,18 +621,12 @@ def _get_or_create_molecule(
     ).first()
 
     if existing is not None:
-        # Resubmitting the same molecule at a higher priority raises it;
-        # a lower one never demotes work that is already in flight.
-        if priority > existing.priority:
-            existing.priority = priority
-            session.add(existing)
         logger.info("Molecule already exists (id=%d)", existing.id)
         return existing
 
     molecule = Molecule(
         smiles=canonical_smiles,
         project_name=project_name,
-        priority=priority,
         metadata_json=raw_metadata,
     )
     session.add(molecule)

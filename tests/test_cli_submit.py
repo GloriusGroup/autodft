@@ -208,10 +208,10 @@ def test_submit_batch_queues_nothing_when_one_line_is_refused(db, site_config, t
     assert _entries() == [] and _project("admin/p") is None
 
 
-@pytest.mark.parametrize("args", [["--priority", "0"], ["--priority", "1001"], ["--max-conformers-s0", "-1"]])
-def test_submit_bounds_priority_and_conformers(db, site_config, args):
+@pytest.mark.parametrize("args", [["--priority", "10"], ["--max-conformers-s0", "-1"]])
+def test_submit_refuses_priority_and_bounds_conformers(db, site_config, args):
     result = runner.invoke(app, ["submit", "--config", str(site_config), "--smiles", "CCO", "--project", "p", *args])
-    assert result.exit_code == 1, result.output
+    assert result.exit_code != 0, result.output
     assert _entries() == []
 
 

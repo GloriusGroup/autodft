@@ -5,7 +5,6 @@
   {
    "id": 3,
    "smiles": "C1CC1",
-   "priority": 10,
    "time_created": "<datetime>",
    "time_started": "<datetime>",
    "processing_error": "ValueError: embedding failed (seeded)"

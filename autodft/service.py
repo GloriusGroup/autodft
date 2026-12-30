@@ -610,7 +610,7 @@ def molecule_view(row: Molecule, states: list[MoleculeState], tasks: list[Comput
             "counts": {s.value: mine.count(s) for s in TaskStatus},
         })
     return schemas.Molecule(id=row.id, smiles=row.smiles, project=row.project_name, kind=row.kind or "species",
-                            archived=row.archived, priority=row.priority, created_at=row.created_at, states=out)
+                            archived=row.archived, created_at=row.created_at, states=out)
 
 
 def _orca_error(job: ComputationJob) -> Optional[str]:
@@ -644,7 +644,7 @@ SearchKind = Literal["projects", "molecules", "tasks", "jobs", "queue", "failed_
 def search(caller: Identity, kind: SearchKind, *, project: Optional[str] = None, status: Optional[str] = None,
            type: Optional[str] = None, task_id: Optional[int] = None, limit: Optional[int] = 50,
            offset: int = 0) -> dict:
-    """``{"items": [...], "total": int}``, newest first but projects (by name), the queue (by priority) and
+    """``{"items": [...], "total": int}``, newest first but projects (by name), the queue (oldest first) and
     reactions (by id); *total* counts every match, *limit* None lists them all. operations need *project*; jobs
     take *task_id*; headers take *type* (their kind) and status="all" (admin: the deleted too)."""
     if kind not in _SEARCHES:
@@ -778,10 +778,10 @@ def _entries(session, caller, name, where, order):
 
 
 def _queue(session, caller, name, status, type, limit, offset):
-    """Unstarted entrypoints, by priority then age."""
+    """Unstarted entrypoints, oldest first."""
     entries = _entries(session, caller, name, col(CalculationEntrypoint.time_started).is_(None),
-                       (col(CalculationEntrypoint.priority).desc(), CalculationEntrypoint.time_created))
-    return _page([{"id": e.id, "smiles": e.smiles, "priority": e.priority, "time_created": _iso(e.time_created),
+                       (CalculationEntrypoint.time_created,))
+    return _page([{"id": e.id, "smiles": e.smiles, "time_created": _iso(e.time_created),
                    "processing_error": e.processing_error} for e in entries], limit, offset)
 
 
@@ -789,7 +789,7 @@ def _failed_submissions(session, caller, name, status, type, limit, offset):
     """Entrypoints whose expansion failed (e.g. an unparseable SMILES); never retried."""
     entries = _entries(session, caller, name, col(CalculationEntrypoint.processing_error).is_not(None),
                        (col(CalculationEntrypoint.time_started).desc(),))
-    return _page([{"id": e.id, "smiles": e.smiles, "priority": e.priority, "time_created": _iso(e.time_created),
+    return _page([{"id": e.id, "smiles": e.smiles, "time_created": _iso(e.time_created),
                    "time_started": _iso(e.time_started), "processing_error": e.processing_error}
                   for e in entries], limit, offset)
 
@@ -1163,7 +1163,6 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic:
     version they run at, which of them came from the project (the rest: named, or the defaults) and warnings.
     ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its
     ``validation``; *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is.
-    Priority other than 10 is admin's.
     """
     if spec.reactions and (spec.extend or spec.smiles or spec.smiles_list):
         raise Refused("reactions take no smiles, smiles_list or extend.")
@@ -1198,7 +1197,7 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
     single = not spec.smiles_list
     if single and not spec.smiles:
         raise SubmissionRefused("smiles_list is empty; nothing to queue.", code="invalid_request")
-    check_options(spec, caller.is_admin)
+    check_options(spec)
     with get_session() as session:
         if accounts.get_user_by_username(session, caller.username) is None:
             raise Refused(f"No user named {caller.username!r}.", 404)
@@ -1265,7 +1264,7 @@ _HAS_ALL, _QUEUED, _REPEATED = ("it already has everything requested", "an Exten
 def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
     """Each molecule gains only what it lacks, under the project's own headers."""
     out["project"] = name = project_name(caller, spec.project)
-    check_options(spec, caller.is_admin)
+    check_options(spec)
     if spec.advanced is not None:
         raise SubmissionRefused("An extension runs at the project's own Advanced settings; send no advanced.")
     if spec.orca_version is not None:

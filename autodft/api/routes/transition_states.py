@@ -195,7 +195,7 @@ def _rows(ids: list[int]) -> list[dict]:
 @router.post("/api/projects/{name}/ts")
 def api_ts_create(name: ProjectName, body: Union[ReactionsBody, ReactionSpec],
                   identity: Identity = Depends(current_identity)):
-    """Create one reaction, or a list (D20) all-or-nothing; no priority field (D19)."""
+    """Create one reaction, or a list (D20) all-or-nothing."""
     specs = body.reactions if isinstance(body, ReactionsBody) else [body]
     try:
         ids = service.submit(identity, Submission(project=name, reactions=specs))["reactions"]

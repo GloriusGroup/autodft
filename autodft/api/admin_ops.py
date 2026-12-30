@@ -214,7 +214,7 @@ def admin_scheduler(settings: Settings):
     try:
         from autodft.engine.scheduler import SlurmScheduler
 
-        return SlurmScheduler(partition=settings.slurm.partition, nice=settings.slurm.nice)
+        return SlurmScheduler(partition=settings.slurm.partition)
     except Exception:  # noqa: BLE001
         logger.exception("No scheduler available; not cancelling jobs")
         return None

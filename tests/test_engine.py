@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 
 import pytest
 from sqlmodel import Session, select
@@ -259,13 +260,11 @@ def _settings(tmp_path) -> Settings:
 def _queue(session: Session, smiles: str, **metadata):
     from autodft.models.entrypoint import CalculationEntrypoint
 
-    priority = metadata.pop("priority", 10)
     meta = {"project_name": "t", "request_confsearch": True}
     meta.update(metadata)
     entry = CalculationEntrypoint(
         smiles=smiles,
         request_metadata=json.dumps(meta),
-        priority=priority,
         header_confsearch="!GOAT XTB2\n",
         header_optimization="!B3LYP OPT\n",
         header_singlepoint="!B3LYP\n",
@@ -298,34 +297,19 @@ class TestStateCreation:
         assert states["ox"] == (1, 2)
         assert states["red"] == (-1, 2)
 
-    def test_priority_reaches_the_molecule(self, engine, tmp_path, monkeypatch):
-        """The submission throttle scales with priority, and a job can only
-        reach its priority through the molecule row."""
-        from autodft.engine import entrypoint_processor as ep
-
-        settings = _settings(tmp_path)
-        with Session(engine) as session:
-            _queue(session, "CCO", priority=7)
-            monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
-            ep.process_next_entrypoint(session, settings)
-            session.commit()
-
-            assert session.exec(select(Molecule)).one().priority == 7
-
-    def test_resubmission_raises_but_never_lowers_priority(
-        self, engine, tmp_path, monkeypatch,
-    ):
+    def test_entrypoints_expand_oldest_first(self, engine, tmp_path, monkeypatch):
         from autodft.engine import entrypoint_processor as ep
 
         settings = _settings(tmp_path)
         with Session(engine) as session:
             monkeypatch.setattr(ep, "_generate_initial_xyz", lambda s: "C 0 0 0\nH 1 0 0\n")
-            for priority in (5, 9, 2):
-                _queue(session, "CCO", priority=priority)
+            for smiles in ("CCO", "CCN", "CCC"):
+                _queue(session, smiles)
+            for _ in range(3):
                 ep.process_next_entrypoint(session, settings)
                 session.commit()
 
-            assert session.exec(select(Molecule)).one().priority == 9
+            assert [m.smiles for m in session.exec(select(Molecule).order_by(Molecule.id))] == ["CCO", "CCN", "CCC"]
 
     def test_t1_is_refused_for_an_open_shell_reference(self, engine, tmp_path, monkeypatch):
         """A doublet reference would otherwise get an impossible mult-3 T1."""
@@ -653,16 +637,18 @@ class TestSubmitPendingJobs:
         assert job.slurm_jobid == 4242
 
 
-class TestPriorityThrottle:
-    """Submission runs until the queue holds priority * slots waiting jobs."""
+def _capped(cap: int = 10) -> Settings:
+    settings = Settings()
+    settings.pipeline.max_waiting_jobs = cap
+    return settings
+
+
+class TestWaitingCap:
+    """Submission runs, in job-creation order, until the queue holds max_waiting_jobs waiting jobs."""
 
     @staticmethod
-    def _ready(session, sample_task, tmp_path, priority):
-        """A submittable job whose molecule carries *priority*."""
-        state = session.get(MoleculeState, sample_task.state_id)
-        molecule = session.get(Molecule, state.molecule_id)
-        molecule.priority = priority
-        session.add(molecule)
+    def _ready(session, sample_task, tmp_path):
+        """A submittable job."""
         job = ComputationJob(task_id=sample_task.id, attempt=1, job_path=str(tmp_path))
         (tmp_path / "submit.cmd").write_text("#!/bin/bash\n")
         session.add(job)
@@ -671,55 +657,65 @@ class TestPriorityThrottle:
         return job
 
     def test_a_full_queue_stops_submission(self, session, sample_task, tmp_path):
-        job = self._ready(session, sample_task, tmp_path, priority=1)
-        # priority 1 * 10 slots = 10; the queue already holds 10.
-        submit_pending_jobs(session, _StubScheduler(queue_length=10), Settings())
+        job = self._ready(session, sample_task, tmp_path)
+        submit_pending_jobs(session, _StubScheduler(queue_length=10), _capped())
         session.refresh(job)
         assert job.slurm_jobid is None
         assert job.success is None  # not a failure -- just deferred
 
     def test_room_below_the_cap_submits(self, session, sample_task, tmp_path):
-        job = self._ready(session, sample_task, tmp_path, priority=1)
-        submit_pending_jobs(session, _StubScheduler(queue_length=9), Settings())
+        job = self._ready(session, sample_task, tmp_path)
+        submit_pending_jobs(session, _StubScheduler(queue_length=9), _capped())
         session.refresh(job)
         assert job.slurm_jobid == 4242
 
-    def test_priority_scales_the_cap(self, session, sample_task, tmp_path):
-        """The same queue depth that blocks priority 1 leaves room at 5."""
-        job = self._ready(session, sample_task, tmp_path, priority=5)
-        submit_pending_jobs(session, _StubScheduler(queue_length=30), Settings())
+    @pytest.mark.parametrize("waiting, submitted", [(999, True), (1000, False)])
+    def test_the_default_cap_is_max_waiting_jobs(self, session, sample_task, tmp_path, waiting, submitted):
+        assert Settings().pipeline.max_waiting_jobs == 1000
+        job = self._ready(session, sample_task, tmp_path)
+        submit_pending_jobs(session, _StubScheduler(queue_length=waiting), Settings())
         session.refresh(job)
-        assert job.slurm_jobid == 4242
+        assert (job.slurm_jobid == 4242) is submitted
 
-    def test_optimizations_go_before_older_singlepoints(self, session, sample_task, tmp_path):
-        """A finished optimisation unlocks its own singlepoints, so its retry
-        must not wait behind thousands of singlepoint jobs with lower ids."""
-        sp_task = ComputationTask(
-            task_type=TaskType.singlepoint, status=TaskStatus.pending,
-            state_id=sample_task.state_id, header_id=sample_task.header_id,
-        )
-        session.add(sp_task)
-        session.commit()
-        sp_dir = tmp_path / "sp"
-        sp_dir.mkdir()
-        (sp_dir / "submit.cmd").write_text("#!/bin/bash\n")
-        sp_job = ComputationJob(task_id=sp_task.id, attempt=1, job_path=str(sp_dir))
-        session.add(sp_job)
-        session.commit()
-        opt_job = self._ready(session, sample_task, tmp_path, priority=1)
-        assert sp_job.id < opt_job.id
+    def test_jobs_go_in_creation_order_across_molecules(self, session, sample_header, tmp_path):
+        """No priority and no stage preference: oldest job first, whichever molecule or task type."""
+        tasks = []
+        for smiles, task_type in (("CCO", TaskType.singlepoint), ("CCN", TaskType.optimization)):
+            molecule = Molecule(smiles=smiles, project_name="p")
+            session.add(molecule)
+            session.commit()
+            state = MoleculeState(molecule_id=molecule.id, description="S0", multiplicity=1, charge=0)
+            session.add(state)
+            session.commit()
+            task = ComputationTask(task_type=task_type, status=TaskStatus.pending,
+                                   state_id=state.id, header_id=sample_header.id)
+            session.add(task)
+            session.commit()
+            tasks.append(task)
+        jobs = []
+        for n, task in enumerate([tasks[0], tasks[1], tasks[0], tasks[1], tasks[1]]):
+            path = tmp_path / str(n)
+            path.mkdir()
+            (path / "submit.cmd").write_text("#!/bin/bash\n")
+            job = ComputationJob(task_id=task.id, attempt=n + 1, job_path=str(path))
+            session.add(job)
+            session.commit()
+            jobs.append(job)
 
-        # Room for one job: 9 waiting, cap 10.
-        submit_pending_jobs(session, _StubScheduler(queue_length=9, queues=True), Settings())
-        session.refresh(opt_job)
-        session.refresh(sp_job)
-        assert opt_job.slurm_jobid == 4242
-        assert sp_job.slurm_jobid is None
+        order = []
+
+        class _Recording(_StubScheduler):
+            def submit(self, script):
+                order.append(Path(script).parent.name)
+                return super().submit(script)
+
+        submit_pending_jobs(session, _Recording(queue_length=7, queues=True), _capped())
+        assert order == ["0", "1", "2"]  # room for three, taken by the three oldest
 
     def test_archived_molecules_are_not_submitted(self, session, sample_task, tmp_path):
         """Archiving wipes the comp_data tree; submitting into it would burn
         the retry budget against directories that no longer exist."""
-        job = self._ready(session, sample_task, tmp_path, priority=1)
+        job = self._ready(session, sample_task, tmp_path)
         state = session.get(MoleculeState, sample_task.state_id)
         molecule = session.get(Molecule, state.molecule_id)
         molecule.archived = True
@@ -731,12 +727,8 @@ class TestPriorityThrottle:
         assert job.slurm_jobid is None
 
     @staticmethod
-    def _many_ready(session, sample_task, tmp_path, priority, count):
-        """*count* submittable jobs, all on molecules at *priority*."""
-        state = session.get(MoleculeState, sample_task.state_id)
-        molecule = session.get(Molecule, state.molecule_id)
-        molecule.priority = priority
-        session.add(molecule)
+    def _many_ready(session, sample_task, tmp_path, count):
+        """*count* submittable jobs."""
         (tmp_path / "submit.cmd").write_text("#!/bin/bash\n")
         jobs = []
         for attempt in range(1, count + 1):
@@ -754,10 +746,10 @@ class TestPriorityThrottle:
         """The cap is on *waiting* jobs. On an idle partition nothing waits,
         so submission should keep going -- it used to stop after one cap-full
         per tick because every submitted job was counted as queued."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
+        self._many_ready(session, sample_task, tmp_path, count=40)
         scheduler = _StubScheduler(queue_length=0, queues=False)
 
-        submit_pending_jobs(session, scheduler, Settings())
+        submit_pending_jobs(session, scheduler, _capped())
 
         assert scheduler.submitted == 40  # not 10
 
@@ -765,13 +757,13 @@ class TestPriorityThrottle:
         self, session, sample_task, tmp_path,
     ):
         """The point of the throttle: submit until SLURM really has
-        `priority * 10` of our jobs waiting. A count limit per tick used to
+        `max_waiting_jobs` of our jobs waiting. A count limit per tick used to
         bind first, so an idle partition was filled 100 jobs a minute no
         matter how much of it was free."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=250)
+        self._many_ready(session, sample_task, tmp_path, count=250)
         scheduler = _StubScheduler(queue_length=0, queues=False)
 
-        submit_pending_jobs(session, scheduler, Settings())
+        submit_pending_jobs(session, scheduler, _capped())
 
         assert scheduler.submitted == 250
 
@@ -781,7 +773,7 @@ class TestPriorityThrottle:
         """Submission must not run so long that status polling starves.
         The bound is time, because that is what actually matters -- 20 slow
         sbatch calls can cost more than 2000 fast ones."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=60)
+        self._many_ready(session, sample_task, tmp_path, count=60)
 
         class _SlowScheduler(_StubScheduler):
             def submit(self, script):
@@ -802,10 +794,10 @@ class TestPriorityThrottle:
     ):
         """The other half: when submissions really do queue, the re-poll sees
         them and the cap holds."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
+        self._many_ready(session, sample_task, tmp_path, count=40)
         scheduler = _StubScheduler(queue_length=0, queues=True)
 
-        submit_pending_jobs(session, scheduler, Settings())
+        submit_pending_jobs(session, scheduler, _capped())
 
         # 10 (the cap) plus at most one recheck interval of overshoot.
         assert 10 <= scheduler.submitted <= 10 + 5
@@ -817,7 +809,7 @@ class TestPriorityThrottle:
         schedules on its own cycle, not on submit. Counting raw PD made the
         loop measure its own submissions and stop after one capful on a
         completely idle cluster."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
+        self._many_ready(session, sample_task, tmp_path, count=40)
 
         class _JustSubmitted(_StubScheduler):
             """Everything submitted shows up PD with no reason yet."""
@@ -826,7 +818,7 @@ class TestPriorityThrottle:
                 return 0, self.submitted
 
         scheduler = _JustSubmitted()
-        submit_pending_jobs(session, scheduler, Settings())
+        submit_pending_jobs(session, scheduler, _capped())
 
         assert scheduler.submitted == 40
 
@@ -835,14 +827,14 @@ class TestPriorityThrottle:
     ):
         """The other side: once slurmctld says a job is waiting for the
         cluster, the cap applies."""
-        self._many_ready(session, sample_task, tmp_path, priority=1, count=40)
+        self._many_ready(session, sample_task, tmp_path, count=40)
 
         class _ClusterFull(_StubScheduler):
             def get_pending_breakdown(self):
                 return self.submitted, 0
 
         scheduler = _ClusterFull()
-        submit_pending_jobs(session, scheduler, Settings())
+        submit_pending_jobs(session, scheduler, _capped())
 
         assert 10 <= scheduler.submitted <= 15
 
@@ -850,7 +842,7 @@ class TestPriorityThrottle:
         self, session, sample_task, tmp_path,
     ):
         """squeue returning -1 must not read as 'the queue is empty'."""
-        job = self._ready(session, sample_task, tmp_path, priority=1)
+        job = self._ready(session, sample_task, tmp_path)
         submit_pending_jobs(session, _StubScheduler(queue_length=-1), Settings())
         session.refresh(job)
         assert job.slurm_jobid is None
