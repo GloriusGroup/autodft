@@ -268,14 +268,14 @@ def test_build_xlsx_has_a_sheet_per_category_plus_sticks_and_esd_jobs():
 
     assert _header(wb["UV-Vis"]) == [
         "mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-        "unweighted", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm",
+        "unweighted", "duplicates", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm",
     ]
     assert _header(wb["UV-Vis sticks"]) == [
         "mol_id", "state_id", "conformer", "weight", "root", "energy_eV", "wavelength_nm", "fosc",
     ]
     assert _header(wb["IR"]) == [
         "mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable", "unweighted",
-        "weighting", "peak_cm_unscaled", "peak_intensity_km_mol",
+        "duplicates", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol",
     ]
     assert _header(wb["IR sticks"]) == [
         "mol_id", "state_id", "conformer", "weight", "frequency_cm_unscaled", "intensity_km_mol",
@@ -283,7 +283,7 @@ def test_build_xlsx_has_a_sheet_per_category_plus_sticks_and_esd_jobs():
     assert _header(wb["NMR"]) == [
         "mol_id", "smiles", "state_id", "nucleus", "shift_ppm", "shielding_ppm", "count", "atoms_1based",
         "reference", "reference_delta_ppm", "reference_solvent", "reference_status", "method_matches", "equivalence",
-        "anisotropy_ppm", "efg_cq_MHz", "efg_eta", "efg_vzz_au",
+        "anisotropy_ppm", "efg_cq_MHz", "efg_eta", "efg_vzz_au", "duplicates",
     ]
     assert _header(wb["ESD"]) == [
         "mol_id", "smiles", "state_id", "status", "temperature_K", "HT", "HT_scope", "HT_method", "dEST_eV", "dEST_UKS_eV",
@@ -299,7 +299,8 @@ def test_build_xlsx_has_a_sheet_per_category_plus_sticks_and_esd_jobs():
         "k_FC_TCUTFREQ300", "width_sensitive", "soft_mode_dominated",
     ]
     assert _header(wb["NBO"]) == [
-        "mol_id", "smiles", "state_id", "state", "atom_1based", "element", "charge", "spin", "count", "weighting",
+        "mol_id", "smiles", "state_id", "state", "atom_1based", "element", "charge", "spin", "count", "duplicates",
+        "weighting",
     ]
 
     sticks = wb["UV-Vis sticks"]

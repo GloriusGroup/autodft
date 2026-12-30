@@ -23,8 +23,8 @@ OPT = "! B3LYP def2-SVP Opt Freq\n%pal nprocs 8 end\n%geom Convergence Normal en
 
 # -- recording ----------------------------------------------------------------------
 
-def _failure(checks, attempt=2) -> FailureInfo:
-    return FailureInfo(fail_reason=str(checks), previous_job_path="", attempt=attempt)
+def _failure(checks, attempt=2, path="") -> FailureInfo:
+    return FailureInfo(fail_reason=str(checks), previous_job_path=str(path), attempt=attempt)
 
 
 CASES = [
@@ -34,14 +34,19 @@ CASES = [
     ("singlepoint", SP, [ELECTRON_COUNT], 2, ["RaiseOverlapThreshold"]),
     ("singlepoint", NBO, [NBO_RESULTS], 2, ["IncreaseNBOMemory"]),
     ("optimization", OPT, ["Optimization Convergence"], 2, ["IncreaseMaxIter"]),
-    ("optimization", OPT, ["Imaginary Frequencies"], 2, ["TightenConvergence"]),
+    ("optimization", OPT, ["Imaginary Frequencies"], 2, ["TightenConvergence", "PerturbImaginaryMode"]),
     ("optimization", OPT, ["Some unknown failure"], 2, []),
 ]
 
 
 @pytest.mark.parametrize("task_type,inp,checks,attempt,expected", CASES)
-def test_recording_changes_no_file(task_type, inp, checks, attempt, expected):
-    failure = _failure(checks, attempt)
+def test_recording_changes_no_file(task_type, inp, checks, attempt, expected, tmp_path):
+    from tests.test_imag_freq_tolerance import MODE, freq_block
+
+    # The failed attempt's files, which the displacement reads.
+    (tmp_path / "output.out").write_text(freq_block(-150.0, MODE))
+    (tmp_path / "input.xyz").write_text("2\n\nC 0.0 0.0 0.0\nH 1.1 0.0 0.0\n")
+    failure = _failure(checks, attempt, tmp_path)
     actions: list[dict] = []
     recorded = apply_retry_strategies(task_type, failure, inp, SUBMIT, build_strategies(), actions=actions)
     assert recorded == apply_retry_strategies(task_type, failure, inp, SUBMIT, build_strategies())

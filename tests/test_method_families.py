@@ -229,7 +229,7 @@ def test_exports_carry_the_orca_releases_and_flag_a_mix(db):
 def _cards(payload: dict) -> list[str]:
     script = ("var SA_UNITS = {kcal: {label: 'kcal/mol', scale: 627.5, digits: 2}};\n"
               "var host = {innerHTML: ''}; var document = {getElementById: function () { return host; }};\n"
-              + _functions("escHtml", "fmtFixed", "fmtEnergy", "fmtVolts", "fmtRmsd", "renderSaColumn",
+              + _functions("escHtml", "symHtml", "fmtFixed", "fmtEnergy", "fmtVolts", "fmtRmsd", "renderSaColumn",
                            "saFamilyLabel", "renderSaCards")
               + f"\nrenderSaCards({json.dumps(payload)}, 'lowest_energy', 'kcal');\n"
               + "process.stdout.write(host.innerHTML);\n")

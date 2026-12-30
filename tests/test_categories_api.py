@@ -64,7 +64,7 @@ class TestSubmit:
     def test_esd_is_accepted(self, api):
         client, key = api
         r = client.post("/api/submit", headers=key,
-                        json={"smiles": "c1ccccc1", "project": "p", "request_esd": True})
+                        json={"smiles": "c1ccccc1", "project": "p", "request_esd": True, "orca_version": "6.1"})
         assert r.status_code == 200, r.text
 
     def test_ir_follows_the_chosen_optimisation_header(self, api):

@@ -26,6 +26,7 @@ from sqlmodel import Session, col, select
 
 from autodft.analysis.units import HARTREE_TO_KCAL
 from autodft.config import Settings
+from autodft.engine import conformer_selection
 from autodft.engine.state_machine import paused_project_names
 from autodft.extraction import results
 from autodft.models import (
@@ -204,7 +205,7 @@ MAPPING_BUDGET_S = 10.0  # mapping time per tick; later mappings wait for the ne
 N_CONFORMERS = 5  # TS conformers kept, conformer 0 included (D15)
 WINDOW = 3.0  # kcal/mol (D15)
 SKIP_RMSD = 0.25  # Å: a GOAT row this close to conformer 0 is not re-optimised (P7)
-DEDUP_RMSD = 0.1  # Å and
+DEDUP_RMSD = conformer_selection.DUPLICATE_RMSD  # Å and
 DEDUP_KCAL = 0.1  # kcal/mol: an OptTS result this close to a kept one is a duplicate (design 1.8)
 NEB_CI_XYZ = "input_NEB-CI_converged.xyz"
 _SETTLED = (TaskStatus.successful, TaskStatus.failed)
@@ -365,11 +366,25 @@ def _same_reaction(session: Session, project: str, reactants: Sequence[int], pro
     wanted = (tuple(sorted(reactants)), tuple(sorted(products)))
     for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == project,
                                                           TsReaction.multiplicity == multiplicity)).all():
-        sides = (tuple(sorted(json.loads(reaction.reactant_state_ids))),
-                 tuple(sorted(json.loads(reaction.product_state_ids))))
-        if sides == wanted and reaction_options(reaction).get("mapped_smiles") == (mapped_smiles or None):
+        if _sides(reaction) == wanted and reaction_options(reaction).get("mapped_smiles") == (mapped_smiles or None):
             return reaction.id
     return None
+
+
+def _sides(reaction: TsReaction) -> tuple:
+    return (tuple(sorted(json.loads(reaction.reactant_state_ids))),
+            tuple(sorted(json.loads(reaction.product_state_ids))))
+
+
+def existing_reactions(session: Session, project: str, reactants: Sequence[int]) -> dict:
+    """{sorted product ids: {multiplicity: id}} of *project*'s unmapped reactions from *reactants*: what create refuses."""
+    out: dict = {}
+    for reaction in session.exec(select(TsReaction).where(TsReaction.project_name == project)
+                                 .order_by(col(TsReaction.id))).all():
+        sides = _sides(reaction)
+        if sides[0] == tuple(sorted(reactants)) and not reaction_options(reaction).get("mapped_smiles"):
+            out.setdefault(sides[1], {}).setdefault(reaction.multiplicity, reaction.id)
+    return out
 
 
 def _ms(multiplicities: list) -> list:

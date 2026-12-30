@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from html import escape
 from pathlib import Path
 
 import pytest
@@ -268,6 +269,7 @@ def test_spectra_load_per_molecule():
 def test_photophysics_empty_states_and_energy_counts():
     html = dashboard_source()
     assert "ens.unweighted + ' without energy'" in html
+    assert "ens.duplicates + ' duplicate'" in html
     assert "if (m.stage) {" in html
     assert "if (ppState.project !== name) ppState.details = {};" not in html
 
@@ -357,12 +359,175 @@ def test_the_submit_form_has_an_advanced_section(client):
     assert "/api/advanced-defaults" in html
 
 
-def test_the_payload_carries_advanced_and_the_orca_version_except_on_extend():
+def test_the_payload_names_only_changed_controls_except_on_extend():
     html = dashboard_source()
     # Extend inherits the S0's settings and ORCA version server-side.
-    assert ("if (!extendMode) {\n        commonBody.advanced = advancedSettings();\n"
-            "        commonBody.orca_version = document.getElementById('orcaVersion').value;\n    }") in html
-    assert html.count("commonBody.advanced =") == 1 and html.count("commonBody.orca_version =") == 1
+    assert "    if (!extendMode) Object.assign(commonBody, methodFields());\n" in html
+    assert "commonBody.advanced" not in html and "commonBody.orca_version" not in html
+    assert "header_optimization_id:" not in html
+
+
+_FAMILY_DOM = """
+var window = {};
+function refreshAdvanced() {}
+function control(id, value, type, options) {
+    return { id: id, value: value, type: type || 'select-one',
+             options: (options || []).map(function (v) { return { value: v }; }),
+             appendChild: function (o) { o.parentNode = this; this.options.push(o); },
+             removeChild: function (o) { this.options.splice(this.options.indexOf(o), 1); } };
+}
+var els = {
+    headerConfsearch: control('headerConfsearch', 'id:2', null, ['id:1', 'id:2']),
+    headerOptimization: control('headerOptimization', 'id:4', null, ['id:4', 'id:7']),
+    headerSinglepoint: control('headerSinglepoint', 'id:6', null, ['id:3', 'id:6']),
+    orcaVersion: control('orcaVersion', '7.0', null, ['6.1', '7.0']),
+    project: control('project', 'p', 'text'),
+};
+var adv = [control('adv-optimization-geom_convergence', 'Normal'), control('adv-optimization-nprocs', '12', 'number')];
+adv.forEach(function (el) { els[el.id] = el; });
+els.submitDefaultsNote = { textContent: '', style: {}, classList: { toggle: function (c, on) { this.warn = on; } } };
+var document = {
+    getElementById: function (id) { return els[id]; },
+    querySelectorAll: function (sel) {
+        var prefix = (/\\[id\\^="([^"]+)"\\]/.exec(sel) || [])[1] || 'adv-';
+        return adv.filter(function (el) { return el.id.indexOf(prefix) === 0; });
+    },
+    createElement: function () { return { parentNode: null }; },
+};
+var extendMode = null;
+var advancedDefaults = { confsearch: {nprocs: 32}, optimization: {geom_convergence: 'Normal', nprocs: 12},
+                         singlepoint: {} };
+var headerCache = { custom: [{id: 4, text: 'wb'}, {id: 7, text: 'r2'}, {id: 2, text: 'c'}, {id: 6, text: 's'}] };
+"""
+
+_FAMILY_FUNCTIONS = ("isMethodControl", "noteSubmitChange", "shownHeaderText", "stageAdvanced", "showStageAdvanced",
+                     "methodFields", "applySubmitDefaults", "setSubmitDefaultsNote")
+
+
+@needs_node
+def test_only_the_users_own_changes_are_sent():
+    # A quick Submit before the project's lookup returns names nothing: the server applies the project's family.
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + "\nvar out = {quick: methodFields()};\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization});\n"
+              + "noteSubmitChange({isTrusted: true, target: adv[0]});\n"
+              + "noteSubmitChange({isTrusted: false, target: els.orcaVersion});\n"
+              + "noteSubmitChange({isTrusted: true, target: els.project});\n"
+              + "out.changed = methodFields(); out.dirty = Object.keys(submitDirty).sort();\n"
+              + "process.stdout.write(JSON.stringify(out));\n")
+    assert _node(script) == {
+        "quick": {},
+        "changed": {"header_optimization_id": 4, "advanced": {"optimization": {"geom_convergence": "Normal"}}},
+        "dirty": ["adv-optimization-geom_convergence", "headerOptimization"],
+    }
+
+
+@needs_node
+def test_the_defaults_fill_only_untouched_controls():
+    reply = {"headers": {"confsearch": {"id": 1, "text": "c"}, "optimization": {"id": 9, "text": "o"},
+                         "singlepoint": {"id": 3, "text": "s"}},
+             "advanced": {"optimization": {"geom_convergence": "Tight", "nprocs": 16}}, "orca_version": "6.1",
+             "inherited": {"headers": ["optimization"], "advanced": ["optimization"], "orca_version": True}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + "\nsubmitDirty = {headerSinglepoint: true, 'adv-optimization-nprocs': true};\n"
+              + f"submitDefaults = {json.dumps(reply)};\napplySubmitDefaults(submitDefaults);\n"
+              + "process.stdout.write(JSON.stringify(['headerConfsearch', 'headerOptimization', 'headerSinglepoint',"
+              + " 'orcaVersion', 'adv-optimization-geom_convergence', 'adv-optimization-nprocs']"
+              + ".map(function (id) { return els[id].value; }).concat([els.headerOptimization.options.length])));\n")
+    # #9 is not offered (untagged): shown as the project's; the user's singlepoint and cores stay.
+    assert _node(script) == ["id:1", "id:9", "id:6", "6.1", "Tight", "12", 3]
+
+
+@needs_node
+def test_a_stale_defaults_reply_is_dropped():
+    script = (_FAMILY_DOM + _method_vars()
+              + "var pending = {};\n"
+              + "function apiJSON(label, url) { return new Promise(function (r) { pending[url] = r; }); }\n"
+              + "var applied = [];\nfunction applySubmitDefaults(d) { applied.push(d.orca_version); }\n"
+              + _functions("fetchSubmitDefaults", "setSubmitDefaultsNote")
+              + "\n(async function () {\n"
+              + "  els.project.value = 'a'; var first = fetchSubmitDefaults();\n"
+              + "  els.project.value = 'b'; var second = fetchSubmitDefaults();\n"
+              + "  pending['/api/submit-defaults?project=b']({project: 'u/b', orca_version: 'B'});\n"
+              + "  pending['/api/submit-defaults?project=a']({project: 'u/a', orca_version: 'A'});\n"
+              + "  await Promise.all([first, second]);\n"
+              + "  process.stdout.write(JSON.stringify({applied: applied, kept: submitDefaults.orca_version}));\n"
+              + "})();\n")
+    assert _node(script) == {"applied": ["B"], "kept": "B"}
+
+
+_FAMILY_REPLY = {"project": "u/p", "headers": {"confsearch": {"id": 2, "text": "c"},
+                                                "optimization": {"id": 4, "text": "wb"},
+                                                "singlepoint": {"id": 6, "text": "s"}},
+                 "advanced": {"confsearch": {"nprocs": 32}, "optimization": {"geom_convergence": "Tight", "nprocs": 12},
+                              "singlepoint": {}},
+                 "orca_version": "6.1", "warnings": [],
+                 "inherited": {"headers": ["confsearch", "optimization", "singlepoint"],
+                               "advanced": ["confsearch", "optimization", "singlepoint"], "orca_version": True}}
+
+
+@needs_node
+def test_a_header_change_shows_the_settings_the_server_will_run():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS)
+              + f"\nsubmitDefaults = {json.dumps(_FAMILY_REPLY)};\napplySubmitDefaults(submitDefaults);\n"
+              + "var geom = els['adv-optimization-geom_convergence'], out = [geom.value];\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "els.headerOptimization.value = 'id:4';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "geom.value = 'VeryTight'; noteSubmitChange({isTrusted: true, target: geom});\n"
+              + "els.headerOptimization.value = 'id:7';\n"
+              + "noteSubmitChange({isTrusted: true, target: els.headerOptimization}); out.push(geom.value);\n"
+              + "process.stdout.write(JSON.stringify(out));\n")
+    # The project's Tight with its own header, the config's Normal with another; a user's own value stays.
+    assert _node(script) == ["Tight", "Normal", "Tight", "VeryTight"]
+
+
+@needs_node
+@pytest.mark.parametrize("dirty", [True, False])
+def test_another_project_drops_the_changes_and_the_added_options(dirty):
+    other = {**_FAMILY_REPLY, "project": "u/q", "headers": {**_FAMILY_REPLY["headers"],
+                                                           "singlepoint": {"id": 77, "text": "x"}}}
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar replies = " + json.dumps({"p": {**_FAMILY_REPLY, "headers": {
+                  **_FAMILY_REPLY["headers"], "optimization": {"id": 99, "text": "untagged"}}}, "q": other}) + ";\n"
+              + "function apiJSON(label, url) { return Promise.resolve(replies[url.split('=')[1]]); }\n"
+              + "(async function () {\n"
+              + "  await fetchSubmitDefaults();\n"
+              + "  var added = els.headerOptimization.options.length;\n"
+              + ("  els.orcaVersion.value = '7.0'; noteSubmitChange({isTrusted: true, target: els.orcaVersion});\n"
+                 if dirty else "")
+              + "  els.project.value = 'q'; await fetchSubmitDefaults();\n"
+              + "  await fetchSubmitDefaults();  // a second reply for the same project keeps the note\n"
+              + "  process.stdout.write(JSON.stringify({added: added, after: els.headerOptimization.options.length,\n"
+              + "    dirty: Object.keys(submitDirty), orca: els.orcaVersion.value, sent: methodFields(),\n"
+              + "    note: els.submitDefaultsNote.textContent}));\n"
+              + "})();\n")
+    out = _node(script)
+    assert (out["added"], out["after"], out["dirty"], out["orca"], out["sent"]) == (3, 2, [], "6.1", {})
+    assert ("Your method changes for u/p were reset: the form shows what u/q runs at." in out["note"]) is dirty
+
+
+@needs_node
+def test_a_defaults_error_and_warnings_are_shown():
+    script = (_FAMILY_DOM + _method_vars() + _functions(*_FAMILY_FUNCTIONS, "fetchSubmitDefaults")
+              + "\nvar fail = true;\n"
+              + "function apiJSON() { return fail ? Promise.reject(new Error('orca_version: no')) : Promise.resolve("
+              + json.dumps({**_FAMILY_REPLY, "warnings": ["ORCA 5.0 is gone."]}) + "); }\n"
+              + "(async function () { await fetchSubmitDefaults(); var first = els.submitDefaultsNote.textContent;\n"
+              + "  fail = false; await fetchSubmitDefaults();\n"
+              + "  process.stdout.write(JSON.stringify([first, els.submitDefaultsNote.textContent,"
+              + " els.submitDefaultsNote.classList.warn])); })();\n")
+    assert _node(script) == ["Cannot show what p runs at: orca_version: no", "ORCA 5.0 is gone.", True]
+
+
+def test_the_project_field_asks_for_its_defaults_and_header_saves_do_not():
+    html = dashboard_source()
+    assert "document.getElementById('project').addEventListener('change', fetchSubmitDefaults);" in html
+    assert "submitDefaultsTimer = setTimeout(fetchSubmitDefaults, 300);" in html
+    # A Header-manager save re-fills the selects from the last reply, keeping what the user picked.
+    assert "else if (submitDefaults) applySubmitDefaults(submitDefaults);" in html
+    assert "fetchProjectHeaders" not in html
 
 
 @needs_node
@@ -729,8 +894,16 @@ def _polling_code() -> str:
     start = html.index("// ── Refresh orchestration")
     refresh = html[start:html.index("// Manual refresh", start)]
     return (_REPLIES_STUB + "var POLL_INTERVAL = 5000;\n"
+            + "var submitDirty = {};\nasync function fetchSubmitDefaults() {}\n"
             + _functions("escHtml", "fmtTime", "setConnected", "saveSubmitForm", "restoreSubmitForm")
             + _submit_form_key() + fetching + refresh)
+
+
+def _method_vars() -> str:
+    """The submit form's method-family state (submit.js), without its listeners."""
+    html = dashboard_source()
+    start = html.index("var SUBMIT_HEADER_SELECTS")
+    return html[start:html.index("\nfunction isMethodControl", start)] + "\n"
 
 
 def _submit_form_key() -> str:
@@ -834,13 +1007,23 @@ def test_a_user_started_401_saves_the_form_and_restores_it_once():
         extendMode = null;
         await restoreSubmitForm();
         out.extended = extended;
-    """, _REPLIES_STUB, _functions("saveSubmitForm", "restoreSubmitForm"), _submit_form_key())
+        // What the user changed stays theirs across the sign-in; the defaults are asked for afterwards.
+        submitDirty = { 'adv-optimization-grid': true };
+        saveSubmitForm();
+        submitDirty = {};
+        await restoreSubmitForm();
+        out.dirty = Object.keys(submitDirty);
+        out.defaultsAsked = defaultsAsked;
+    """, _REPLIES_STUB, "var submitDirty = {}, defaultsAsked = 0;\n"
+         "async function fetchSubmitDefaults() { defaultsAsked++; }\n",
+        _functions("saveSubmitForm", "restoreSubmitForm"), _submit_form_key())
     assert out["assigned"] == ["/login?next=%2F%23status"]
     assert out["saved"] == 1
     assert out["values"] == ["CCO", "nho/p", True, "DEFGRID3", "", ""]
     assert "input" in out["fired"]
     assert out["left"] == 0 and out["again"] == ""
     assert out["extended"] == ["nho/q"]
+    assert out["dirty"] == ["adv-optimization-grid"] and out["defaultsAsked"] == 4
 
 
 @needs_node
@@ -1493,6 +1676,7 @@ def test_a_saved_form_is_restored_after_whoami_and_kept_until_the_restore_ends()
         "store[SUBMIT_FORM_KEY] = JSON.stringify({ fields: {}, extend: 'nho/q' });\n"
         "function fetchHeaders() { return Promise.resolve(); }\n"
         "function fetchAdvancedDefaults() { return Promise.resolve(); }\n"
+        "var submitDirty = {};\nasync function fetchSubmitDefaults() {}\n"
         "var extended = [];\n"
         "async function enterExtendMode(p) { extended.push([p, identityState, SUBMIT_FORM_KEY in store]); await sleep(5); }\n",
         _start_up_code(), _functions("restoreSubmitForm"), restore)
@@ -2237,8 +2421,9 @@ def _extend_code() -> str:
     notes = html[start:html.index("// ── Live SMILES validation", start)]
     start = html.index("// ── Extend: add calculations")
     extend = html[start:html.index("// ── Skip Conformer Search toggle", start)]
-    return (_REPLIES_STUB + _EXTEND_STUB
-            + _functions("escHtml", "projectPath", "normalizeHeaderText", "populateHeaderSelect", "fetchHeaders")
+    return (_REPLIES_STUB + _EXTEND_STUB + _method_vars()
+            + _functions("escHtml", "projectPath", "normalizeHeaderText", "populateHeaderSelect", "fetchHeaders",
+                         "isMethodControl", "methodFields")
             + notes + extend)
 
 
@@ -2342,7 +2527,8 @@ def test_extend_shows_the_projects_headers_and_tolerance_and_sends_no_tolerance(
     assert "imag_freq_tolerance" not in out["body"] and "orca_version" not in out["body"]
     # Locked to the first molecule's S0; each molecule keeps its own (service._extend).
     assert "request_singlepoint_vertical_excitations" not in out["body"]
-    assert [out["body"][f"header_{k}_id"] for k in ("confsearch", "optimization", "singlepoint")] == [None, 7, 9]
+    # The server runs the project's own headers; the form names none.
+    assert not [k for k in out["body"] if k.startswith("header_")]
     assert out["after"] == out["before"]
 
 
@@ -2666,20 +2852,16 @@ def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
 @needs_node
 def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
     script = (r"""
-        var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  '};
-        var picked = {value: 'p1'};
-        var document = {
-            getElementById: function (id) { return {value: vals[id]}; },
-            querySelector: function () { return picked; },
-        };
+        var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  ', tsProduct: 'p1'};
+        var document = {getElementById: function (id) { return {value: vals[id]}; }};
         var tsState = {candidates: {singles: [], pairs: [
             {products: [{state_id: 31}], allowed: [1]},
             {products: [{state_id: 31}, {state_id: 40}], allowed: [1, 3], default: 1}]}};
-        """ + _functions("tsReactantIds", "tsCandidate", "tsBody") + r"""
+        """ + _functions("tsReactantIds", "tsCandidate", "tsCandidateAt", "tsBody") + r"""
         var a = tsBody();
         vals.tsReactant2 = ''; vals.tsMapped = '[CH3:1][CH3:2]>>x';
         var b = tsBody();
-        picked = null;
+        vals.tsProduct = '';
         process.stdout.write(JSON.stringify([a, b, tsBody()]));
     """)
     a, b, none = _node(script)
@@ -2745,12 +2927,13 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     reaction.results_json = json.dumps(payload)
     row = service.reaction_row(reaction, Molecule(id=9, smiles="C#N>>[C-]#[NH+]" + evil, project_name="nho/p"), {})
     detail = {**row, "spin_sets": None, "active_bonds": None, "mapped_smiles": evil, "results": payload}
-    script = (_functions("escHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+    script = (_functions("escHtml", "symHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
         r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
         + "var tsState = {open: {}, viewers: {}};\nvar TS_OPEN_SHELL = 'x';\n"
-        + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsStageCell", "tsRow",
-                     "tsTable", "tsBarrierItems", "tsProfileSvg", "tsNebSvg", "tsConformerRows", "tsSpeciesLine",
-                     "tsOpenShellSinglet", "tsCard")
+        + _functions("renderSaColumn", "tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml",
+                     "tsStatusCell", "tsRow", "tsPanel", "tsTable", "tsBarrierItems", "tsProfileSvg", "tsNebSvg",
+                     "tsConformerRows", "tsTasksTable", "tsSpeciesLine", "tsOpenShellSinglet", "tsCard")
+        + "\nvar TS_COLS = 6;"
         + f"\nprocess.stdout.write(JSON.stringify([tsTable([{json.dumps(row)}], 'kcal'),"
         + f" tsCard({json.dumps(detail)}, 'kcal')]));")
     table, card = _node(script)
@@ -2758,10 +2941,16 @@ def test_the_table_and_card_read_the_routes_fields_and_escape_them():
     assert row["summary"]["dG_fwd_kcal"] == dg
     for html in (table, card):
         assert evil not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
-        assert f"{dg:.2f}" in html and "1117i" in html
-    assert 'data-ts-id="3"' in table and "✓" in table
+        assert f"{dg:.2f}" in html
+    assert 'data-ts-id="3"' in table and "1117i" in card and "✓" in card
     assert 'data-ts-card="3"' in card and 'data-conf="0"' in card and "reported" in card
     assert "ts-profile-svg" in card
+    # Greek symbols and units keep their case under the uppercase header style.
+    heads = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", card.split('class="ts-conf-table"')[1].split("</thead>")[0])
+    assert '<span class="sym">ν‡ / cm⁻¹</span>' in heads and '<span class="sym">ΔG / kcal/mol</span>' in heads
+    assert '<span class="sym">ΔG_r</span>' in card and '<span class="sym">ΔG‡</span>' in card
+    assert re.findall(r'<th class="num"><span class="sym">(.*?)</span>', table) == ["ΔG<sub>r</sub>", "ΔG‡", "ΔG‡"]
+    assert table.count('<span class="sym">kcal/mol</span>') == 3
 
 
 @needs_node
@@ -2841,3 +3030,290 @@ def test_a_reload_restores_the_product_by_its_species_not_its_place():
         process.stdout.write(JSON.stringify(tsCandidateKeys(c)));
     """
     assert _node(script) == [["s0", "31"], ["s1", "33"], ["p0", "31,40"]]
+
+
+# The candidates route's shape: hcn -> hnc exists at M1; hcn -> hnc2 is free; a pair allows M1 and M3, M1 taken.
+TS_CANDIDATES = {"singles": [
+    {"products": [{"state_id": 31, "molecule_id": 3, "smiles": "[C-]#[NH+]", "description": "S0", "multiplicity": 1}],
+     "allowed": [1], "default": 1, "existing": [{"multiplicity": 1, "reaction_id": 7}]},
+    {"products": [{"state_id": 33, "molecule_id": 4, "smiles": "C<b>", "description": "S0", "multiplicity": 1}],
+     "allowed": [1], "default": 1, "existing": []}],
+    "pairs": [{"products": [{"state_id": 40, "molecule_id": 5, "smiles": "[CH3]", "description": "D0", "multiplicity": 2},
+                            {"state_id": 41, "molecule_id": 6, "smiles": "[H]", "description": "D0", "multiplicity": 2}],
+               "allowed": [1, 3], "default": 1, "open_shell_singlet": True,
+               "existing": [{"multiplicity": 1, "reaction_id": 9}]}]}
+
+
+@needs_node
+def test_the_product_menu_lists_the_candidates_and_greys_out_existing_reactions():
+    script = ("var sel = {value: '', disabled: true, innerHTML: ''};\n"
+              + "var document = {getElementById: function () { return sel; }};\n"
+              + "function tsComboSyncAll() {}\n"
+              + _functions("escHtml", "tsTaken", "tsExists", "tsProductText", "tsRenderProducts")
+              + f"\nvar c = {json.dumps(TS_CANDIDATES)};\n"
+              + "tsRenderProducts(c); var full = [sel.innerHTML, sel.disabled];\n"
+              + "tsRenderProducts(null, '(looking for products…)'); var none = [sel.innerHTML, sel.disabled];\n"
+              + "tsRenderProducts({singles: [], pairs: []}); var empty = sel.innerHTML;\n"
+              + "process.stdout.write(JSON.stringify([full, none, empty]));")
+    (html, disabled), none, empty = _node(script)
+    assert not disabled and html.startswith('<option value="">(pick a product)</option><optgroup label="1 product">')
+    options = re.findall(r'<option value="(\w+)"( disabled)?>(.*?)</option>', html)
+    assert [(v, bool(d)) for v, d, _ in options] == [("s0", True), ("s1", False), ("p0", False)]
+    assert options[0][2].endswith("— reaction exists (#7)")
+    assert "C&lt;b&gt;" in options[1][2] and "exists" not in options[1][2]
+    # One free multiplicity (3) keeps the pair offered.
+    assert "[CH3] (mol 5 D0, M2) + [H] (mol 6 D0, M2) · TS M: 1, 3 ⚠ open-shell singlet" == options[2][2]
+    assert none == ['<option value="">(looking for products…)</option>', True]
+    assert empty == '<option value="">(no matching product)</option>'
+
+
+@needs_node
+@pytest.mark.parametrize("key, mult, options, disabled, start", [
+    ("s1", "1", ['<option value="1">1</option>'], True, False),
+    ("p0", "3", ['<option value="1" disabled>1 (reaction #9 exists)</option>', '<option value="3">3</option>'],
+     True, False),
+    ("", "", [], True, True),
+])
+def test_a_taken_multiplicity_is_never_picked_and_the_cards_follow_the_picks(key, mult, options, disabled, start):
+    script = (r"""
+        var els = {}, drawn = [];
+        function el(id) { return els[id] || (els[id] = {id: id, value: '', innerHTML: '', disabled: false,
+            querySelectorAll: function () { return (this.innerHTML.match(/data-smiles="[^"]*"/g) || []).map(
+                function (m) { return {dataset: {smiles: m.slice(13, -1)}}; }); }}); }
+        var document = {getElementById: el};
+        el('tsFamily').value = 'f'; el('tsReactant1').value = '12'; el('tsReactant2').value = '';
+        el('tsProduct').value = """ + json.dumps(key) + r""";
+        var tsState = {species: {families: [{family: 'f', species: [{state_id: 12, molecule_id: 1, smiles: 'C#N',
+            description: 'S0', multiplicity: 1, e_sp_eh: -93.4, g_eh: null}]}]}, candidates: """
+              + json.dumps(TS_CANDIDATES) + r"""};
+        var identityKnown = true, TS_OPEN_SHELL = 'x';
+        function tsArchived() { return false; }
+        function drawStructureInto(div, smiles) { drawn.push(smiles); }
+        function tsComboSyncAll() {}
+        """ + _functions("escHtml", "fmtFixed", "tsFamily", "tsReactantIds", "tsCandidate", "tsCandidateAt", "tsTaken",
+                         "tsStructCard", "tsRenderStructures", "tsSyncForm") + r"""
+        tsSyncForm();
+        var mult = el('tsMult');
+        process.stdout.write(JSON.stringify([mult.value, mult.innerHTML, mult.disabled, el('tsStartBtn').disabled,
+                                             el('tsWarn').innerHTML, el('tsStructures').innerHTML, drawn]));
+    """)
+    value, html, mult_disabled, start_disabled, warn, cards, drawn = _node(script)
+    assert (value, re.findall(r"<option.*?</option>", html), mult_disabled, start_disabled) == (
+        mult, options, disabled, start)
+    assert ("Reaction #9 exists at M 1." in warn) == (key == "p0")
+    assert "C#N" in cards and "S0 · M1 · mol 1" in cards
+    # One line per energy; no G here.
+    assert re.findall(r'ts-struct-energy">(.*?)</div>', cards)[0] == "E(SP) -93.400000 Eh"
+    products = {"s1": ["C<b>"], "p0": ["[CH3]", "[H]"], "": []}[key]
+    assert drawn == ["C#N"] + [escape(p) for p in products]
+    assert ("→" in cards) == bool(key)
+
+
+# A select of the product picker: placeholder, one disabled ("reaction exists") and two free options in groups.
+_COMBO_SELECT = r"""
+function opt(value, text, disabled, group) {
+    return {value: value, textContent: text, disabled: !!disabled,
+            parentNode: group ? {tagName: 'OPTGROUP', label: group} : {tagName: 'SELECT'}};
+}
+var changes = [];
+var sel = {value: '', selectedIndex: 0, disabled: false, options: [
+    opt('', '(pick a product)'), opt('s0', 'CC=O (mol 2 S0, M1) · TS M: 1 — reaction exists (#1)', true, '1 product'),
+    opt('s1', 'C1CO1 (mol 3 S0, M1) · TS M: 1', false, '1 product'),
+    opt('p0', 'C=C (mol 4 S0, M1) + O (mol 5 S0, M1) · TS M: 1', false, '2 products')],
+    dispatchEvent: function (e) { changes.push(this.value); }};
+Object.defineProperty(sel, 'value', {get: function () { return this._v || ''; }, set: function (v) {
+    this._v = v; this.selectedIndex = this.options.map(function (o) { return o.value; }).indexOf(v); }});
+function Event(t) { this.type = t; }
+var focused = [];
+function fakeEl() { return {attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; },
+                            focus: function () { focused.push(this.name); }}; }
+var btn = fakeEl(), pop = fakeEl(), list = fakeEl();
+btn.name = 'btn'; list.name = 'list';
+var painted = [];
+function tsComboPaint(c) { painted.push(c.active); }
+var SPECIES = {s1: [{smiles: 'C1CO1', description: 'S0', multiplicity: 1, molecule_id: 3, e_sp_eh: -153.81, g_eh: null}],
+               p0: [{smiles: 'C=C', description: 'S0', multiplicity: 1, molecule_id: 4},
+                    {smiles: 'O', description: 'S0', multiplicity: 1, molecule_id: 5}]};
+var c = {id: 'tsProduct', sel: sel, btn: btn, pop: pop, list: list, items: [], open: true, active: -1, buf: '', bufAt: 0,
+         preview: function (v) { return SPECIES[v] || []; }};
+"""
+
+
+@needs_node
+def test_the_picker_lists_the_options_with_groups_and_disabled_entries_marked():
+    script = (_COMBO_SELECT + _functions("escHtml", "tsComboItems", "tsComboMove", "tsComboListHtml")
+              + "\nc.items = tsComboItems(sel); sel.value = 's1';\n"
+              + "process.stdout.write(JSON.stringify([c.items, tsComboListHtml('tsProduct', c.items, 's1', 2)]));")
+    items, html = _node(script)
+    assert [(i["value"], i["disabled"], i["group"]) for i in items] == [
+        ("", False, ""), ("s0", True, "1 product"), ("s1", False, "1 product"), ("p0", False, "2 products")]
+    assert re.findall(r'class="ts-combo-group" role="presentation">([^<]*)<', html) == ["1 product", "2 products"]
+    opts = re.findall(r'<div class="ts-combo-opt([^"]*)" role="option" id="tsProductOpt(\d)" data-k="\d" '
+                      r'data-value="\w*" aria-selected="(\w+)"( aria-disabled="true")?>', html)
+    assert opts == [("", "0", "false", ""), (" disabled", "1", "false", ' aria-disabled="true"'),
+                    (" active", "2", "true", ""), ("", "3", "false", "")]
+    assert "reaction exists (#1)" in html
+
+
+@needs_node
+def test_the_picker_keyboard_skips_disabled_entries_picks_on_enter_and_closes_on_escape():
+    script = (_COMBO_SELECT + _functions("escHtml", "tsComboItems", "tsComboMove", "tsComboFind", "tsComboActivate",
+                                         "tsComboClose", "tsComboPick", "tsComboSync", "tsComboKey") + r"""
+        c.items = tsComboItems(sel); c.active = 0;
+        var log = [];
+        tsComboKey(c, 'ArrowDown', 0); log.push(c.active);      // over the disabled s0
+        tsComboKey(c, 'ArrowUp', 0); log.push(c.active);
+        tsComboKey(c, 'End', 0); log.push(c.active);
+        tsComboKey(c, 'ArrowDown', 0); log.push(c.active);      // stays at the end
+        tsComboKey(c, 'Home', 0); log.push(c.active);
+        tsComboKey(c, 'c', 1000); log.push(c.active);            // type-ahead: first enabled "c…" after the placeholder
+        tsComboKey(c, '=', 1100); log.push(c.active);            // "c=": C=C + O
+        tsComboKey(c, 'c', 5000); log.push(c.active);            // a new search after the pause: the next "c…"
+        c.active = 1; tsComboKey(c, 'Enter', 6000);              // a disabled entry is never picked
+        log.push([c.open, sel.value, changes.length]);
+        c.active = 3; tsComboKey(c, 'Enter', 6000);
+        log.push([c.open, sel.value, changes.slice(), btn.textContent, btn.attrs['aria-expanded'], focused.slice()]);
+        c.open = true; c.active = 2; var handled = tsComboKey(c, 'Escape', 7000);
+        log.push([handled, c.open, sel.value, pop.hidden, tsComboKey(c, 'F5', 7000)]);
+        process.stdout.write(JSON.stringify(log));
+    """)
+    log = _node(script)
+    assert log[:8] == [2, 0, 3, 3, 0, 2, 3, 2]
+    assert log[8] == [True, "", 0]
+    assert log[9] == [False, "p0", ["p0"], "C=C (mol 4 S0, M1) + O (mol 5 S0, M1) · TS M: 1", "false", ["btn"]]
+    assert log[10] == [True, False, "p0", True, False]
+
+
+@needs_node
+def test_the_hovered_option_shows_its_species_in_2d():
+    script = (_COMBO_SELECT + _functions("escHtml", "fmtFixed", "tsComboItems", "tsComboActivate", "tsStructCard",
+                                         "tsComboPreviewHtml") + r"""
+        c.items = tsComboItems(sel);
+        var out = [];
+        [0, 2, 3, 2].forEach(function (k) { tsComboActivate(c, k); out.push(tsComboPreviewHtml(c)); });
+        process.stdout.write(JSON.stringify([out, painted]));
+    """)
+    (placeholder, one, two, again), painted = _node(script)
+    assert placeholder == ""
+    assert re.findall(r'data-smiles="([^"]*)"', one) == ["C1CO1"] and "E(SP) -153.810000 Eh" in one
+    assert re.findall(r'data-smiles="([^"]*)"', two) == ["C=C", "O"] and two.count("ts-struct-sign") == 1
+    assert "no energy" in two
+    # Hovering repaints only when the active option changes.
+    assert painted == [0, 2, 3, 2] and again == one
+
+
+_TS_ROWS = [
+    {"id": 4, "reaction": "C=C.[CH2]C>>[CH2]CCC", "status": "successful", "stage": "done",
+     "tasks": {"total": 9, "successful": 9}, "error": None, "flag": None,
+     "summary": {"dG_r_kcal": -21.234, "dG_fwd_kcal": 7.5, "dG_rev_kcal": 28.734, "no_barrier": None,
+                 "imaginary_cm": -512.0, "irc": "ok", "neb_barrier_kcal": 3.0}},
+    {"id": 5, "reaction": "C=CO>>CC=O", "status": "running", "stage": "neb", "tasks": {"total": 1, "successful": 0},
+     "error": None, "flag": None,
+     "summary": {"dG_r_kcal": None, "dG_fwd_kcal": None, "dG_rev_kcal": None, "no_barrier": "IRC pending",
+                 "imaginary_cm": None, "irc": None, "neb_barrier_kcal": None}},
+]
+
+
+def _ts_table_script(open_state: str, body: str) -> str:
+    return (_functions("escHtml", "symHtml", "badge", "fmtFixed") + "var SA_UNITS = " + re.search(
+        r"var SA_UNITS = (\{.*?\n\});", (STATIC / "analysis.js").read_text(), re.S).group(1) + ";\n"
+        + f"var tsState = {{open: {open_state}, viewers: {{}}}};\nvar TS_COLS = 6;\n"
+        + _functions("tsEnergy", "tsUnitLabel", "tsImag", "tsIrcCell", "tsSchemeHtml", "tsStatusCell", "tsRow",
+                     "tsPanel", "tsTable")
+        + f"\nvar rows = {json.dumps(_TS_ROWS)};\n" + body)
+
+
+def _cells(tr: str) -> list[str]:
+    return re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+
+
+@needs_node
+def test_the_overview_shows_only_the_scheme_status_and_the_three_free_energies():
+    table = _node(_ts_table_script("{}", "process.stdout.write(JSON.stringify(tsTable(rows, 'kcal')));"))
+    head = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", table)
+    assert [re.sub(r"</?span[^>]*>", "", h) for h in head] == [
+        "", "Reaction", "Status", "ΔG<sub>r</sub> (kcal/mol)", "ΔG‡ fwd (kcal/mol)", "ΔG‡ rev (kcal/mol)"]
+    assert table.count("<col ") == 6 and "ts-table" in table
+    rows = re.findall(r'<tr class="ts-row[^"]*" data-ts-id="(\d+)">(.*?)</tr>', table, re.S)
+    assert [r[0] for r in rows] == ["4", "5"]
+    done, running = (_cells(r[1]) for r in rows)
+    assert len(done) == len(running) == 6
+    assert re.findall(r'data-smiles="([^"]*)"', done[1]) == ["C=C", "[CH2]C", "[CH2]CCC"]
+    assert done[1].count('ts-scheme-sign">+<') == 1 and done[1].count("→") == 1
+    assert "badge-successful" in done[2] and "done · 9/9 tasks" in done[2]
+    assert done[3:] == ["-21.23", "7.50", "28.73"]
+    assert "badge-running" in running[2] and running[3:] == ["—", "—", "—"]
+    # ν‡, IRC and NEB are in the details only.
+    assert "512i" not in table and "✓" not in table and "NEB" not in table
+    assert 'aria-expanded="false"' in done[0] and "ts-detail-row" not in table
+
+
+@needs_node
+def test_the_chevron_opens_the_details_in_a_full_width_row_under_its_reaction():
+    open_state = '{5: {html: "<div class=\\"pp-waiting\\">Reading reaction #5…</div>"}}'
+    table = _node(_ts_table_script(open_state, "process.stdout.write(JSON.stringify(tsTable(rows, 'kcal')));"))
+    trs = re.findall(r"<tr[^>]*>", table.split("<tbody")[1])
+    assert trs == ['<tr class="ts-row" data-ts-id="4">', '<tr class="ts-row open" data-ts-id="5">',
+                   '<tr class="ts-detail-row" id="tsDetail5">']
+    assert 'aria-expanded="true" aria-controls="tsDetail5"' in table
+    detail = table[table.index('id="tsDetail5"'):]
+    assert detail.startswith('id="tsDetail5"><td colspan="6"><div class="ts-panel" data-ts-card="5">')
+    assert "Reading reaction #5…" in detail
+    # The columns are fixed, so an open panel cannot move them.
+    assert table.count("<col ") == 6
+
+    script = r"""
+        var tsState = {open: {}, viewers: {}}, log = [];
+        function tsRender() { log.push(['render', Object.keys(tsState.open)]); }
+        function tsLoadDetail(id) { log.push(['load', id]); }
+        function tsDropViewer(vid) { log.push(['drop', vid]); }
+        function escHtml(s) { return String(s); }
+        """ + _functions("tsToggle") + r"""
+        tsToggle('5'); var opened = tsState.open['5'].html;
+        tsToggle('5');
+        process.stdout.write(JSON.stringify([log, opened]));
+    """
+    log, opened = _node(script)
+    assert log == [["render", ["5"]], ["load", "5"], ["drop", "tsModeViewer5"], ["render", []]]
+    assert "Reading reaction #5" in opened
+
+
+
+@needs_node
+def test_greek_symbols_are_kept_out_of_uppercase_headers():
+    script = (_functions("escHtml", "symHtml")
+              + "\nprocess.stdout.write(JSON.stringify(['Forward λ (S0 → T1)', 'ΔG_r', 'ν‡ (cm⁻¹)', 'Δσ <b>',"
+              + " 'Adiabatic ΔE(T1)', 'plain'].map(symHtml)));")
+    assert _node(script) == ['Forward <span class="sym">λ</span> (S0 → T1)', '<span class="sym">ΔG_r</span>',
+                             '<span class="sym">ν‡</span> (cm⁻¹)', '<span class="sym">Δσ</span> &lt;b&gt;',
+                             'Adiabatic <span class="sym">ΔE</span>(T1)', "plain"]
+    css = (STATIC / "dashboard.css").read_text()
+    assert ".sym { text-transform: none;" in css
+    analysis = (STATIC / "analysis.js").read_text()
+    assert "'<div class=\"sa-metric-label\">' + symHtml(it.label)" in analysis
+    for head in ("σ (ppm)", "Δσ (ppm)", "δ (ppm)", "η"):
+        assert f'<th><span class="sym">{head}</span></th>' in analysis
+
+
+@needs_node
+@pytest.mark.parametrize("header, version, method", [
+    ("!r2SCAN-3c\n", "7.0", "r2SCAN-3c"), ("!r2SCAN-3c\n", "6.1", None), ("!r2SCAN0-D4 def2-SVP\n", "7.0", "r2SCAN0-D4"),
+    ("!R2SCAN-3C\n", "7.0", "R2SCAN-3C"), ("!wB97X-D3 def2-SVP # r2SCAN-3c\n", "7.0", None),
+    ("!r2SCAN-3cX\n", "7.0", None), ("!UKS\n! r2SCANh-D4 def2-SVP\n", "7.0", "r2SCANh-D4"),
+])
+def test_the_esd_note_matches_the_server_refusal(header, version, method):
+    from autodft import categories
+    from autodft.qm.orca.defaults import DEFAULT_HEADER_SINGLEPOINT
+
+    script = ("var src = " + json.dumps(_functions("esdVersionProblem")) + ";\n"
+              + "var R2SCAN_RE = " + re.search(r"var R2SCAN_RE = (/.*/im);", dashboard_source()).group(1) + ";\n"
+              + "eval(src);\n"
+              + f"process.stdout.write(JSON.stringify(esdVersionProblem({json.dumps(header)}, {json.dumps(version)})));\n")
+    note = _node(script)
+    server = categories.rejection({"multiplicity": 1}, {categories.ESD: True}, header, DEFAULT_HEADER_SINGLEPOINT,
+                                  advanced={}, orca_version=version)
+    assert (note is None) == (method is None) == (server is None)
+    if method:
+        assert note + "." == server and f" for {method};" in server
+
+

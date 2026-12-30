@@ -94,6 +94,9 @@ class Submitted(BaseModel):
     skipped: list[Any]
     reactions: list[Any] = Field(description="Created reaction ids; a dry run's planned reactions")
     validation: dict[str, Any] = Field(description="SMILES checks by SMILES; concise: only those with a warning")
+    method: Optional[dict[str, Any]] = Field(
+        None, description="New molecules: the headers, Advanced settings and ORCA version they run at, which came "
+                          "from the project (inherited) and warnings")
 
 
 class Found(BaseModel):
@@ -359,6 +362,8 @@ def build_server(caller: Optional[Identity] = None) -> MCPServer:
         project's molecules or spec.smiles_list; it only adds what each lacks and never reruns existing tasks
         (queued lists each molecule's adds and kept_tasks). TS reactions: spec.reactions, all or none.
         dry_run checks and plans, writing nothing; atomic refuses the whole batch when any line is refused.
+        Headers, Advanced settings and orca_version not named are the project's own where its molecules share
+        them, else the defaults; the reply's method says which (cores, memory and time are never inherited).
         A priority other than 10 is admin's. concise keeps only the SMILES checks with a warning.
         """
         def run() -> dict:

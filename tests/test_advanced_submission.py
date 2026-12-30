@@ -14,7 +14,8 @@ from autodft.config import Settings
 from autodft.db import get_session, reset_engine
 from autodft.engine import entrypoint_processor as ep
 from autodft.models import CalculationEntrypoint, MoleculeState
-from autodft.qm.orca.advanced import CHOICES, defaults, resolve
+from autodft.qm.orca.advanced import CHOICES, defaults, for_submission
+from autodft.qm.orca.defaults import DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT
 from tests.conftest import api_client, init_test_db
 from tests.fixtures.advanced.generate import LEGACY_HEADERS
 
@@ -35,6 +36,11 @@ def _stored(text: str) -> None:
     with get_session() as session:
         session.add(ComputationHeader(header_text=text))
         session.commit()
+
+
+def _resolved(given, settings):
+    """*given* as a submission on the default headers stores it."""
+    return for_submission(given, (None, DEFAULT_HEADER_OPTIMIZATION, DEFAULT_HEADER_SINGLEPOINT), settings)[0]
 
 
 def _process(settings):
@@ -73,7 +79,7 @@ def test_submit_stores_advanced_on_every_state(api):
         "smiles": "c1ccccc1", "project": "p", "request_t1": True, "request_ox": True, "request_red": True,
         "advanced": given})
     assert r.status_code == 200, r.text
-    full = resolve(given, settings)[0]
+    full = _resolved(given, settings)
     assert _meta(r.json()["queue_id"])["advanced"] == full
     _process(settings)
     states = _states()
@@ -134,7 +140,7 @@ def test_submit_without_advanced_to_new_project_gets_defaults(api):
     client, key, settings = api
     r = client.post("/api/submit", headers=key, json={"smiles": "c1ccccc1", "project": "fresh"})
     assert r.status_code == 200, r.text
-    assert _meta(r.json()["queue_id"])["advanced"] == defaults(settings)
+    assert _meta(r.json()["queue_id"])["advanced"] == _resolved(None, settings)
 
 
 def test_submit_to_legacy_project_with_its_headers_stays_legacy(api):
@@ -277,9 +283,9 @@ def test_cli_flags_build_advanced(cli_db, site_config):
                                           "--sp-grid", "DEFGRID2", "--opt-nprocs", "16"])
     assert result.exit_code == 0, result.output
     meta, entry = _entry()
-    assert meta["advanced"] == resolve({"singlepoint": {"grid": "DEFGRID2"}, "optimization": {"nprocs": 16}},
-                                       cli_db)[0]
-    assert entry.header_optimization == "!wB97X-D3 def2-SVP\n"
+    assert meta["advanced"] == _resolved({"singlepoint": {"grid": "DEFGRID2"}, "optimization": {"nprocs": 16}},
+                                         cli_db)
+    assert entry.header_optimization == "!r2SCAN-3c\n"
 
 
 def test_cli_batch_flags_build_advanced(cli_db, tmp_path, site_config):

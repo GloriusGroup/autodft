@@ -47,9 +47,9 @@ See [Submitting](../guide/submitting.md).
 | `--conformer-diversity-window` | kcal/mol window for diverse conformers |
 | `--sp` / `--no-sp` | energy singlepoints (on); with `--extend`, `--sp` adds them where they did not run |
 | `--vert-ex` / `--no-vert-ex` | vertical ox / red / spin-flip singlepoints (on); with `--extend`, the project's unless given |
-| `--header-confsearch`, `--header-opt`, `--header-sp` | header files (defaults: GOAT g-xTB, ωB97X-D3/def2-SVP, ωB97X-D3/def2-TZVP) |
+| `--header-confsearch`, `--header-opt`, `--header-sp` | header files (default: the project's own method family, else GOAT g-xTB, r2SCAN-3c, ωB97X-D3/def2-TZVP) |
 | `--imag-freq-tolerance` | cm⁻¹, −300 to 0 (default 0) |
-| `--orca-version` | a key of `[orca.versions]` (default `[orca] default_version`) |
+| `--orca-version` | a key of `[orca.versions]` (default: the project's own, else `[orca] default_version`) |
 | `--uvvis`, `--uvvis-nroots` (20), `--uvvis-tda` | UV/Vis |
 | `--ir` | IR |
 | `--nmr`, `--nmr-nuclei` (`H,C,F`), `--nmr-reference` (`chcl3`), `--nmr-method` (`singlepoint`), `--nmr-dh-nprocs` (12), `--nmr-dh-maxcore` (6000) | NMR |
@@ -57,7 +57,7 @@ See [Submitting](../guide/submitting.md).
 | `--densities`, `--no-eldens`, `--no-spindens`, `--density-grid` (75), `--eldens-file`, `--spindens-file` | density cubes |
 | `--nbo`, `--nbo-keywords` | NBO 7 |
 | `--reactivity` | Reactivity singlepoints |
-| `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset ones take `[advanced.*]` |
+| `--{opt,sp}-grid`, `--{opt,sp}-scf-convergence`, `--opt-geom-convergence`, `--{opt,sp}-ri`, `--{opt,sp}-aux-basis`, `--{opt,sp}-solvation`, `--{opt,sp}-solvent`, `--{cs,opt,sp}-nprocs`, `--{cs,opt,sp}-maxcore` | Advanced settings; unset method settings take the project's own, else `[advanced.*]`; cores and memory always `[advanced.*]` (time limits: the `[pipeline.*]` stages) |
 | `--dry-run`, `--json`, `--config` | |
 
 ## status

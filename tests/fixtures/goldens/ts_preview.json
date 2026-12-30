@@ -19,7 +19,9 @@
     "description": "S0",
     "charge": 0,
     "multiplicity": 1,
-    "formula": "CHN"
+    "formula": "CHN",
+    "e_sp_eh": -1.0,
+    "g_eh": -0.9
    }
   ],
   "products": [
@@ -30,7 +32,9 @@
     "description": "S0",
     "charge": 0,
     "multiplicity": 1,
-    "formula": "CHN"
+    "formula": "CHN",
+    "e_sp_eh": -1.0,
+    "g_eh": -0.9
    }
   ],
   "symbols": [

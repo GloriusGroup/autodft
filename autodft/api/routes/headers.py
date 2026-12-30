@@ -64,8 +64,8 @@ def api_headers(
         },
         {
             "id": "default_optimization",
-            "label": "wB97X-D3 / def2-SVP (default)",
-            "description": "Functional and basis wB97X-D3/def2-SVP; other settings are Advanced.",
+            "label": "r2SCAN-3c (default)",
+            "description": "Composite r2SCAN-3c (def2-mTZVPP, D4, gCP, its own RI-J); other settings are Advanced.",
             "kind": "optimization",
             "text": DEFAULT_HEADER_OPTIMIZATION,
         },

@@ -93,6 +93,7 @@ SCOPED = {
     "/api/entrypoints/failed",
     "/api/submit",
     "/api/submit-batch",
+    "/api/submit-defaults",  # the caller's own namespace, as /api/submit qualifies it
 }
 
 # Deliberately shared by everyone who is logged in.

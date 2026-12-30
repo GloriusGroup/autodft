@@ -31,8 +31,7 @@ from autodft.api.identity import (
 )
 from autodft.api.submission import (
     SubmissionRefused, category_flags, check_header_access, check_molecule, check_nbo, check_options,
-    new_entrypoint, queue_entries, reject_reason, rejection_code, resolved_headers, submission_advanced,
-    submission_orca_version, target_project,
+    HEADER_SLOTS, new_entrypoint, queue_entries, reject_reason, rejection_code, submission_settings, target_project,
 )
 from autodft.config import get_active_settings
 from autodft.controller_lock import lock_path
@@ -1160,14 +1159,16 @@ def submit(caller: Identity, spec: Submission, *, dry_run: bool = False, atomic:
     ``{"project", "dry_run", "queued": [{"queue_id", "molecule_id", "smiles", "time_created"}], "rejected":
     [{"smiles", "detail", "code"}], "skipped": [{"smiles", "reason"}] (Extend), "reactions": [ids], "validation":
     {smiles: SMILES check}}``; a TS dry run's ``reactions`` are the planned ``{"id": None, "reaction",
-    "multiplicity", "reactants", "products"}``. ``validation`` is keyed by SMILES, so a repeated line has one
-    entry. A lone ``smiles`` is refused whole, with its ``validation``; *atomic* refuses the whole batch, with
-    ``rejected`` and ``validation``, when any line is. Priority other than 10 is admin's.
+    "multiplicity", "reactants", "products"}``. ``method`` (new molecules): the headers, Advanced settings and ORCA
+    version they run at, which of them came from the project (the rest: named, or the defaults) and warnings.
+    ``validation`` is keyed by SMILES, so a repeated line has one entry. A lone ``smiles`` is refused whole, with its
+    ``validation``; *atomic* refuses the whole batch, with ``rejected`` and ``validation``, when any line is.
+    Priority other than 10 is admin's.
     """
     if spec.reactions and (spec.extend or spec.smiles or spec.smiles_list):
         raise Refused("reactions take no smiles, smiles_list or extend.")
     out = {"project": None, "dry_run": dry_run, "queued": [], "rejected": [], "skipped": [], "reactions": [],
-           "validation": {}}
+           "validation": {}, "method": None}
     if spec.reactions:
         out["project"] = name = project_name(caller, spec.project)
         with get_session() as session:
@@ -1185,6 +1186,14 @@ def _shown(smiles: str) -> str:
     return smiles[:120] if len(smiles) > MAX_SMILES_LEN else smiles
 
 
+def submit_defaults(caller: Identity, project: str) -> dict:
+    """What a Submit naming no header, Advanced setting or ORCA version runs at in *project* (bare: the caller's)."""
+    spec = Submission(project=project)
+    with get_session() as session:
+        name = target_project(caller.username, spec)
+        return {"project": name, **submission_settings(session, spec, name)[3]}
+
+
 def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out: dict) -> None:
     single = not spec.smiles_list
     if single and not spec.smiles:
@@ -1194,16 +1203,14 @@ def _molecules_submitted(caller: Identity, spec: Submission, dry_run: bool, atom
         if accounts.get_user_by_username(session, caller.username) is None:
             raise Refused(f"No user named {caller.username!r}.", 404)
         check_header_access(session, caller.is_admin, spec)
-        headers = resolved_headers(session, spec)
         out["project"] = project = target_project(caller.username, spec)
         if not single:
             check_nbo(spec)  # refuses the whole batch
-        advanced = submission_advanced(session, spec, project, headers)
-        orca_version = submission_orca_version(spec)
+        headers, advanced, orca_version, out["method"] = submission_settings(session, spec, project)
         if single:
             # A lone SMILES is refused for itself before the NBO check, which then names it
             # (check_molecule below validates it again).
-            detail, check = reject_reason(spec, spec.smiles, headers, advanced)
+            detail, check = reject_reason(spec, spec.smiles, headers, advanced, orca_version)
             if detail is not None:
                 raise SubmissionRefused(detail, code=rejection_code(check), validation=check)
             try:
@@ -1284,9 +1291,10 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
             detail, check = reject_reason(spec, smiles, headers, advanced)
             if detail is None and check["canonical"] in known:
                 # Categories are judged at the stages the molecule will have.
-                stages = {**_s0_stages(session, name, check["canonical"]), **explicit}
+                s0 = _s0_metadata(session, name, check["canonical"])
+                stages = {**{key: categories.request_flag(s0, key) for key in _EXTEND_STAGES}, **explicit}
                 detail = categories.rejection(check, category_flags(spec.model_copy(update=stages)),
-                                              headers[1], headers[2], advanced)
+                                              headers[1], headers[2], advanced, versions.of(s0))
             out["validation"][smiles], code = check, rejection_code(check)
             if detail is None and check["canonical"] not in known:
                 detail, code = (f"{smiles} is not an unarchived molecule of {name}; submit it without extend "
@@ -1323,13 +1331,18 @@ def _extend(caller: Identity, spec: Submission, dry_run: bool, atomic: bool, out
             queued.update(gained)
 
 
-def _s0_stages(session, project: str, canonical: str) -> dict:
-    """The stage flags of *canonical*'s first S0 state in *project*."""
-    metadata = state_metadata(session.exec(
+def _s0_metadata(session, project: str, canonical: str) -> dict:
+    """The metadata of *canonical*'s first S0 state in *project*."""
+    return state_metadata(session.exec(
         select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
             Molecule.project_name == project, species(), Molecule.smiles == canonical,
             MoleculeState.description == "S0").order_by(col(MoleculeState.id))
     ).first())
+
+
+def _s0_stages(session, project: str, canonical: str) -> dict:
+    """The stage flags of *canonical*'s first S0 state in *project*."""
+    metadata = _s0_metadata(session, project, canonical)
     return {key: categories.request_flag(metadata, key) for key in _EXTEND_STAGES}
 
 

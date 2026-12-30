@@ -201,7 +201,8 @@ def _checked_request(
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
     if "advanced" in metadata:
-        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings)
+        # The API applied the submission rules; the stored settings are run as accepted.
+        resolved, reason = advanced.for_submission(metadata["advanced"], headers, settings, stored=True)
         if reason:
             raise ValueError(f"{reason} Nothing was submitted for this molecule.")
         metadata["advanced"] = resolved
@@ -226,6 +227,7 @@ def _checked_request(
         {"multiplicity": multiplicity, "max_atomic_number": check["max_atomic_number"],
          "charge": check["charge"], "single_atom": check["single_atom"]}, metadata,
         entrypoint.header_optimization, entrypoint.header_singlepoint, metadata.get("advanced"),
+        metadata.get(versions.METADATA_KEY) or _s0_version(session, metadata, smiles),
     )
     if reason:
         raise ValueError(f"{reason} Nothing was submitted for this molecule.")
@@ -342,9 +344,11 @@ EXTEND_STAGES = ("request_singlepoint", "request_singlepoint_vertical_excitation
 
 
 def _with_s0_settings(metadata: dict, s0: MoleculeState) -> dict:
-    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version and every-state categories
-    (densities, NBO, Reactivity) in place of the request's, and S0's stage flags where it names none."""
-    keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY)
+    """*metadata* with S0's imaginary-mode cutoff keys, ``advanced``, ORCA version, duplicate-conformer floor
+    and every-state categories (densities, NBO, Reactivity) in place of the request's, and S0's stage flags
+    where it names none."""
+    keys = ("imag_freq_tolerance", "strict_convergence", "advanced", versions.METADATA_KEY,
+            conformer_selection.DEDUP_RMSD)
     s0_metadata = state_metadata(s0)
     stages = {k: categories.request_flag(s0_metadata, k) for k in EXTEND_STAGES if k not in metadata}
     return {**{k: v for k, v in metadata.items() if k not in keys},
@@ -870,6 +874,17 @@ def legacy_submission(session: Session, project: str, headers: tuple) -> bool:
     return any("advanced" not in json.loads(m or "{}") for m in rows)
 
 
+def _s0_version(session: Session, metadata: dict, smiles: str) -> Optional[str]:
+    """The ORCA version of an extended molecule's S0, or None."""
+    if not metadata.get("extend"):
+        return None
+    state = session.exec(select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id).where(
+        Molecule.project_name == metadata.get("project_name", "default"), species(),
+        Molecule.smiles == canonicalize_smiles(smiles), MoleculeState.description == "S0",
+    ).order_by(col(MoleculeState.id))).first()
+    return versions.of(state_metadata(state)) if state else None
+
+
 def submitted_by_user(session: Session, author: Optional[str]) -> bool:
     """Whether *author* is an account other than admin."""
     user = accounts.get_user_by_username(session, author or "")
@@ -1015,6 +1030,8 @@ def _new_state_metadata(description: str, metadata: dict, extra_metadata: Option
         state_meta.update(categories.snapshot(metadata))
     if conformer_selection.DIVERSITY_WINDOW in metadata:
         state_meta[conformer_selection.DIVERSITY_WINDOW] = float(metadata[conformer_selection.DIVERSITY_WINDOW])
+    if conformer_selection.DEDUP_RMSD in metadata:
+        state_meta[conformer_selection.DEDUP_RMSD] = float(metadata[conformer_selection.DEDUP_RMSD])
     # See results.imaginary_cutoff; an entrypoint queued before the tolerance keeps the old rule.
     if "imag_freq_tolerance" in metadata:
         state_meta["imag_freq_tolerance"] = float(metadata["imag_freq_tolerance"])

@@ -89,7 +89,8 @@ def _seed(session, root: Path) -> dict:
     new_ids = _headers(session, METHOD_HEADERS)
     legacy_ids = _headers(session, LEGACY_HEADERS)
     new_meta = {"request_optimization": True, "request_singlepoint": True, categories.REACTIVITY: True,
-                "imag_freq_tolerance": -30.0, "advanced": _advanced(), "max_conformers_S0": 5, "orca_version": "7.0"}
+                "imag_freq_tolerance": -30.0, "advanced": _advanced(), "max_conformers_S0": 5, "orca_version": "7.0",
+                "conformer_dedup_rmsd": 0.1}
     for smiles in ("CCO", "CCC"):
         mol = Molecule(smiles=smiles, project_name="nho/p")
         session.add(mol)
@@ -183,6 +184,21 @@ def test_categories_list_every_request_flag_and_option(seeded):
     assert cats[categories.REACTIVITY] is True
     assert cats["request_optimization"] is True
     assert cats["max_conformers"] == {"S0": 5}
+    assert cats["conformer_dedup_rmsd"] == {"S0": 0.1}
+
+
+def test_the_floor_names_the_molecules_it_covers(seeded):
+    session, _ = seeded
+    states = session.exec(select(MoleculeState).where(MoleculeState.description == "S0")).all()
+    carrying = [s for s in states if "conformer_dedup_rmsd" in json.loads(s.metadata_json)]
+    meta = json.loads(carrying[0].metadata_json)
+    del meta["conformer_dedup_rmsd"]
+    carrying[0].metadata_json = json.dumps(meta)
+    session.add(carrying[0])
+    session.commit()
+    cats = _group(project_methods(session, _settings(), "nho/p"), False)["categories"]
+    assert cats["conformer_dedup_rmsd"] == {"S0": f"0.1 (new molecules only: {len(carrying) - 1} of {len(carrying)})"}
+    assert "conformer_dedup_rmsd" not in _group(seeded[1], True)["categories"]
 
 
 def test_inputs_include_an_open_shell_vertical_with_stability(seeded):

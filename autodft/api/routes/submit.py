@@ -54,6 +54,12 @@ def api_advanced_defaults(identity: Identity = Depends(current_identity)):
             "orca_versions": sorted(settings.orca.versions), "orca_version": settings.orca.default_version}
 
 
+@router.get("/api/submit-defaults")
+def api_submit_defaults(project: str = "default", identity: Identity = Depends(current_identity)):
+    """Headers, Advanced settings and ORCA version a Submit naming none of them gets in *project*."""
+    return service.submit_defaults(identity, project)
+
+
 def _spec(body: SubmitRequest, **fields) -> Submission:
     """*body* as the verb's Submission: only the fields it set, so check_options still sees which."""
     return Submission(**({name: getattr(body, name) for name in body.model_fields_set} | fields))
@@ -80,7 +86,7 @@ def api_submit(body: SubmitRequest, identity: Identity = Depends(current_identit
     [entry] = out["queued"]
     # The caller sent a bare name: say which namespace it landed in.
     return {"queue_id": entry["queue_id"], "smiles": entry["smiles"], "status": "queued", "project": out["project"],
-            "author": identity.username, "time_created": entry["time_created"]}
+            "author": identity.username, "time_created": entry["time_created"], "method": out["method"]}
 
 
 @router.get("/api/projects/{name}/extend-info")
@@ -114,4 +120,4 @@ def api_submit_batch(body: SubmitBatchRequest, identity: Identity = Depends(curr
     out = service.submit(identity, _spec(body, smiles=""))
     rejected = _rejected(out)
     return {"queued": _queued(out), "rejected": rejected, "project": out["project"], "author": identity.username,
-            "counts": {"queued": len(out["queued"]), "rejected": len(rejected)}}
+            "counts": {"queued": len(out["queued"]), "rejected": len(rejected)}, "method": out["method"]}

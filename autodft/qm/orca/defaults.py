@@ -1,7 +1,7 @@
 """Default ORCA input headers for common calculation types.
 
-Also holds the QZVPD and GFN2-xTB alternates and the ``SEED_HEADERS``
-rows a fresh database is seeded with.
+Also holds the wB97X-D3/def2-SVP, QZVPD and GFN2-xTB alternates and the
+``SEED_HEADERS`` rows a fresh database is seeded with.
 """
 
 # Selects g-xTB in a "! XTB" job (the patched xtb of the -gxtb ORCA builds).
@@ -26,7 +26,13 @@ DEFAULT_HEADER_CONFSEARCH = (
     "END\n"
 )
 
-DEFAULT_HEADER_OPTIMIZATION = "!wB97X-D3 def2-SVP\n"
+# Composite: its own basis (def2-mTZVPP), RI-J auxiliary basis, D4 and gCP.
+R2SCAN3C_HEADER = "!r2SCAN-3c\n"
+
+DEFAULT_HEADER_OPTIMIZATION = R2SCAN3C_HEADER
+
+# The optimisation default before r2SCAN-3c, kept as an alternate.
+WB97XD3_SVP_HEADER = "!wB97X-D3 def2-SVP\n"
 
 DEFAULT_HEADER_SINGLEPOINT = "!wB97X-D3 def2-TZVP\n"
 
@@ -70,7 +76,7 @@ SEED_HEADERS = [
     {
         "kind": "optimization",
         "description": "wB97X-D3 / def2-SVP",
-        "header_text": DEFAULT_HEADER_OPTIMIZATION,
+        "header_text": WB97XD3_SVP_HEADER,
     },
     {
         "kind": "optimization",
@@ -81,5 +87,10 @@ SEED_HEADERS = [
         "kind": "singlepoint",
         "description": "wB97X-D3 / def2-TZVP",
         "header_text": DEFAULT_HEADER_SINGLEPOINT,
+    },
+    {
+        "kind": "optimization",
+        "description": "r2SCAN-3c",
+        "header_text": R2SCAN3C_HEADER,
     },
 ]

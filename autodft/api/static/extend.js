@@ -279,15 +279,6 @@ document.getElementById('submitForm').addEventListener('submit', async function 
         var v = parseInt(document.getElementById(id).value, 10);
         return Number.isFinite(v) && v > 0 ? v : def;
     }
-    function pickHeader(slot) {
-        var v = document.getElementById(slot).value;
-        if (!v) return { id: null, text: null };
-        if (v.indexOf('id:') === 0) return { id: parseInt(v.slice(3), 10), text: null };
-        return { id: null, text: v };
-    }
-    var hCs  = pickHeader('headerConfsearch');
-    var hOpt = pickHeader('headerOptimization');
-    var hSp  = pickHeader('headerSinglepoint');
     var commonBody = {
         project: document.getElementById('project').value.trim() || 'default',
         author: document.getElementById('author').value.trim() || 'web',
@@ -309,12 +300,6 @@ document.getElementById('submitForm').addEventListener('submit', async function 
         max_conformers_T1:  intOrDefault('maxConfT1',  1),
         max_conformers_ox:  intOrDefault('maxConfOx',  1),
         max_conformers_red: intOrDefault('maxConfRed', 1),
-        header_confsearch:      hCs.text,
-        header_optimization:    hOpt.text,
-        header_singlepoint:     hSp.text,
-        header_confsearch_id:   hCs.id,
-        header_optimization_id: hOpt.id,
-        header_singlepoint_id:  hSp.id,
     };
     // Options travel only with their category; a stale value from an
     // unticked panel must not reach the API.
@@ -361,11 +346,9 @@ document.getElementById('submitForm').addEventListener('submit', async function 
         commonBody.nbo_keywords = document.getElementById('nboKeywords').value.trim();
     }
 
+    // Only what the user changed; the server applies the project's family (or the defaults) to the rest.
     // Extend inherits the S0's settings server-side.
-    if (!extendMode) {
-        commonBody.advanced = advancedSettings();
-        commonBody.orca_version = document.getElementById('orcaVersion').value;
-    }
+    if (!extendMode) Object.assign(commonBody, methodFields());
     if (extendMode) {
         delete commonBody.imag_freq_tolerance;  // S0's applies; the field only shows it
         // Locked to the first S0's; left out, each molecule keeps its own.

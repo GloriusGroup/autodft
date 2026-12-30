@@ -239,3 +239,65 @@ class TestArchiveWaitsForNmrReferences:
         r = client.post("/api/projects/nho:p/archive", headers=headers,
                         json={"confirm": "nho/p"})
         assert r.status_code == 202, r.text
+
+
+# ----------------------------------------------------------------------
+# Archived molecules keep their frozen averages
+# ----------------------------------------------------------------------
+
+
+@pytest.fixture()
+def copies(project, settings, monkeypatch):
+    """The flagged molecule gains a second conformer that re-found the first; archived, frozen the old way."""
+    from autodft.models import MoleculeGeometry
+    from tests.test_conformer_selection import ACRYLATE
+    from tests.test_spectroscopy_analysis import _conformer
+
+    with get_session() as session:
+        state = session.get(MoleculeState, project["state"])
+        first = session.exec(select(ComputationTask).where(
+            ComputationTask.state_id == state.id, ComputationTask.task_type == TaskType.optimization,
+            ComputationTask.status == TaskStatus.successful).order_by(ComputationTask.id)).first()
+        second = _conformer(session, project["tmp_path"], state, 4, -100.0, TaskStatus.successful)
+        for opt, xyz in ((first, ACRYLATE[0][0]), (second, ACRYLATE[0][1])):
+            geom = MoleculeGeometry(state_id=state.id, xyz_data=xyz)
+            session.add(geom)
+            session.commit()
+            opt.output_geometry_id = geom.id
+            session.add(opt)
+        session.commit()
+    project_jobs.fail_open_tasks("nho/p")
+    with monkeypatch.context() as m:
+        m.setattr(spectroscopy, "_groups", lambda key: ())
+        _archive(settings, monkeypatch)
+    path = spectroscopy.frozen_dir("nho/p", settings) / f"mol_{project['molecule']}.json"
+    path.write_text(json.dumps(_legacy(json.loads(path.read_text()))))
+    return path
+
+
+def _legacy(payload):
+    """*payload* without the duplicates key, as frozen before it."""
+    if isinstance(payload, dict):
+        return {k: _legacy(v) for k, v in payload.items() if k != "duplicates"}
+    return [_legacy(v) for v in payload] if isinstance(payload, list) else payload
+
+
+def test_an_old_frozen_payload_is_served_unchanged(project, copies):
+    stored = json.loads(copies.read_text())
+    summary = spectroscopy.analyze_spectra("nho/p", use_cache=False)["molecules"][0]
+    detail = spectroscopy.analyze_spectra("nho/p", molecule_id=project["molecule"])["molecules"][0]
+    assert stored["summary"][0]["uvvis"]["count"] == 2
+    assert _without_archived({"molecules": [summary]}) == _without_archived({"molecules": stored["summary"]})
+    assert _without_archived({"molecules": [detail]}) == _without_archived({"molecules": stored["detail"]})
+
+
+def test_a_new_freeze_drops_duplicates(project, settings, copies):
+    copies.unlink()
+    with get_session() as session:
+        mol = session.get(Molecule, project["molecule"])
+        mol.archived = False
+        session.add(mol)
+        session.commit()
+    assert spectroscopy.freeze("nho/p", settings) == 1
+    uvvis = json.loads(copies.read_text())["summary"][0]["uvvis"]
+    assert (uvvis["count"], uvvis["duplicates"]) == (1, 1)

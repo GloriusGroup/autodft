@@ -140,6 +140,10 @@ partition's `MaxTime`, since `sbatch` refuses longer jobs.
   native ωB97X-D4 / ωB97X-D3BJ have no TDDFT gradients: an optimisation header
   using one is refused for ESD. Use `!LibXC(B3LYP)` etc. Any other functional
   ORCA cannot differentiate fails once as `LibXC Needed`. ωB97X-D3 works.
+- ORCA 7 has no TDDFT gradients for the r2SCAN family (r2SCAN, r2SCAN0,
+  r2SCANh, also with a -D4 suffix, and r2SCAN-3c), the default optimisation header: ESD on ORCA 7 with one is
+  refused, also when an Extend adds it. Submit on ORCA 6.1 (`--orca-version 6.1`),
+  which has them, or pick a hybrid optimisation header such as ωB97X-D3/def2-SVP.
 - Elements past Kr carry an ECP in def2, which has no SOC integrals. ESD is
   refused for them unless the singlepoint header asks for ZORA, DKH or X2C
   with matching basis sets.
@@ -197,9 +201,15 @@ Conformers are Boltzmann-weighted at 298.15 K by g·exp(−E/kT):
 - else on the singlepoint energy (`weighting: "E_sp"`),
 - else equally (`weighting: "equal"`).
 
-g is GOAT's degeneracy of the starting conformer (1 when not from GOAT). The
-weights apply to UV/Vis, IR, NMR and NBO; the CSV and State Analysis still
-report the lowest conformer.
+g is GOAT's degeneracy of the starting conformer (1 when not from GOAT).
+Optimisations that ended within 0.1 Å heavy-atom RMSD and 0.1 kcal/mol in
+singlepoint energy (else the optimisation's; G is left out, its soft modes are
+noisy) of one another re-found one conformer; a chain of such pairs is one
+group. The member lowest on the weighting energy stands for the group with the
+group's largest g, and the others are left out (`duplicates`, listed in
+`duplicate_conformers` with the conformer they repeat). The weights apply to
+UV/Vis, IR, NMR and NBO; the CSV and State Analysis still report the lowest
+conformer. Archived projects keep the averages they were frozen with.
 
 ## Exports
 

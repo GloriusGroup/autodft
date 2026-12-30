@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 from autodft import categories
 from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
+from autodft.engine import conformer_selection
 from autodft.engine.state_machine import (
     esd_role, get_job_charge_multiplicity, parse_resources_from_header, render_job_input,
 )
@@ -22,7 +23,9 @@ from autodft.models.molecule import species
 from autodft.models.state import state_metadata
 from autodft.models.ts_reaction import TsReaction
 from autodft.qm.orca import versions
-from autodft.qm.orca.advanced import STAGE_KEYS, STAGES, with_geom_floor
+from autodft.qm.orca.advanced import (
+    COMPOSITE_KEYS, RESOURCE_KEYS, STAGE_KEYS, STAGES, composite_method, with_geom_floor,
+)
 from autodft.qm.orca.blocks import is_tight_optimization, keyword_lines, with_tight_opt
 from autodft.qm.orca.parser import IMAGINARY_FREQ_THRESHOLD
 from autodft.qm.orca.retry import NebLadder, OptTsLadder, TightenTsOpt, build_strategies
@@ -114,9 +117,33 @@ def _esd_floor(table: dict, headers: dict, advanced: Optional[dict], tight: list
 def _settings_table(headers: dict, advanced: Optional[dict], states: list[MoleculeState], metas: dict) -> dict:
     table = {stage: (_from_settings(advanced[stage], stage) if advanced else describe(headers[stage], stage))
              for stage in STAGES if advanced or headers.get(stage) is not None}
+    # A 3c method's own RI and auxiliary basis, not ORCA's generic default.
+    for stage, rows in table.items():
+        method = composite_method(headers.get(stage)) if stage != "confsearch" else None
+        for key in COMPOSITE_KEYS if method else ():
+            if rows[key]["source"] == "ORCA default":
+                rows[key] = _row(method, "header")
     tight = [s.description for s in states if is_tight_optimization("optimization", metas[s.id])]
     _esd_floor(table, headers, advanced, sorted(set(tight)), len(tight) == len(states))
     return table
+
+
+def _one_or_all(values: dict[str, set]) -> dict:
+    """Per state, its one value, else every value sorted."""
+    return {d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in values.items()}
+
+
+def _floors(values: dict[str, list]) -> dict:
+    """The duplicate floor per state, said to cover new molecules only when not every state carries it."""
+    out = {}
+    for description, found in values.items():
+        set_ = sorted({v for v in found if v is not None})
+        if not set_:
+            continue
+        shown = set_[0] if len(set_) == 1 else set_
+        have = sum(v is not None for v in found)
+        out[description] = shown if have == len(found) else f"{shown} (new molecules only: {have} of {len(found)})"
+    return {conformer_selection.DEDUP_RMSD: out} if out else {}
 
 
 def _request(metadata: dict) -> dict:
@@ -210,6 +237,49 @@ def _inputs(session: Session, settings: Settings, states: list[MoleculeState], n
     return out
 
 
+def _live_s0(session: Session, project: str) -> list[MoleculeState]:
+    return session.exec(
+        select(MoleculeState).join(Molecule, Molecule.id == MoleculeState.molecule_id)
+        .where(Molecule.project_name == project, species(), MoleculeState.description == "S0",
+               Molecule.archived == False)  # noqa: E712
+    ).all()
+
+
+def _headers_mixed(session: Session, project: str) -> dict[str, list[str]]:
+    """Per stage, the header texts of *project*'s live S0 states when there is more than one."""
+    out = {}
+    states = _live_s0(session, project)
+    for stage in STAGES:
+        ids = {getattr(st, f"{stage}_header_id") for st in states} - {None}
+        texts = sorted({session.get(ComputationHeader, i).header_text for i in ids})
+        if len(texts) > 1:
+            out[stage] = texts
+    return out
+
+
+def _advanced_mixed(session: Session, project: str) -> list[str]:
+    """The stages whose method settings differ between *project*'s live S0 states: stored Advanced settings,
+    else what a legacy state's header sets; stages without method settings (confsearch) never."""
+    out = []
+    states = _live_s0(session, project)
+    for stage in STAGES:
+        keys = [key for key in STAGE_KEYS[stage] if key not in RESOURCE_KEYS]
+        seen = set()
+        for state in keys and states:
+            advanced = state_metadata(state).get("advanced")
+            header_id = getattr(state, f"{stage}_header_id")
+            if advanced:
+                rows = _from_settings(advanced[stage], stage)
+            elif header_id is not None:
+                rows = describe(session.get(ComputationHeader, header_id).header_text, stage)
+            else:
+                continue
+            seen.add(json.dumps({key: rows[key]["value"] for key in keys}, sort_keys=True))
+        if len(seen) > 1:
+            out.append(stage)
+    return out
+
+
 def _pipeline(session: Session, settings: Settings, project: str) -> dict:
     releases = results.project_releases(session, project)
     known = results.known_releases(r for found in releases.values() for r in found)
@@ -231,6 +301,8 @@ def _pipeline(session: Session, settings: Settings, project: str) -> dict:
                  "mpi_env": settings.orca.mpi_env},
         "orca_versions": releases,
         "orca_mixed": known if len(known) > 1 else [],
+        "headers_mixed": _headers_mixed(session, project),
+        "advanced_mixed": _advanced_mixed(session, project),
     }
 
 
@@ -268,11 +340,14 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         headers = {stage: texts.get(i) for stage, i in zip(STAGES, results.method_family(members[0]))}
         first: dict[str, MoleculeState] = {}
         conformers: dict[str, set] = {}
+        floors: dict[str, list] = {}
         for state in members:
             first.setdefault(state.description, state)
             value = metas[state.id].get(f"max_conformers_{state.description}")
             if value is not None:
                 conformers.setdefault(state.description, set()).add(value)
+            # Up to max_conformers: fewer when some are heavy-atom duplicates within this floor (Å).
+            floors.setdefault(state.description, []).append(metas[state.id].get(conformer_selection.DEDUP_RMSD))
         groups.append({
             "molecules": len({s.molecule_id for s in members}),
             "states": dict(Counter(s.description for s in members)),
@@ -281,8 +356,8 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
             "orca_version": group["orca_version"],
             "settings": _settings_table(headers, group["advanced"], members, metas),
             "imag_cutoff": {d: _cutoff(s, metas[s.id]) for d, s in first.items()},
-            "categories": {**group["request"], "max_conformers": {
-                d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in conformers.items()}},
+            "categories": {**group["request"], "max_conformers": _one_or_all(conformers),
+                           **_floors(floors)},
             "inputs": _inputs(session, settings, members, newest, retried, strategies),
         })
     return {"groups": groups, "pipeline": _pipeline(session, settings, project)}

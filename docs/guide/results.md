@@ -18,6 +18,11 @@ account; admin sees all of it.
 | **Headers** | the header library (editing is admin's) |
 | **Admin** | wipe a project or molecule; for admin also users, the submission hold, the failure breaker and the database reset |
 
+**Free energies.** G = E(singlepoint) + (G − E(el)) of the state's
+optimisation. ORCA's thermochemistry uses Grimme's quasi-RRHO entropy (its
+default: QuasiRRHO true, reference frequency 100 cm⁻¹, cut-off 1 cm⁻¹); the
+enthalpy stays RRHO.
+
 **State Analysis.** E vs SCE is given only when the optimisation and
 singlepoint of both states ran in MeCN; otherwise you get ΔG and a note.
 Signs: `ox.dG = G(ox) − G(S0)`, `red.dG = G(S0) − G(red)`, and
@@ -95,7 +100,9 @@ or `reactivity`. It is refused for `admin/default`, for an archived project,
 and while an NMR reference it needs is pending. An archive cut short can be
 re-run safely. Type the project name to confirm. The project's photophysics
 payloads and transition-state results are frozen first, so those pages keep
-working after the raw files are gone.
+working after the raw files are gone. An archived project keeps the values it
+was frozen with, even where later averaging rules (such as dropping re-found
+conformers) would change them.
 
 **Delete Project** is the same as `autodft cancel --project`. See
 [Rerun and cancel](../operations.md#rerun-and-cancel).

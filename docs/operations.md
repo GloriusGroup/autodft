@@ -151,6 +151,10 @@ change in scratch for `[orca] stall_minutes`), `Electron Count` (only for
 states with an `electron_count_tolerance` in their metadata: the
 grid-integrated electron count is off an integer, a collapsed SCF).
 
+A job SLURM reports COMPLETED whose `output.out` has no normal termination is
+read again on later ticks for 2 minutes before it fails: the controller's NFS
+view of a file a node has just written can lag behind by up to a minute.
+
 ## Retry escalation
 
 Each retry applies the strategies that match the failure:
@@ -160,7 +164,7 @@ Each retry applies the strategies that match the failure:
 | abnormal termination, timeout, SLURM kill | at least `[pipeline.retry] increased_nprocs` cores and `increased_time_limit` (a longer stage limit is kept); `%maxcore` kept |
 | out of memory | same cores and time; `%maxcore` raised to `increased_mem_per_core` (at most 2500 MB), or 1.5× when already that high |
 | optimisation not converged | `%geom MaxIter` at least `[pipeline.optimization] max_iter` |
-| imaginary frequencies | TightSCF and `%geom Convergence Tight` from the seed geometry; from attempt 3 the last geometry displaced `displacement` Å along the lowest mode |
+| imaginary frequencies | on the next attempt TightSCF and `%geom Convergence Tight`, and the failed attempt's final geometry displaced `displacement` Å along its lowest mode, so the displacement runs within `max_attempts` whatever failed in between |
 | singlepoint SCF failure | SCF `MaxIter` ≥ 500 and a level shift; from attempt 3 also Normal SCF and SlowConv |
 | electron count off an integer | `%scf Sthresh 1e-6` |
 | NMR MP2 response short of memory | `%maxcore` raised by what ORCA reports missing |

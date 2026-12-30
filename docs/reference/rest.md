@@ -70,6 +70,7 @@ is FastAPI's 422. Over REST, MCP and the CLI a refusal's `detail` is cut after
 | POST | `/api/validate-smiles` | check one SMILES (`{"smiles"}`) |
 | POST | `/api/validate-smiles-batch` | check up to 100 (`{"smiles_list"}`) |
 | GET | `/api/advanced-defaults` | the Advanced defaults and choices, the ORCA versions |
+| GET | `/api/submit-defaults?project=` | the headers, Advanced settings and ORCA version a Submit naming none of them gets in the project, and which came from the project |
 | POST | `/api/submit` | queue one molecule; 400 with the reason if refused. Returns the queue entry's `queue_id`: the molecule exists once the controller expands the entry |
 | POST | `/api/submit-batch` | queue up to 10 000 (`smiles_list`); refused lines come back in `rejected` |
 | GET | `/api/projects/{name}/extend-info` | what the project's molecules already have |
@@ -123,7 +124,7 @@ comes back in `rejected` with the reason (see
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/projects/{name}/ts/species` | species that can take part, by method family |
-| GET | `/api/projects/{name}/ts/candidates?reactants=a,b` | allowed products |
+| GET | `/api/projects/{name}/ts/candidates?reactants=a,b` | allowed products, with the existing reactions to each |
 | POST | `/api/projects/{name}/ts/preview` | the atom mapping and bond changes |
 | POST | `/api/projects/{name}/ts` | create one reaction, or `{"reactions": [...]}` all or nothing |
 | GET | `/api/projects/{name}/ts` | the project's reactions |

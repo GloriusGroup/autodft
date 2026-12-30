@@ -125,12 +125,16 @@ def test_esd_ic_must_be_a_bool(value):
     assert "esd_ic" in reason
 
 
+# ORCA 7 has no TDDFT gradients for the default r2SCAN-3c optimisation header.
+ON_61 = {"orca_version": "6.1"}
+
+
 class TestApi:
     def test_esd_is_accepted_with_its_options(self, api):
         client, key = api
         r = client.post("/api/submit", headers=key, json={
             "smiles": "c1ccccc1", "project": "p", "request_esd": True, "request_esd_ht": True,
-            "esd_tn_window_ev": 0.3, "esd_temperature_k": 77,
+            "esd_tn_window_ev": 0.3, "esd_temperature_k": 77, **ON_61,
         })
         assert r.status_code == 200, r.text
         meta = _metadata(r.json()["queue_id"])
@@ -141,7 +145,7 @@ class TestApi:
     def test_ic_is_opt_in(self, api):
         client, key = api
         r = client.post("/api/submit", headers=key, json={
-            "smiles": "c1ccccc1", "project": "p", "request_esd": True, "esd_ic": True,
+            "smiles": "c1ccccc1", "project": "p", "request_esd": True, "esd_ic": True, **ON_61,
         })
         assert r.status_code == 200, r.text
         assert _metadata(r.json()["queue_id"])["esd_ic"] is True
@@ -155,7 +159,7 @@ class TestApi:
     def test_out_of_range_window_is_a_400(self, api):
         client, key = api
         r = client.post("/api/submit", headers=key, json={
-            "smiles": "c1ccccc1", "project": "p", "request_esd": True, "esd_tn_window_ev": 2,
+            "smiles": "c1ccccc1", "project": "p", "request_esd": True, "esd_tn_window_ev": 2, **ON_61,
         })
         assert r.status_code == 400 and "esd_tn_window_ev" in r.json()["detail"]
 

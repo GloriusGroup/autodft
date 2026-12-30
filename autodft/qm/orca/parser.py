@@ -8,6 +8,7 @@ and conformer ensembles.
 import ast
 import logging
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -481,6 +482,8 @@ class OrcaParser:
     def _load_output(job_path: Path) -> str:
         """``output.out`` of *job_path*; empty when there is none, which fails Termination."""
         output_file = job_path / "output.out"
+        # Listing the folder revalidates the NFS client's cache, which can hide a file a node just wrote.
+        os.listdir(job_path)
         if not output_file.exists():
             logger.debug("Output file does not exist: %s", output_file)
             return ""
