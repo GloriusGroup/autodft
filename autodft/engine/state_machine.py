@@ -606,18 +606,21 @@ def _followup_confsearch(
     max_key = f"max_conformers_{state.description}"
     max_conformers = metadata.get(max_key, conformer_selection.MAX_CONFORMERS_DEFAULT)
     window = metadata.get(conformer_selection.DIVERSITY_WINDOW)
+    # States submitted before the floor keep every copy.
+    floor = metadata.get(conformer_selection.DEDUP_RMSD)
+    floor = None if floor is None else float(floor)
+    xyzs = [g.xyz_data for g in conformer_geoms]
+    energies = [(g.relative_energy if g.relative_energy is not None else g.energy) or 0.0 for g in conformer_geoms]
     picked = None
     if window is not None:
-        picked = conformer_selection.diverse(
-            [g.xyz_data for g in conformer_geoms],
-            [(g.relative_energy if g.relative_energy is not None else g.energy) or 0.0 for g in conformer_geoms],
-            max_conformers, float(window),
-        )
-        if picked is None:
-            logger.warning("Task %d: conformers not comparable; keeping the %d lowest", task.id, max_conformers)
-        else:
-            logger.info("Task %d: kept conformers %s, the most diverse within %g kcal/mol",
-                        task.id, [conformer_geoms[i].label for i in picked], float(window))
+        picked = conformer_selection.diverse(xyzs, energies, max_conformers, float(window), floor)
+    elif floor is not None:
+        picked = conformer_selection.distinct(xyzs, energies, max_conformers, floor)
+    if picked is None and (window is not None or floor is not None):
+        logger.warning("Task %d: conformers not comparable; keeping the %d lowest", task.id, max_conformers)
+    elif picked is not None:
+        logger.info("Task %d: kept conformers %s (window %s kcal/mol, duplicate floor %s Å)",
+                    task.id, [conformer_geoms[i].label for i in picked], window, floor)
     conformer_geoms = [conformer_geoms[i] for i in picked] if picked is not None else conformer_geoms[:max_conformers]
 
     opt_header_id = state.optimization_header_id

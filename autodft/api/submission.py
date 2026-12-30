@@ -11,7 +11,7 @@ from sqlmodel import select
 from autodft import accounts, categories, paths
 from autodft.api import project_jobs
 from autodft.config import get_active_settings
-from autodft.engine import entrypoint_processor, nmr_references
+from autodft.engine import conformer_selection, entrypoint_processor, nmr_references
 from autodft.engine.entrypoint_processor import MAX_SMILES_LEN, TOO_LONG
 from autodft.models import CalculationEntrypoint, ComputationHeader
 from autodft.qm.orca import advanced as advanced_settings
@@ -379,6 +379,8 @@ def new_entrypoint(
         request_metadata["verticals_lowest_s0"] = True
     if body.conformer_diversity_window is not None:
         request_metadata["conformer_diversity_window"] = body.conformer_diversity_window
+    # Not an option: every new submission skips heavy-atom copies (Extend takes S0's instead).
+    request_metadata[conformer_selection.DEDUP_RMSD] = conformer_selection.DUPLICATE_RMSD
     # Only set categories are written, so an unflagged submission's row is what it always was.
     request_metadata.update(categories.snapshot(category_flags(body)))
     if advanced is not None:

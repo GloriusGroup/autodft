@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 from autodft import categories
 from autodft.analysis.solvation import MODEL_TOKEN_RE
 from autodft.config import Settings
+from autodft.engine import conformer_selection
 from autodft.engine.state_machine import (
     esd_role, get_job_charge_multiplicity, parse_resources_from_header, render_job_input,
 )
@@ -117,6 +118,24 @@ def _settings_table(headers: dict, advanced: Optional[dict], states: list[Molecu
     tight = [s.description for s in states if is_tight_optimization("optimization", metas[s.id])]
     _esd_floor(table, headers, advanced, sorted(set(tight)), len(tight) == len(states))
     return table
+
+
+def _one_or_all(values: dict[str, set]) -> dict:
+    """Per state, its one value, else every value sorted."""
+    return {d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in values.items()}
+
+
+def _floors(values: dict[str, list]) -> dict:
+    """The duplicate floor per state, said to cover new molecules only when not every state carries it."""
+    out = {}
+    for description, found in values.items():
+        set_ = sorted({v for v in found if v is not None})
+        if not set_:
+            continue
+        shown = set_[0] if len(set_) == 1 else set_
+        have = sum(v is not None for v in found)
+        out[description] = shown if have == len(found) else f"{shown} (new molecules only: {have} of {len(found)})"
+    return {conformer_selection.DEDUP_RMSD: out} if out else {}
 
 
 def _request(metadata: dict) -> dict:
@@ -268,11 +287,14 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
         headers = {stage: texts.get(i) for stage, i in zip(STAGES, results.method_family(members[0]))}
         first: dict[str, MoleculeState] = {}
         conformers: dict[str, set] = {}
+        floors: dict[str, list] = {}
         for state in members:
             first.setdefault(state.description, state)
             value = metas[state.id].get(f"max_conformers_{state.description}")
             if value is not None:
                 conformers.setdefault(state.description, set()).add(value)
+            # Up to max_conformers: fewer when some are heavy-atom duplicates within this floor (Å).
+            floors.setdefault(state.description, []).append(metas[state.id].get(conformer_selection.DEDUP_RMSD))
         groups.append({
             "molecules": len({s.molecule_id for s in members}),
             "states": dict(Counter(s.description for s in members)),
@@ -281,8 +303,8 @@ def project_methods(session: Session, settings: Settings, project: str) -> dict:
             "orca_version": group["orca_version"],
             "settings": _settings_table(headers, group["advanced"], members, metas),
             "imag_cutoff": {d: _cutoff(s, metas[s.id]) for d, s in first.items()},
-            "categories": {**group["request"], "max_conformers": {
-                d: next(iter(v)) if len(v) == 1 else sorted(v) for d, v in conformers.items()}},
+            "categories": {**group["request"], "max_conformers": _one_or_all(conformers),
+                           **_floors(floors)},
             "inputs": _inputs(session, settings, members, newest, retried, strategies),
         })
     return {"groups": groups, "pipeline": _pipeline(session, settings, project)}

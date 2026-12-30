@@ -352,6 +352,7 @@ function ppCounts(ens) {
     if (ens.failed) bits.push(ens.failed + ' failed');
     if (ens.unavailable) bits.push(ens.unavailable + ' without output');
     if (ens.unweighted) bits.push(ens.unweighted + ' without energy');
+    if (ens.duplicates) bits.push(ens.duplicates + ' duplicate' + (ens.duplicates === 1 ? '' : 's') + ' dropped');
     if (ens.count) bits.push(PP_WEIGHTING[ens.weighting] || ens.weighting);
     return bits.join(', ');
 }

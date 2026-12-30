@@ -26,6 +26,7 @@ from sqlmodel import Session, col, select
 
 from autodft.analysis.units import HARTREE_TO_KCAL
 from autodft.config import Settings
+from autodft.engine import conformer_selection
 from autodft.engine.state_machine import paused_project_names
 from autodft.extraction import results
 from autodft.models import (
@@ -204,7 +205,7 @@ MAPPING_BUDGET_S = 10.0  # mapping time per tick; later mappings wait for the ne
 N_CONFORMERS = 5  # TS conformers kept, conformer 0 included (D15)
 WINDOW = 3.0  # kcal/mol (D15)
 SKIP_RMSD = 0.25  # Å: a GOAT row this close to conformer 0 is not re-optimised (P7)
-DEDUP_RMSD = 0.1  # Å and
+DEDUP_RMSD = conformer_selection.DUPLICATE_RMSD  # Å and
 DEDUP_KCAL = 0.1  # kcal/mol: an OptTS result this close to a kept one is a duplicate (design 1.8)
 NEB_CI_XYZ = "input_NEB-CI_converged.xyz"
 _SETTLED = (TaskStatus.successful, TaskStatus.failed)

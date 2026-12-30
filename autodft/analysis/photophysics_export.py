@@ -23,15 +23,16 @@ DERIVED = ("tau_s1_ns", "phi_fluorescence", "phi_isc", "phi_ic",
 # Sheets in workbook order: (title, header); rows come from _rows().
 SHEETS = (
     ("UV-Vis", ("mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-                "unweighted", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm")),
+                "unweighted", "duplicates", "weighting", "peak_nm", "peak_eV", "peak_fosc", "shortest_nm")),
     ("UV-Vis sticks", ("mol_id", "state_id", "conformer", "weight", "root", "energy_eV", "wavelength_nm", "fosc")),
     ("IR", ("mol_id", "smiles", "state_id", "count", "pending", "failed", "unavailable",
-            "unweighted", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol")),
+            "unweighted", "duplicates", "weighting", "peak_cm_unscaled", "peak_intensity_km_mol")),
     # Harmonic frequencies as ORCA prints them; no scale factor applied.
     ("IR sticks", ("mol_id", "state_id", "conformer", "weight", "frequency_cm_unscaled", "intensity_km_mol")),
     ("NMR", ("mol_id", "smiles", "state_id", "nucleus", "shift_ppm", "shielding_ppm", "count",
              "atoms_1based", "reference", "reference_delta_ppm", "reference_solvent", "reference_status",
-             "method_matches", "equivalence", "anisotropy_ppm", "efg_cq_MHz", "efg_eta", "efg_vzz_au")),
+             "method_matches", "equivalence", "anisotropy_ppm", "efg_cq_MHz", "efg_eta", "efg_vzz_au",
+             "duplicates")),
     ("ESD", ("mol_id", "smiles", "state_id", "status", "temperature_K", "HT", "HT_scope", "HT_method", "dEST_eV",
              "dEST_UKS_eV", "k_ISC", "k_RISC", "k_IC", "k_F", "k_ISC_T1S0", "k_P", "tau_S1_ns",
              "phi_F", "phi_ISC", "phi_IC", "tau_T1_us", "phi_P", "phi_ISC_T1S0", "phi_RISC", "flags")),
@@ -40,7 +41,7 @@ SHEETS = (
     ("ESD diagnostics", ("mol_id", "state_id", "rate", "triplet", "k_FC_INLINEW100", "k_FC_INLINEW25",
                          "k_FC_INLINEW250", "k_FC_TCUTFREQ300", "width_sensitive", "soft_mode_dominated")),
     ("NBO", ("mol_id", "smiles", "state_id", "state", "atom_1based", "element", "charge", "spin",
-             "count", "weighting")),
+             "count", "duplicates", "weighting")),
     ("Broken bonds", ("mol_id", "smiles", "state", "state_id", "conformer", "opt_task_id", "detail")),
 )
 
@@ -87,13 +88,13 @@ def _rows(m: dict):
         yield from _esd_rows(m)
     if m.get("nbo"):
         yield "NBO", [(m["id"], m["smiles"], s["state_id"], s["state"], a["index"] + 1, a["element"], a["charge"],
-                       a.get("spin"), s["count"], s["weighting"])
+                       a.get("spin"), s["count"], s.get("duplicates"), s["weighting"])
                       for s in m["nbo"]["states"] for a in s.get("atoms", [])]
 
 
 def _ensemble_cells(m: dict, e: dict) -> tuple:
     return (m["id"], m["smiles"], m["state_id"], e["count"], e["pending"], e["failed"],
-            e["unavailable"], e["unweighted"], e["weighting"])
+            e["unavailable"], e["unweighted"], e.get("duplicates"), e["weighting"])
 
 
 def _uvvis_rows(m: dict):
@@ -122,7 +123,8 @@ def _nmr_rows(m: dict) -> list:
                          s["count"], ", ".join(str(a + 1) for a in s["atoms"]), ref.get("compound"),
                          ref.get("delta_ref_ppm"), ref.get("delta_ref_solvent"),
                          ref.get("status"), ref.get("method_matches"), e.get("equivalence"),
-                         s.get("anisotropy_ppm"), s.get("efg_cq_mhz"), s.get("efg_eta"), s.get("efg_vzz_au")))
+                         s.get("anisotropy_ppm"), s.get("efg_cq_mhz"), s.get("efg_eta"), s.get("efg_vzz_au"),
+                         e.get("duplicates")))
     return rows
 
 

@@ -269,6 +269,7 @@ def test_spectra_load_per_molecule():
 def test_photophysics_empty_states_and_energy_counts():
     html = dashboard_source()
     assert "ens.unweighted + ' without energy'" in html
+    assert "ens.duplicates + ' duplicate'" in html
     assert "if (m.stage) {" in html
     assert "if (ppState.project !== name) ppState.details = {};" not in html
 

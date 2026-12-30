@@ -67,6 +67,13 @@ singlepoint. Options that shape this:
 | `--no-vert-ex` | on | turn off the vertical ox / red / spin-flip singlepoints on each optimised state |
 | `--imag-freq-tolerance` | 0 | an optimisation with an imaginary mode below this (cm⁻¹, −300 to 0) fails and is retried; exports leave such conformers out |
 
+With or without the window, a conformer within 0.1 Å heavy-atom RMSD
+(symmetry-aware) of a lower one already kept is a copy, such as a methyl
+rotamer GOAT keeps apart, and is not optimised; a state may end with fewer
+than N conformers. This is not an option. Molecules queued before this rule
+keep every copy. A comparison that runs over 10 s (very symmetric molecules)
+keeps the N lowest (within the window, if one is set).
+
 S1 exists only as part of ESD.
 
 ## Methods: headers and Advanced settings
@@ -163,7 +170,8 @@ recomputing anything:
 autodft submit --config config/local.toml --extend --project admin/phenols --uvvis --request-t1
 ```
 
-Extend runs at the project's own headers, Advanced settings and ORCA version.
+Extend runs at the project's own headers, Advanced settings and ORCA version,
+and its new states skip conformer copies only if S0 does.
 It applies to all molecules of the project, or only those named with
 `--smiles`/`--file`. Each molecule gains only what it lacks. Densities, NBO and
 Reactivity run inside the energy singlepoints and can only be chosen at the
