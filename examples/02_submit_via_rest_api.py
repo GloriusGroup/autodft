@@ -169,12 +169,10 @@ if __name__ == "__main__":
     print(f"\nsubmitted #{r['queue_id']}  {r['smiles']}  (minimal)")
 
     # 4) Full-coverage submission: T1/ox/red on, vert-ex off, per-state
-    #    conformer counts, header IDs; a priority only with an admin key
-    #    (a user's is refused with HTTP 400).
+    #    conformer counts, header IDs.
     r = submit(
         "c1ccc(O)cc1",
         project="phenols",
-        **({"priority": 20} if me["is_admin"] else {}),
         request_t1=True,
         request_ox=True,
         request_red=True,
@@ -206,7 +204,7 @@ if __name__ == "__main__":
     q = queue()
     print(f"\nqueue: {len(q)} entrypoint(s) waiting")
     for entry in q[:5]:
-        print(f"  #{entry['id']:<3}  prio={entry['priority']:<3}  {entry['smiles']}")
+        print(f"  #{entry['id']:<3}  {entry['smiles']}")
 
     failed = failed_entrypoints()
     print(f"\nfailed-pre-task: {len(failed)} entrypoint(s)")

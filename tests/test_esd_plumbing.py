@@ -44,6 +44,32 @@ def test_mpi_env_is_sourced_before_orca(tmp_path):
     assert "\nsource " not in render_submit_script(tmp_path, "j", 1, 2000, "1-00:00:00", "CPU")
 
 
+@pytest.mark.parametrize("nice", [True, False])
+def test_nice_adds_nice_1000_or_nothing(tmp_path, nice):
+    text = render_submit_script(tmp_path, "j", 1, 2000, "1-00:00:00", "CPU", nice=nice)
+    assert ("#SBATCH --nice=1000\n" in text) is nice
+    assert ("--nice" in text) is nice
+
+
+@pytest.mark.parametrize("nice", [True, False])
+def test_the_config_switch_reaches_the_script(session, tmp_path, nice):
+    settings = Settings()
+    assert settings.slurm.nice is True
+    settings.slurm.nice = nice
+    assert ("#SBATCH --nice=1000\n" in _opt_job_script(session, tmp_path, {}, settings=settings)) is nice
+
+
+def test_sbatch_itself_takes_no_nice(tmp_path, monkeypatch):
+    from autodft.engine import scheduler
+
+    calls = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or
+                        type("R", (), {"stdout": "Submitted batch job 7\n"})())
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    assert scheduler.SlurmScheduler().submit(tmp_path / "submit.cmd").job_id == "7"
+    assert calls == [["sbatch", str(tmp_path / "submit.cmd")]]
+
+
 def test_hessians_are_staged_and_copied_back(tmp_path):
     text = render_submit_script(tmp_path, "j", 1, 2000, "1-00:00:00", "CPU",
                                 keep_hessian=True, extra_inputs=["initial.hess", "final.hess"])
@@ -155,14 +181,14 @@ def test_resources_are_escalated_when_the_fc_input_is_unreadable():
     assert not IncreaseResources().applies(failure, "esd_isc")
 
 
-def _opt_job_script(session, tmp_path, metadata, description="S0") -> str:
+def _opt_job_script(session, tmp_path, metadata, description="S0", settings=None) -> str:
     state, opt = _s0_with_opt(session, metadata, description=description)
     task = ComputationTask(task_type=TaskType.optimization, status=TaskStatus.created,
                            state_id=state.id, header_id=state.optimization_header_id,
                            input_geometry_id=opt.output_geometry_id, task_path=str(tmp_path / "t"))
     session.add(task)
     session.commit()
-    job = _create_job_for_task(session, task, 1, Settings(), write_files=True)
+    job = _create_job_for_task(session, task, 1, settings or Settings(), write_files=True)
     return (tmp_path / "t" / f"job_{job.id}" / "submit.cmd").read_text()
 
 

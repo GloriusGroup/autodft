@@ -71,10 +71,9 @@ class RetryConfig:
 @dataclass
 class PipelineConfig:
     max_simultaneous_entrypoints: int = 40
-    # SLURM queue slots granted per unit of entrypoint priority: a molecule
-    # of priority p may hold up to p * queue_slots_per_priority of its jobs
-    # in the queue at once. This is the only throttle on submission.
-    queue_slots_per_priority: int = 10
+    # Submission stops while this many of our own jobs wait (PENDING) in the
+    # SLURM queue. This is the only throttle on submission.
+    max_waiting_jobs: int = 1000
     # Ceiling on jobs that exist in the database but have not been submitted
     # yet. Entrypoint expansion pauses above this, so the entrypoint table --
     # not the job table -- absorbs an arbitrarily large campaign. Expansion
@@ -125,7 +124,8 @@ class PipelineConfig:
 @dataclass
 class SlurmConfig:
     partition: str = "CPU"
-    nice: int = 1000
+    # Submit every job with a low SLURM priority (--nice, see input_generator.SLURM_NICE).
+    nice: bool = True
 
 
 @dataclass

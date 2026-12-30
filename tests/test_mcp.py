@@ -360,14 +360,17 @@ def test_another_users_project_is_not_found(seeded):
     assert _ok(_one(eve, "search", {"kind": "molecules"}))["total"] == 0
 
 
+def test_a_priority_in_the_spec_is_an_unknown_field(seeded, nho):
+    for who in (nho, _identity("admin")):
+        result = _one(who, "submit", {"spec": {"project": "p", "smiles": "CCO", "priority": 10, **LEAN},
+                                      "dry_run": True})
+        assert result.is_error and "spec.priority" in result.content[0].text
+        assert "extra_forbidden" in result.content[0].text
+
+
 def test_admin_only_arguments_stay_admins(seeded, nho):
-    _refused(_one(nho, "submit", {"spec": {"project": "p", "smiles": "CCO", "priority": 5, **LEAN},
-                                  "dry_run": True}), 400, "invalid_option")
     _refused(_one(nho, "rerun", {"task_id": seeded.ids["s0_optimization"], "dry_run": True}), 403, "forbidden")
     _refused(_one(nho, "rerun", {"all_projects": True, "dry_run": True}), 403, "forbidden")
-    admin = _identity("admin")
-    assert _ok(_one(admin, "submit", {"spec": {"project": "mine", "smiles": "CCCO", "priority": 5, **LEAN},
-                                      "dry_run": True}))["queued"]
 
 
 def test_no_caller_is_refused():
@@ -840,7 +843,7 @@ def test_an_input_error_tells_what_to_do_next():
     from autodft.api.mcp_server import _concise_molecule
 
     found = {"molecule": {"id": 1, "smiles": "C", "project": "a/b", "kind": "species", "archived": False,
-                          "priority": 10, "states": []},
+                          "states": []},
              "tasks": [{"id": 5, "state_id": 1, "type": "singlepoint", "status": "failed", "jobs": [
                  {"attempt": 1, "fail_reason": "['Input Error']", "orca_error": "INPUT ERROR / UNRECOGNIZED"}]}]}
     [task] = _concise_molecule(found)["tasks"]

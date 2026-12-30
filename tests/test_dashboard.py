@@ -915,7 +915,7 @@ def _good_poll():
     return {
         "/api/overview": {"status": 200, "body": {"molecules": 9, "job_groups": {"running": 3, "pending": 2},
                                                    "tasks": {"failed": 1}, "queue_length": 4}},
-        "/api/queue": {"status": 200, "body": [{"id": 11, "smiles": "CCO", "priority": 1}]},
+        "/api/queue": {"status": 200, "body": [{"id": 11, "smiles": "CCO"}]},
         _RUNNING: {"status": 200, "body": [], "headers": {"X-Total-Count": "0"}},
         _PENDING: {"status": 200, "body": [], "headers": {"X-Total-Count": "0"}},
     }
@@ -983,7 +983,7 @@ def test_a_user_started_401_saves_the_form_and_restores_it_once():
         form.elements = [field('smiles', 'textarea', 'CCO'), field('project', 'text', 'nho/p'),
                          field('requestT1', 'checkbox', 'on', { checked: true }),
                          field('adv-optimization-grid', 'select-one', 'DEFGRID3'),
-                         field('priority', 'number', ''), field('author', 'text', 'nho', { readOnly: true })];
+                         field('author', 'text', 'nho', { readOnly: true })];
         replies['/api/x'] = { status: 401, body: { detail: 'Authentication required.' } };
         try { await loadingFetch('Loading…', '/api/x'); } catch (_) {}
         try { await loadingFetch('Loading…', '/api/x'); } catch (_) {}
@@ -1019,7 +1019,7 @@ def test_a_user_started_401_saves_the_form_and_restores_it_once():
         _functions("saveSubmitForm", "restoreSubmitForm"), _submit_form_key())
     assert out["assigned"] == ["/login?next=%2F%23status"]
     assert out["saved"] == 1
-    assert out["values"] == ["CCO", "nho/p", True, "DEFGRID3", "", ""]
+    assert out["values"] == ["CCO", "nho/p", True, "DEFGRID3", ""]
     assert "input" in out["fired"]
     assert out["left"] == 0 and out["again"] == ""
     assert out["extended"] == ["nho/q"]
@@ -2454,7 +2454,7 @@ _EXTEND_FORM = """
 @needs_node
 @pytest.mark.parametrize("extend", [False, True])
 def test_a_422_list_detail_reads_as_its_messages(extend):
-    detail = [{"loc": ["body", "priority"], "msg": "Input should be a valid integer", "type": "int_parsing"},
+    detail = [{"loc": ["body", "max_conformers_S0"], "msg": "Input should be a valid integer", "type": "int_parsing"},
               {"loc": ["body", "uvvis_nroots"], "msg": "Input should be less than or equal to 100"}]
     out = _run_overlay("""
         var $ = function (id) { return document.getElementById(id); };
@@ -2799,13 +2799,12 @@ def test_the_transition_states_page_is_routed_after_photophysics(client):
             "loadProjectPage('Reading reactions…', loadTransitionStatesPage);") in core
 
 
-def test_the_transition_states_page_has_no_export_and_no_priority_field():
+def test_the_transition_states_page_has_no_export_and_no_priority():
     js = (STATIC / "transition_states.js").read_text()
     page = (TEMPLATE / "dashboard.html").read_text()
     section = page[page.index('data-page="projects.transition-states"'):page.index("<!-- /PAGE: Project Overview > Transition states")]
     assert "export" not in section.lower() and "export" not in js.lower()
-    assert 'id="tsPriority"' in section and "<input" not in section[section.index('id="tsPriority"'):][:200]
-    assert "priority" not in js
+    assert "priority" not in section.lower() and "priority" not in js
     # 3Dmol only through molecules.js.
     assert "load3Dmol()" in js and "3Dmol-min.js" not in js
 
@@ -2850,7 +2849,7 @@ def test_barriers_follow_the_unit_and_the_open_shell_singlet_is_named():
 
 
 @needs_node
-def test_start_sends_the_picked_species_and_multiplicity_and_never_a_priority():
+def test_start_sends_the_picked_species_and_multiplicity():
     script = (r"""
         var vals = {tsReactant1: '12', tsReactant2: '15', tsMult: '3', tsMapped: '  ', tsProduct: 'p1'};
         var document = {getElementById: function (id) { return {value: vals[id]}; }};

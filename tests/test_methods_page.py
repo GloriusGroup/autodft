@@ -307,7 +307,7 @@ def test_pipeline_reports_the_current_config(seeded):
     assert "--mem keeps the previous job's margin" in pipeline["retry"]["IncreaseMP2ResponseMemory"]
     assert pipeline["stages"]["optimization"] == {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                                   "default_mem_per_core": 1000}
-    assert pipeline["slurm"] == {"partition": "CPU", "nice": 1000}
+    assert pipeline["slurm"] == {"partition": "CPU", "nice": True}
     assert pipeline["orca"] == {"versions": {"6.1": "orca", "7.0": "orca"}, "default_version": "7.0", "mpi_env": ""}
     assert pipeline["orca_versions"] == {"optimization": ["6.1.0"]}
     assert pipeline["orca_mixed"] == []
@@ -470,7 +470,7 @@ def test_methods_cards_escape_text_and_fold_each_input():
         "pipeline": {"max_attempts": 3, "retry": {"IncreaseResources": "more cores"},
                      "stages": {"optimization": {"time_limit": "1-00:00:00", "default_nprocs": 16,
                                                  "default_mem_per_core": 1000}},
-                     "slurm": {"partition": "CPU", "nice": 1000},
+                     "slurm": {"partition": "CPU", "nice": True},
                      "orca": {"versions": {"6.1": "/o6/orca", "7.0": "/o7/orca"}, "default_version": "7.0",
                               "mpi_env": ""},
                      "orca_versions": {"optimization": ["6.1.0", "7.0.0"], "singlepoint": [None]},

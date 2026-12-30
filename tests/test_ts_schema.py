@@ -65,8 +65,8 @@ def test_an_existing_database_gets_the_kind_column(tmp_path: Path):
     with engine.begin() as conn:
         conn.execute(text("DROP INDEX IF EXISTS ix_ts_reactions_project_name"))
         conn.execute(text("ALTER TABLE molecules DROP COLUMN kind"))
-        conn.execute(text("INSERT INTO molecules (smiles, project_name, priority, archived, created_at)"
-                          " VALUES ('C', 'p', 10, 0, '2026-01-01')"))
+        conn.execute(text("INSERT INTO molecules (smiles, project_name, archived, created_at)"
+                          " VALUES ('C', 'p', 0, '2026-01-01')"))
     for _ in range(2):
         _migrate_sqlite_schema(engine)
     with engine.connect() as conn:

@@ -112,7 +112,7 @@ function methodsPipelineCard(p) {
            '<div class="sa-card-head"><span class="sa-mol-id">Pipeline (current config)</span></div>' +
            '<div class="sa-picks"><div>Max attempts: ' + escHtml(p.max_attempts) + '</div>' +
            '<div>SLURM partition <code>' + escHtml(p.slurm.partition) + '</code>, nice ' +
-           escHtml(p.slurm.nice) + '</div>' +
+           (p.slurm.nice ? 'on' : 'off') + '</div>' +
            '<div>ORCA ' + installs + ', mpi_env <code>' +
            escHtml(p.orca.mpi_env || '–') + '</code></div></div>' +
            '<div class="sa-col-title" style="margin-top: 14px;">Retry strategies</div>' +

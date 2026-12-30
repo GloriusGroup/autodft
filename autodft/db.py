@@ -137,7 +137,7 @@ def _bootstrap_accounts(engine, settings) -> None:
 
 
 def _migrate_sqlite_schema(engine) -> None:
-    """Apply ad-hoc ALTER TABLE statements for columns added post-release."""
+    """Apply ad-hoc ALTER TABLE statements for columns added or dropped post-release."""
     if not str(engine.url).startswith("sqlite"):
         return
 
@@ -151,7 +151,6 @@ def _migrate_sqlite_schema(engine) -> None:
         ("computation_headers", "deleted", "BOOLEAN NOT NULL DEFAULT 0"),
         ("calculation_entrypoints", "processing_error", "TEXT"),
         ("molecules",                "archived",        "BOOLEAN NOT NULL DEFAULT 0"),
-        ("molecules",                "priority",        "INTEGER NOT NULL DEFAULT 10"),
         ("computation_headers",      "owner_id",        "INTEGER"),
         ("computation_tasks",        "inputs_json",     "TEXT"),
         ("computation_tasks",        "retry_base",      "INTEGER"),
@@ -171,15 +170,24 @@ def _migrate_sqlite_schema(engine) -> None:
         ("ix_computation_jobs_success",           "computation_jobs(success)"),
         ("ix_molecule_geometries_origin_task_id", "molecule_geometries(origin_task_id)"),
         ("ix_molecules_project_name",             "molecules(project_name)"),
-        ("ix_molecules_priority",                 "molecules(priority)"),
         ("ix_ts_reactions_project_name",          "ts_reactions(project_name)"),
         ("ix_computation_headers_owner_id",       "computation_headers(owner_id)"),
-        ("ix_calculation_entrypoints_queue",
-         "calculation_entrypoints(time_started, priority, time_created)"),
+        ("ix_calculation_entrypoints_queue",      "calculation_entrypoints(time_started, time_created)"),
         ("ix_calculation_entrypoints_project",    f"calculation_entrypoints({PROJECT_EXPRESSION})"),
     ]
+    removals = [("molecules", "priority"), ("calculation_entrypoints", "priority")]
 
     with engine.connect() as conn:
+        for table, column in removals:
+            if column not in {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))}:
+                continue
+            # DROP COLUMN refuses an indexed column; the queue index is recreated below without it.
+            for index in [row[1] for row in conn.execute(text(f"PRAGMA index_list({table})"))]:
+                if column in {row[2] for row in conn.execute(text(f"PRAGMA index_info({index})"))}:
+                    conn.execute(text(f"DROP INDEX {index}"))
+            conn.execute(text(f"ALTER TABLE {table} DROP COLUMN {column}"))
+            conn.commit()
+
         for table, column, coltype in additions:
             existing = {
                 row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))

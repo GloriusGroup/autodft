@@ -150,7 +150,7 @@ class TestQueueing:
                 assert (e.header_optimization, e.header_singlepoint) == (
                     requester.header_optimization, requester.header_singlepoint,
                 )
-                assert e.header_confsearch is None and e.priority == requester.priority
+                assert e.header_confsearch is None
                 assert meta[categories.NMR] is True
                 assert meta["request_confsearch"] is False and meta["request_singlepoint"] is False
                 assert meta["request_singlepoint_vertical_excitations"] is False
@@ -222,28 +222,6 @@ class TestQueueing:
             _queue(session, "CCC", request_spec_nmr=True)
             _expand_all(session, settings, monkeypatch)
             assert len(_reference_entries(session)) == 2
-
-    def test_a_more_urgent_requester_raises_the_queued_references_priority(self, engine, tmp_path, monkeypatch):
-        settings = _settings(tmp_path)
-        with Session(engine) as session:
-            _queue(session, "CCO", request_spec_nmr=True, priority=10)
-            _expand_one(session, settings, monkeypatch)  # queues CHCl3 at priority 10
-            second = _queue(session, "CCN", request_spec_nmr=True, priority=20)
-            nmr_references.ensure_references(session, second, json.loads(second.request_metadata))
-            session.commit()
-            (ref,) = _reference_entries(session)
-            assert ref.priority == 20
-
-    def test_a_less_urgent_requester_does_not_lower_it(self, engine, tmp_path, monkeypatch):
-        settings = _settings(tmp_path)
-        with Session(engine) as session:
-            _queue(session, "CCO", request_spec_nmr=True, priority=20)
-            _expand_one(session, settings, monkeypatch)  # queues CHCl3 at priority 20
-            second = _queue(session, "CCN", request_spec_nmr=True, priority=10)
-            nmr_references.ensure_references(session, second, json.loads(second.request_metadata))
-            session.commit()
-            (ref,) = _reference_entries(session)
-            assert ref.priority == 20
 
     def test_unflagged_and_other_categories_queue_nothing(self, engine, tmp_path, monkeypatch):
         with Session(engine) as session:

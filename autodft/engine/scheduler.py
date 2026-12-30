@@ -96,9 +96,8 @@ class SlurmScheduler(Scheduler):
     # Only for a SLURM binary not on PATH: a login shell costs ~1 s per call (NFS-homed profile).
     _LOGIN_SHELL = ["bash", "-l", "-c"]
 
-    def __init__(self, partition: str = "CPU", nice: int = 1000) -> None:
+    def __init__(self, partition: str = "CPU") -> None:
         self.partition = partition
-        self.nice = nice
         # Ids neither sacct nor squeue knew on the last get_statuses (in memory: a restart only delays).
         self._missed: set[str] = set()
 
@@ -126,7 +125,7 @@ class SlurmScheduler(Scheduler):
     def submit(self, script_path: Path) -> SubmitResult:
         """Run ``sbatch`` on *script_path* and parse the returned job ID."""
         script_path = Path(script_path)
-        cmd = self._command(["sbatch", f"--nice={self.nice}", str(script_path)])
+        cmd = self._command(["sbatch", str(script_path)])
 
         try:
             result = subprocess.run(

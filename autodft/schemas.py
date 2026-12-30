@@ -55,7 +55,6 @@ class Molecule(BaseModel):
     project: str
     kind: Literal["species", "ts"]
     archived: bool
-    priority: int
     created_at: datetime
     states: list[State]
 

@@ -62,7 +62,7 @@ def project(session, monkeypatch):
     energies = {}
 
     def make(name, smiles=None, m=1, q=0, meta=None, family=(0, 1, 2), xyz=None, sp=TaskStatus.successful):
-        mol = Molecule(smiles=smiles or name, project_name=PROJECT, priority=7)
+        mol = Molecule(smiles=smiles or name, project_name=PROJECT)
         session.add(mol)
         session.commit()
         ids = dict(zip(("confsearch_header_id", "optimization_header_id", "singlepoint_header_id"),
@@ -194,7 +194,7 @@ def test_create_builds_the_host_molecule_state_and_reaction(session, project):
     hcn, hnc = project("hcn", "C#N", meta=meta), project("hnc", "[C-]#[NH+]", meta=meta)
     reaction = _create(session, [hcn], [hnc])
     host = session.get(Molecule, reaction.host_molecule_id)
-    assert (host.kind, host.smiles, host.project_name, host.priority) == ("ts", "C#N>>[C-]#[NH+]", PROJECT, 7)
+    assert (host.kind, host.smiles, host.project_name) == ("ts", "C#N>>[C-]#[NH+]", PROJECT)
     state = _host(session, reaction)
     assert (state.description, state.charge, state.multiplicity) == ("TS", 0, 1)
     assert (state.confsearch_header_id, state.optimization_header_id, state.singlepoint_header_id) == (

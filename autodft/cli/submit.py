@@ -37,7 +37,6 @@ _RESOURCE_DEFAULT = r"(default: config \[advanced])"
 
 def _shared_options(
     user: str = typer.Option("admin", "--user", help="Account to submit as; the project lands in their namespace"),
-    priority: int = typer.Option(_default("priority"), "--priority", help="Queue priority 1-1000 (higher = more urgent)"),
     request_t1: bool = typer.Option(False, "--request-t1", help="Request T1 state calculations"),
     request_ox: bool = typer.Option(False, "--request-ox", help="Request oxidation state calculations"),
     request_red: bool = typer.Option(False, "--request-red", help="Request reduction state calculations"),
@@ -206,7 +205,7 @@ def submit_request(opts: dict, project: str, **fields) -> Submission:
     """The API's request for these CLI options (and *fields*); exit 1 on a value it refuses."""
     try:
         return Submission(
-            project=project, priority=opts["priority"],
+            project=project,
             request_t1=opts["request_t1"], request_ox=opts["request_ox"], request_red=opts["request_red"],
             skip_confsearch=opts["skip_confsearch"], seed_from_s0=opts["seed_from_s0"],
             verticals_lowest_s0=opts["verticals_lowest_s0"],
@@ -314,7 +313,7 @@ def _read_reactions(path: Path) -> list[dict]:
 
 
 def _submitted(username: str, spec: Submission, dry_run: bool) -> dict:
-    """``service.submit`` as the operator, who may set priority and header text as admin may; an Extend or
+    """``service.submit`` as the operator, who may set header text as admin may; an Extend or
     TS reaction reaches only *username*'s own projects."""
     if spec.extend or spec.reactions:
         _project_of_user(username, spec.project)

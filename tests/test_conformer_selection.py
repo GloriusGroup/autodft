@@ -362,7 +362,7 @@ def test_the_api_refuses_a_window_not_above_zero(window):
     from autodft.api.submission import SubmissionRefused, SubmitRequest, check_options
 
     with pytest.raises(SubmissionRefused) as exc:
-        check_options(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window), privileged=True)
+        check_options(SubmitRequest(smiles="c1ccccc1", conformer_diversity_window=window))
     assert exc.value.status == 400 and "conformer_diversity_window" in exc.value.detail
 
 
@@ -382,7 +382,7 @@ def test_the_cli_refuses_a_window_not_above_zero(window):
     from autodft.cli.submit import default_options, submit_request
 
     with pytest.raises(SubmissionRefused):
-        check_options(submit_request(default_options(conformer_diversity_window=window), "p"), privileged=True)
+        check_options(submit_request(default_options(conformer_diversity_window=window), "p"))
 
 
 def test_every_state_carries_the_dedup_floor(engine, tmp_path, monkeypatch):

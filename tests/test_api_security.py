@@ -265,7 +265,7 @@ class TestBatchSubmission:
         from autodft.models import CalculationEntrypoint
 
         _submit(
-            smiles_list=["CCO", "c1ccccc1"], project="p", priority=3,
+            smiles_list=["CCO", "c1ccccc1"], project="p",
             skip_confsearch=True, header_optimization="!B3LYP def2-SVP\n",
         )
         with get_session(db) as session:
@@ -273,7 +273,6 @@ class TestBatchSubmission:
 
         assert len(rows) == 2
         for row in rows:
-            assert row.priority == 3
             assert row.header_confsearch is None  # skip_confsearch
             assert row.header_optimization == "!B3LYP def2-SVP\n"
             assert json.loads(row.request_metadata)["request_confsearch"] is False

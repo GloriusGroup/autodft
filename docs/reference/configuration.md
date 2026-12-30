@@ -32,7 +32,7 @@ The database is always `<data_path>/autodft.db`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_simultaneous_entrypoints` | 40 | submissions expanded into molecules at once |
-| `queue_slots_per_priority` | 10 | waiting SLURM jobs allowed per unit of priority |
+| `max_waiting_jobs` | 1000 | own SLURM jobs waiting (PD) before submission pauses |
 | `max_unsubmitted_jobs` | 500 | jobs not yet in SLURM before expansion pauses |
 | `loop_interval_seconds` | 30 | controller tick |
 | `max_attempts` | 3 | attempts per task, retries included |
@@ -80,7 +80,7 @@ none).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `partition` | `CPU` | `sbatch --partition` |
-| `nice` | 1000 | `sbatch --nice` |
+| `nice` | true | submit every job with `--nice=1000`; false: no `--nice` |
 
 ## [orca]
 

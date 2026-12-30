@@ -32,8 +32,8 @@ NAMES = ("admin/p", "admin/q", "admin/none")
 
 def _fill(conn) -> None:
     for metadata, started, error in ROWS:
-        conn.execute(text("INSERT INTO calculation_entrypoints (smiles, request_metadata, priority, time_created, "
-                          "time_started, processing_error) VALUES ('C', :m, 10, '2026-01-01', :s, :e)"),
+        conn.execute(text("INSERT INTO calculation_entrypoints (smiles, request_metadata, time_created, "
+                          "time_started, processing_error) VALUES ('C', :m, '2026-01-01', :s, :e)"),
                      {"m": metadata, "s": started, "e": error})
 
 

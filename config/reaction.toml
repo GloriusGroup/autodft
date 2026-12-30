@@ -26,10 +26,10 @@ data_path = "/mnt/share/dft_calculations/autodft_data"
 
 [pipeline]
 max_simultaneous_entrypoints = 50
-# Jobs are submitted until the SLURM queue holds priority * 10 waiting jobs,
-# using the priority of the entrypoint each job came from. Running jobs are
-# not counted, so this bounds the backlog, not the throughput.
-queue_slots_per_priority = 10
+# Jobs are submitted, oldest first, until the SLURM queue holds this many of
+# our waiting jobs. Running jobs are not counted, so this bounds the backlog,
+# not the throughput.
+max_waiting_jobs = 1000
 # How much of the entrypoint buffer may be materialised into jobs and ORCA
 # input directories ahead of the queue.
 max_unsubmitted_jobs = 500
@@ -68,7 +68,7 @@ max_mem_per_job_mb = 75200
 
 [slurm]
 partition = "CPU"
-nice = 1000
+nice = true
 
 [orca]
 # The version new submissions run on unless they ask for another.

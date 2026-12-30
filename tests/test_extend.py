@@ -20,7 +20,7 @@ HEADERS = dict(header_confsearch="!GOAT XTB2\n", header_optimization="!wB97X-D3 
 
 def _queue(session, smiles="O=CC=O", **metadata):
     meta = {"project_name": "t", "request_confsearch": True, **metadata}
-    entry = CalculationEntrypoint(smiles=smiles, request_metadata=json.dumps(meta), priority=10, **HEADERS)
+    entry = CalculationEntrypoint(smiles=smiles, request_metadata=json.dumps(meta), **HEADERS)
     session.add(entry)
     session.commit()
     return entry
@@ -183,7 +183,7 @@ def test_extend_must_use_the_projects_headers(engine, tmp_path, monkeypatch):
         _queue(session)
         _expand(session, tmp_path, monkeypatch)
         entry = CalculationEntrypoint(
-            smiles="O=CC=O", priority=10, request_metadata=json.dumps(
+            smiles="O=CC=O", request_metadata=json.dumps(
                 {"project_name": "t", "request_confsearch": True, "extend": True, categories.UVVIS: True}),
             **{**HEADERS, "header_singlepoint": "!PBE0 def2-TZVP\n"})
         session.add(entry)

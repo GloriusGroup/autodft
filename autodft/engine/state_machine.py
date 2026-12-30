@@ -16,7 +16,7 @@ from time import monotonic
 from pathlib import Path
 from typing import Collection, NamedTuple, Optional
 
-from sqlalchemy import ColumnElement, and_, case, exists, func, or_, update
+from sqlalchemy import ColumnElement, and_, exists, func, or_, update
 from sqlmodel import Session, col, select
 
 from autodft import categories
@@ -958,9 +958,8 @@ def submit_pending_jobs(
     """Find jobs that have been created (no slurm_jobid, no slurm_status)
     and submit them to the scheduler.
 
-    Submission keeps going until the SLURM queue holds
-    ``priority * queue_slots_per_priority`` of *our own* waiting jobs, where
-    *priority* comes from the entrypoint that created the molecule. This is
+    Jobs go out in creation order until the SLURM queue holds
+    ``max_waiting_jobs`` of *our own* waiting jobs. This is
     the only throttle in the system: the REST API accepts every submission
     immediately, entrypoints buffer in the database, and the queue depth is
     regulated here rather than at the door.
@@ -990,7 +989,7 @@ def submit_pending_jobs(
         logger.warning("Queue length unknown; deferring submissions to the next tick")
         return
 
-    slots = max(1, settings.pipeline.queue_slots_per_priority)
+    cap = max(1, settings.pipeline.max_waiting_jobs)
     rows = _submission_rows(session, blocked_owners)
     deadline = monotonic() + max(1.0, settings.pipeline.max_submission_seconds_per_tick)
 
@@ -1000,9 +999,9 @@ def submit_pending_jobs(
     sbatch_calls = sbatch_failures = 0
     rejected: list[tuple[ComputationJob, str]] = []
     # Ids now: a commit below expires the rows, and a rerun --task may delete one.
-    job_ids = [job.id for job, _ in rows]
+    job_ids = [job.id for job in rows]
 
-    for index, ((job, priority), job_id) in enumerate(zip(rows, job_ids)):
+    for index, (job, job_id) in enumerate(zip(rows, job_ids)):
         if monotonic() >= deadline:
             logger.info(
                 "Submission budget for this tick spent after %d job(s); "
@@ -1016,14 +1015,12 @@ def submit_pending_jobs(
             if fresh >= 0:
                 queue_len = fresh
 
-        cap = max(1, priority) * slots
         if queue_len >= cap:
-            # Rows run by priority, so nothing after this one fits either.
             logger.info(
                 "%d job(s) waiting for the cluster (+%d not yet scheduled); "
-                "cap for priority %d is %d -- stopping submission "
+                "cap is %d -- stopping submission "
                 "(%d job(s) left for a later tick)",
-                queue_len, unscheduled, priority, cap, len(rows) - index,
+                queue_len, unscheduled, cap, len(rows) - index,
             )
             break
 
@@ -1052,12 +1049,10 @@ def submit_pending_jobs(
 
 def _submission_rows(
     session: Session, blocked_owners: Collection[str],
-) -> list[tuple[ComputationJob, int]]:
-    """Unsent jobs with their molecule's priority, highest first; within one, follow-up-unlocking
-    work (confsearch, optimisation, ESD) before singlepoints, then oldest first."""
-    singlepoint_types = [t for t in TaskType if t.value.startswith("singlepoint")]
+) -> list[ComputationJob]:
+    """Unsent jobs in creation order."""
     statement = (
-        select(ComputationJob, col(Molecule.priority))
+        select(ComputationJob)
         .join(ComputationTask, col(ComputationTask.id) == col(ComputationJob.task_id))
         .join(MoleculeState, col(MoleculeState.id) == col(ComputationTask.state_id))
         .join(Molecule, col(Molecule.id) == col(MoleculeState.molecule_id))
@@ -1065,11 +1060,7 @@ def _submission_rows(
             *UNSENT,
             col(Molecule.archived).is_(False),
         )
-        .order_by(
-            col(Molecule.priority).desc(),
-            case((col(ComputationTask.task_type).in_(singlepoint_types), 1), else_=0),
-            col(ComputationJob.id).asc(),
-        )
+        .order_by(col(ComputationJob.id).asc())
     )
     # Not a paused project's (an archive/export is in flight), nor a tripped owner's.
     paused = paused_project_names(session)

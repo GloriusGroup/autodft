@@ -44,6 +44,7 @@ def test_missing_repo_config_raises(tmp_path, monkeypatch):
     ("[pipeline.optimisation]\ntime_limit = \"1-00:00:00\"\n", "pipeline.optimisation"),
     ("[orcas]\npath = \"orca\"\n", "orcas"),
     ("[pipeline.retry]\nincreased_mem = 3000\n", "pipeline.retry.increased_mem"),
+    ("[pipeline]\nqueue_slots_per_priority = 10\n", "pipeline.queue_slots_per_priority"),
 ])
 def test_unknown_key_raises_naming_it(tmp_path, text, key):
     with pytest.raises(ValueError, match=rf"unknown.*\b{re.escape(key)}\b"):
@@ -52,7 +53,7 @@ def test_unknown_key_raises_naming_it(tmp_path, text, key):
 
 def test_every_unknown_key_is_named(tmp_path):
     with pytest.raises(ValueError) as err:
-        load_settings(_config(tmp_path, "[api]\nprot = 1\n[slurm]\nnice = 1\nqos = \"x\"\n"))
+        load_settings(_config(tmp_path, "[api]\nprot = 1\n[slurm]\nnice = true\nqos = \"x\"\n"))
     assert "api.prot" in str(err.value) and "slurm.qos" in str(err.value)
 
 
@@ -60,6 +61,7 @@ def test_every_unknown_key_is_named(tmp_path):
     ("[api]\nport = \"8085\"\n", "api.port"),
     ("[api]\nenabled = \"yes\"\n", "api.enabled"),
     ("[orca]\nkeep_densities = 1\n", "orca.keep_densities"),
+    ("[slurm]\nnice = 1000\n", "slurm.nice"),
     ("[pipeline]\nmax_attempts = true\n", "pipeline.max_attempts"),
     ("[pipeline]\nfailure_breaker_ratio = \"0.5\"\n", "pipeline.failure_breaker_ratio"),
     ("[orca]\nnbo_exe = 7\n", "orca.nbo_exe"),

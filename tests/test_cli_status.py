@@ -72,19 +72,19 @@ def test_status_shows_bracketed_smiles_verbatim(db, site_config):
         assert "c1cc[nH]c1" in result.output
 
 
-def test_status_queue_lists_only_waiting_entrypoints_most_urgent_first(db, site_config):
+def test_status_queue_lists_only_waiting_entrypoints_oldest_first(db, site_config):
     now = datetime.now(timezone.utc)
     with get_session() as session:
-        session.add(CalculationEntrypoint(smiles="CCO", request_metadata="{}", priority=50, time_started=now))
-        session.add(CalculationEntrypoint(smiles="CCN", request_metadata="{}", priority=1,
+        session.add(CalculationEntrypoint(smiles="CCO", request_metadata="{}", time_started=now))
+        session.add(CalculationEntrypoint(smiles="CCN", request_metadata="{}",
                                           time_created=now - timedelta(minutes=2)))
-        session.add(CalculationEntrypoint(smiles="CCC", request_metadata="{}", priority=99,
+        session.add(CalculationEntrypoint(smiles="CCC", request_metadata="{}",
                                           time_created=now - timedelta(minutes=1)))
         session.commit()
     result = _invoke(site_config, "search", "queue")
     assert result.exit_code == 0, result.output
     assert "CCO" not in result.output
-    assert result.output.index("CCC") < result.output.index("CCN")
+    assert result.output.index("CCN") < result.output.index("CCC")
 
 
 def test_status_overview_counts_the_dashboards_running_and_pending_groups(db, site_config):

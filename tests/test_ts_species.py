@@ -108,7 +108,7 @@ def project(session, monkeypatch):
 
     def make(smiles, kind=None, meta=None, desc="S0", m=1, q=0, sp=True, status=TaskStatus.successful,
              extra=None):
-        mol = Molecule(smiles=smiles, project_name="nho/p", priority=7, kind=kind)
+        mol = Molecule(smiles=smiles, project_name="nho/p", kind=kind)
         session.add(mol)
         session.commit()
         st = MoleculeState(molecule_id=mol.id, description=desc, multiplicity=m, charge=q,
@@ -146,7 +146,7 @@ def test_species_of_project(session, project):
     [entry] = species.species_of_project(session, "nho/p")
     assert entry["state_id"] == st.id and entry["molecule_id"] == mol.id
     assert (entry["smiles"], entry["description"], entry["charge"], entry["multiplicity"]) == ("O", "S0", 0, 1)
-    assert entry["formula"] == Counter({"O": 1, "H": 2}) and entry["priority"] == 7
+    assert entry["formula"] == Counter({"O": 1, "H": 2}) and "priority" not in entry
     assert entry["orca_version"] == "7.0" and entry["xyz"] == XYZ
     assert (entry["e_sp"], entry["g"]) == (-1.0, -0.9)
     assert entry["family_key"][0] == (st.confsearch_header_id, st.optimization_header_id, st.singlepoint_header_id)

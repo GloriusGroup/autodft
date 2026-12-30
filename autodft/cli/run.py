@@ -89,10 +89,7 @@ def _run(settings, scheduler: str, once: bool) -> None:  # noqa: ANN001
         console.print("[cyan]Using local scheduler (testing mode)[/cyan]")
     elif scheduler == "slurm":
         from autodft.engine.scheduler import SlurmScheduler
-        sched = SlurmScheduler(
-            partition=settings.slurm.partition,
-            nice=settings.slurm.nice,
-        )
+        sched = SlurmScheduler(partition=settings.slurm.partition)
         console.print("[cyan]Using SLURM scheduler[/cyan]")
     else:
         console.print(f"[red]Unknown scheduler:[/red] {scheduler}")

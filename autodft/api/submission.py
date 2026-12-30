@@ -51,7 +51,6 @@ class SubmitRequest(BaseModel):
                                                 "Extend and reactions also take owner/project")
     # Kept so pre-accounts scripts still post.
     author: str = Field("web", description="Ignored: the recorded author is always the caller")
-    priority: int = Field(10, description="Queue priority 1-1000, higher first; only admin may set other than 10")
     request_t1: bool = Field(False, description="Add the T1 state (closed-shell singlet references only)")
     request_ox: bool = Field(False, description="Add the oxidised state (charge +1)")
     request_red: bool = Field(False, description="Add the reduced state (charge -1)")
@@ -276,14 +275,8 @@ def check_header_access(session, admin: bool, body: SubmitRequest) -> None:
         )
 
 
-def check_options(body: SubmitRequest, privileged: bool) -> None:
-    """Refuse a bad priority (only *privileged* callers set one, 1-1000), tolerance or conformer limit."""
-    if privileged:
-        if not 1 <= body.priority <= 1000:
-            raise SubmissionRefused("priority must be between 1 and 1000.")
-    elif body.priority != SubmitRequest.model_fields["priority"].default:
-        raise SubmissionRefused("Only admin can set priority.")
-
+def check_options(body: SubmitRequest) -> None:
+    """Refuse a bad tolerance or conformer limit."""
     if "strict_convergence" in body.model_fields_set:
         raise SubmissionRefused(
             "strict_convergence was replaced by imag_freq_tolerance (cm-1, "
@@ -528,7 +521,6 @@ def new_entrypoint(
     return CalculationEntrypoint(
         smiles=smiles,
         request_metadata=text,
-        priority=body.priority,
         header_confsearch=h_cs,
         header_optimization=h_opt,
         header_singlepoint=h_sp,

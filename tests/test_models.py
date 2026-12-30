@@ -22,7 +22,7 @@ from autodft.models import (
 def test_rows_get_their_defaults(session: Session, sample_task: ComputationTask):
     mol = Molecule(smiles="C")
     job = ComputationJob(task_id=sample_task.id)
-    entry = CalculationEntrypoint(smiles="CCO", request_metadata="{}", priority=5)
+    entry = CalculationEntrypoint(smiles="CCO", request_metadata="{}")
     task = ComputationTask(task_type=TaskType.singlepoint, state_id=sample_task.state_id,
                            header_id=sample_task.header_id)
     session.add_all([mol, job, entry, task])
