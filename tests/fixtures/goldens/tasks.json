@@ -41,15 +41,6 @@
   },
   {
    "id": 31,
-   "task_type": "ts_singlepoint",
-   "status": "successful",
-   "state_id": 8,
-   "smiles": "C#N>>[C-]#[NH+]",
-   "created_at": "<datetime>",
-   "updated_at": "<datetime>"
-  },
-  {
-   "id": 30,
    "task_type": "ts_opt",
    "status": "successful",
    "state_id": 8,
@@ -58,7 +49,7 @@
    "updated_at": "<datetime>"
   },
   {
-   "id": 29,
+   "id": 30,
    "task_type": "ts_confsearch",
    "status": "successful",
    "state_id": 8,
@@ -67,8 +58,17 @@
    "updated_at": "<datetime>"
   },
   {
-   "id": 28,
+   "id": 29,
    "task_type": "ts_irc",
+   "status": "successful",
+   "state_id": 8,
+   "smiles": "C#N>>[C-]#[NH+]",
+   "created_at": "<datetime>",
+   "updated_at": "<datetime>"
+  },
+  {
+   "id": 28,
+   "task_type": "ts_singlepoint",
    "status": "successful",
    "state_id": 8,
    "smiles": "C#N>>[C-]#[NH+]",
